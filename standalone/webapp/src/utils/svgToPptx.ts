@@ -406,6 +406,9 @@ function detectExportFontFace(override?: string): string {
 
 /** Apollon system-stack font tokens rewritten to the chosen export font. */
 const APOLLON_GENERIC_FONTS = new Set([
+  // The editor's own name for its bundled Inter (FONT_FAMILY's first family).
+  // It exists only in the browser, so a slide must name the export font.
+  "apollon inter",
   "inter",
   "system-ui",
   "-apple-system",
