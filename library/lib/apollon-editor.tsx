@@ -77,7 +77,8 @@ import {
 import * as Y from "yjs"
 import { StoreApi } from "zustand"
 import * as Apollon from "./typings"
-import { FONT_FAMILY, DEFAULT_FONT_SIZE } from "./fontStack"
+import { embeddedDiagramFontCss, loadDiagramFonts } from "./fonts/diagramFont"
+import { diagramFontNeeds } from "./fonts/diagramFontNeeds"
 import { getAssessmentElementCenter } from "./utils/assessmentFocus"
 
 const activeHostDocuments = new WeakSet<Y.Doc>()
@@ -684,28 +685,26 @@ export class ApollonEditor {
 
     document.body.appendChild(container)
 
-    // Self-contained styling: inject the layout CSS + Inter `@font-face` the
-    // headless mount needs so a consumer rendering in a browser never has to
-    // import "@tumaet/apollon/style.css". The load-bearing rule is React Flow's
+    // Self-contained: inject the layout CSS the headless mount needs and load
+    // the diagram's Inter faces, so a consumer rendering in a browser never has
+    // to import the editor's stylesheet. The load-bearing rule is React Flow's
     // `.react-flow__node { position: absolute }`; without it the handle `%`
     // offsets resolve against a zero-size box, on-mount handle measurement is
-    // wrong, and edges route through the node boxes. The `@font-face` pins
-    // canvas `measureText` to Inter so wrap decisions match the editor.
+    // wrong, and edges route through the node boxes. The faces pin canvas
+    // `measureText` to Inter so wrap decisions match the editor; only those the
+    // diagram's text uses are fetched (see fonts/diagramFont.ts).
     //
     // Into <head>, not `container`: React's createRoot owns `container` and
     // clears its children on first render, so a container-scoped <style> would
     // be discarded before it applies. Removed in the `finally` below. Inert
     // under jsdom (no layout engine), so the server export stays byte-stable.
     let exportStyleEl: HTMLStyleElement | undefined
+    const fontNeeds = diagramFontNeeds(model.nodes ?? [], model.edges ?? [])
     try {
-      const [{ EXPORT_LAYOUT_CSS }, { INTER_FONT_FACE_CSS }] =
-        await Promise.all([
-          import("./utils/exportStyles"),
-          import("./utils/exportFonts"),
-        ])
+      const { EXPORT_LAYOUT_CSS } = await import("./utils/exportStyles")
       exportStyleEl = document.createElement("style")
       exportStyleEl.setAttribute("data-apollon-export-styles", "")
-      exportStyleEl.textContent = `${EXPORT_LAYOUT_CSS}\n${INTER_FONT_FACE_CSS}`
+      exportStyleEl.textContent = EXPORT_LAYOUT_CSS
       document.head.appendChild(exportStyleEl)
     } catch {
       // Best-effort: missing CSS only degrades fidelity, never aborts export.
@@ -800,25 +799,14 @@ export class ApollonEditor {
       // Wait for webfonts to load before we measure: canvas text measurement
       // (used by the wrap layout) otherwise falls back to the generic-family
       // metrics and the exported SVG's wrap decisions would drift from the
-      // on-screen render. Explicitly load each Inter face — `document.fonts.ready`
-      // alone would not wait for an injected `@font-face` until a glyph requests
-      // it — then await `ready` for any other pending faces. The italic faces
-      // back abstract classes/methods; omitting them would measure/render that
-      // text in a fallback family. Best-effort throughout (older browsers / jsdom
-      // may lack `document.fonts`).
-      if (typeof document !== "undefined" && document.fonts) {
-        if (document.fonts.load) {
-          const size = DEFAULT_FONT_SIZE
-          await Promise.all([
-            document.fonts.load(`400 ${size}px ${FONT_FAMILY}`),
-            document.fonts.load(`700 ${size}px ${FONT_FAMILY}`),
-            document.fonts.load(`italic 400 ${size}px ${FONT_FAMILY}`),
-            document.fonts.load(`italic 700 ${size}px ${FONT_FAMILY}`),
-          ]).catch(() => {})
-        }
-        if (document.fonts.ready) {
-          await document.fonts.ready.catch(() => {})
-        }
+      // on-screen render. Load each Inter face the diagram's text uses —
+      // `document.fonts.ready` alone would not wait for a face until a glyph
+      // requests it — then await `ready` for any other pending faces. The italic
+      // faces back abstract classes/methods and «include»/«extend». Best-effort
+      // throughout (older browsers / jsdom may lack `document.fonts`).
+      await loadDiagramFonts(fontNeeds)
+      if (typeof document !== "undefined" && document.fonts?.ready) {
+        await document.fonts.ready.catch(() => {})
       }
 
       // Let React Flow publish its measured handles before awaiting the exact
@@ -859,13 +847,12 @@ export class ApollonEditor {
         height: bounds.height + margin * 2,
       }
 
-      // Compat exports embed Inter as a base64 @font-face, loaded lazily so the
-      // font stays out of the main bundle (see exportFonts.ts).
+      // Compat exports embed the Inter faces the diagram uses as base64
+      // @font-face, so the file renders in Inter wherever it is opened.
       let fontFaceCss: string | undefined
       if (options?.svgMode === "compat") {
         try {
-          fontFaceCss = (await import("./utils/exportFonts"))
-            .INTER_FONT_FACE_CSS
+          fontFaceCss = await embeddedDiagramFontCss(fontNeeds)
         } catch {
           // Best-effort: a failed font-chunk load must not abort the export
           // (the SVG still names the Inter family).

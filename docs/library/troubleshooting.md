@@ -81,7 +81,7 @@ separate file; importing the JS does not pull it in.
 **Fix.** Import the stylesheet once, anywhere in your app:
 
 ```ts
-import "@tumaet/apollon/style.css"
+import "@tumaet/apollon/editor.css"
 ```
 
 For a CDN / plain-HTML host, link it instead — see

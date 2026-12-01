@@ -30,7 +30,7 @@ npm install @tumaet/apollon @xyflow/react yjs y-protocols
 
 ```tsx
 import { Apollon } from "@tumaet/apollon"
-import "@tumaet/apollon/style.css"
+import "@tumaet/apollon/editor.css"
 ```
 
 The `<Apollon>` component, hooks, and provider render on the React you already
@@ -51,8 +51,30 @@ npm install @tumaet/apollon \
 
 ```ts
 import { ApollonEditor } from "@tumaet/apollon"
-import "@tumaet/apollon/style.css"
+import "@tumaet/apollon/editor.css"
 ```
+
+## Stylesheet and font
+
+`@tumaet/apollon/editor.css` holds the editor's styles and nothing else. Diagram
+text is measured and drawn in Inter, which Apollon bundles: the editor loads the
+faces a diagram uses when it first shows one — regular and bold, italic only
+for abstract elements and «include» / «extend», and the Greek and Cyrillic
+files only for text that needs them. A page without an editor downloads none of
+it, and nothing has to be copied into your build or served separately. The
+faces arrive as lazy chunks of the package's JavaScript, inlined as `data:`
+URLs, so a Content Security Policy needs `font-src data:`.
+
+If your page declares Inter itself, the editor uses those faces and loads
+nothing. Point such rules at the files Apollon bundles: text measured with
+another build of Inter can come out slightly wider or narrower than on the
+Apollon server.
+
+`@tumaet/apollon/style.css` (before 5.6 the only stylesheet) still works. It
+is `editor.css` plus all eight Inter faces inlined as `@font-face` rules, so
+every page that loads it downloads about 300 KB of font, gzipped, whether it
+shows a diagram or not. Prefer `editor.css`; `style.css` will be removed in the
+next major release.
 
 ## Peer dependencies
 

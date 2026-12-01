@@ -1,10 +1,30 @@
 ---
 id: upgrading
 title: Upgrading
-description: Migrate to the single fully-external @tumaet/apollon entry — one import, required React/xyflow peers, React 19, and the "use client" boundary.
+description: Migrate between @tumaet/apollon releases — the font-free editor.css (5.6) and the single fully external entry (5.0).
 ---
 
 # Upgrading
+
+## 5.6: `editor.css` replaces `style.css`
+
+Import `@tumaet/apollon/editor.css` instead of `@tumaet/apollon/style.css`.
+The editor then loads the Inter faces a diagram uses on demand, instead of every
+page of your app downloading all of them inside the stylesheet:
+
+```ts no-check
+// Before
+import "@tumaet/apollon/style.css"
+
+// After
+import "@tumaet/apollon/editor.css"
+```
+
+`style.css` keeps working unchanged until the next major release. If your own
+interface relied on the Inter `@font-face` rules `style.css` declares, declare
+them yourself; see [Stylesheet and font](/library/embedding/install#stylesheet-and-font).
+
+## 5.0: one fully external entry
 
 `@tumaet/apollon` collapses the three former build variants — the
 default-inlined `@tumaet/apollon`, `@tumaet/apollon/react`, and
@@ -13,7 +33,7 @@ dependency. The `<Apollon>` component, hooks, and provider now ship from that
 main entry, and `react` / `react-dom` / `@xyflow/react` become **required**
 peers (joining `yjs` / `y-protocols`).
 
-## Who's affected
+### Who's affected
 
 - **You imported from `@tumaet/apollon/react` or `@tumaet/apollon/external`** —
   those subpaths are removed; move to the main entry.
@@ -24,7 +44,7 @@ peers (joining `yjs` / `y-protocols`).
 - **Not affected:** `@tumaet/apollon/internals` and `@tumaet/apollon/export` are
   unchanged.
 
-## Import mapping
+### Import mapping
 
 | Before                                  | After                                                                |
 | --------------------------------------- | -------------------------------------------------------------------- |
@@ -43,7 +63,7 @@ import { Apollon, useApollonEditor } from "@tumaet/apollon/react"
 import { ApollonEditor, Apollon, useApollonEditor } from "@tumaet/apollon"
 ```
 
-## Install the required peers
+### Install the required peers
 
 `react`, `react-dom`, and `@xyflow/react` were optional before and are now
 required peers. Install them alongside the package:
@@ -58,13 +78,13 @@ npm install @tumaet/apollon \
 npm 7+, pnpm 8+, and Bun auto-install missing peers; **Yarn users must add them
 explicitly**. See [Install](/library/embedding/install) for why they're external.
 
-## React 19 is required
+### React 19 is required
 
 The peer range for `react` and `react-dom` is now `^19.0.0`. Upgrade your host
 to React 19 before upgrading Apollon — on React 18 the install fails with an
 `ERESOLVE` peer error.
 
-## `"use client"` / RSC
+### `"use client"` / RSC
 
 The main entry is now a client module (`"use client"`) in its entirety. React
 Server Components must therefore treat `@tumaet/apollon` as client-only and
@@ -75,7 +95,7 @@ Model migration is also available from the DOM-free
 diagram can import `importDiagram` from that subpath without loading the
 editor. See [SSR](/library/embedding/react#ssr-nextjs-remix-nuxt-sveltekit).
 
-## Removed deep imports (CDN caveat)
+### Removed deep imports (CDN caveat)
 
 The `exports` map no longer has `./react` or `./external` keys — they are
 removed, not deprecated. A deep import of `@tumaet/apollon/external` (including

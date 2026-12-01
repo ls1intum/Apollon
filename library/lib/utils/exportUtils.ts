@@ -66,7 +66,8 @@ export const getSVG = (
   options?: ExportFilterOptions,
   /**
    * Optional `@font-face` CSS to embed (compat mode only). Passed in rather than
-   * imported so the woff2 stays out of the main entry bundle (see exportFonts.ts).
+   * imported so the woff2 stays out of the main entry bundle (see
+   * `embeddedDiagramFontCss` in fonts/diagramFont.ts).
    */
   fontFaceCss?: string
 ): string => {

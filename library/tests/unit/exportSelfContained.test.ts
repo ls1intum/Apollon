@@ -5,16 +5,15 @@ import { join } from "node:path"
 
 // The heavy editor App can't mount in this jsdom unit env (it pulls the full
 // component tree), so stub it out: exportModelAsSvg's concern under test is the
-// off-screen mount's STYLE lifecycle — inject the layout + Inter CSS so a
-// headless consumer needs no style.css, then remove it on EVERY exit path. The
+// off-screen mount's STYLE lifecycle — inject the layout CSS so a headless
+// consumer needs no stylesheet, then remove it on EVERY exit path. The
 // stub never signals React Flow init, so the export takes its timeout -> reject
 // path, which is exactly the non-success teardown the leak fix has to cover.
 vi.mock("@/App", () => ({ AppWithProvider: () => null }))
 
-// Sentinel for the layout-CSS half of the injected payload. Vitest returns ""
-// for `?inline` CSS, so the real EXPORT_LAYOUT_CSS is empty here — mocking it
-// lets the test prove exportModelAsSvg actually concatenates it (the font half
-// comes from the un-mocked exportFonts chunk, whose woff2 `?inline` does work).
+// Sentinel for the injected layout CSS. Vitest returns "" for `?inline` CSS, so
+// the real EXPORT_LAYOUT_CSS is empty here — mocking it lets the test prove
+// exportModelAsSvg actually injects it.
 const LAYOUT_SENTINEL = "/* export-layout-sentinel */ .react-flow__node {}"
 vi.mock("@/utils/exportStyles", () => ({ EXPORT_LAYOUT_CSS: LAYOUT_SENTINEL }))
 
@@ -74,12 +73,10 @@ describe("self-contained headless export", () => {
     spy.mockRestore()
     bodySpy.mockRestore()
 
-    // Both halves of the payload are concatenated and injected: the layout CSS
-    // (sentinel, mocked above) and the Inter @font-face (real exportFonts chunk).
-    // Dropping either from exportModelAsSvg fails one of these; reverting the
-    // injection makes `injected` null.
-    expect(injected).toContain(LAYOUT_SENTINEL)
-    expect(injected).toContain("@font-face")
+    // The layout CSS (sentinel, mocked above) is injected, and nothing else:
+    // the Inter faces are registered through the Font Loading API instead of a
+    // global stylesheet. Reverting the injection makes `injected` null.
+    expect(injected).toBe(LAYOUT_SENTINEL)
     // The large async measurement mount must never alter the embedding page's
     // document dimensions or intercept interaction while export is running.
     expect(exportContainer?.style.position).toBe("fixed")
@@ -108,7 +105,7 @@ describe("self-contained headless export — source invariants", () => {
   it("app.css stays font/asset-free so it can't bloat the export chunk", () => {
     // app.css is inlined verbatim into the lazy export chunk; an `@font-face`
     // or `url(...)` here would drag font/asset bytes into it (fonts ship
-    // separately via fonts.css / exportFonts.ts).
+    // separately via fonts.css / fonts/diagramFont.ts).
     const appCss = readFileSync(
       join(import.meta.dirname, "../../lib/styles/app.css"),
       "utf8"

@@ -29,10 +29,10 @@ import appCss from "@/styles/app.css?inline"
  *
  * WARNING: `app.css` is inlined verbatim into this lazy chunk. It must stay
  * free of `@font-face`, `url(...)`, and `@import`, or those assets leak into
- * this chunk (the Inter font is shipped separately, see `exportFonts.ts`).
+ * this chunk (the Inter font is shipped separately, see fonts/diagramFont.ts).
  *
  * Reached only via a dynamic `import()` in `exportModelAsSvg`, so Rollup emits
  * it as its own chunk and these ~26 KB of CSS-as-string stay out of the main
- * bundle (mirrors the `exportFonts.ts` pattern).
+ * bundle.
  */
 export const EXPORT_LAYOUT_CSS = `${baseCss}\n${componentsCss}\n${appCss}`

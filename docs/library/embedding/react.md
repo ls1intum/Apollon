@@ -14,7 +14,7 @@ second React or xyflow.
 ```tsx
 import { Apollon } from "@tumaet/apollon"
 import type { UMLModel } from "@tumaet/apollon"
-import "@tumaet/apollon/style.css"
+import "@tumaet/apollon/editor.css"
 
 export function Diagram({ initialModel }: { initialModel?: UMLModel }) {
   return (

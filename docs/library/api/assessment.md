@@ -19,7 +19,7 @@ or a graded result.
 
 ```tsx
 import { Apollon, type UMLModel } from "@tumaet/apollon"
-import "@tumaet/apollon/style.css"
+import "@tumaet/apollon/editor.css"
 
 export function DiagramViewer({ model }: { model: UMLModel }) {
   return <Apollon readonly defaultModel={model} style={{ height: 400 }} />
@@ -45,7 +45,7 @@ each element you grade with `addOrUpdateAssessment`.
 
 ```ts
 import { ApollonEditor, ApollonMode, type Assessment } from "@tumaet/apollon"
-import "@tumaet/apollon/style.css"
+import "@tumaet/apollon/editor.css"
 
 const container = document.getElementById("apollon")
 if (!container) throw new Error("#apollon container missing")
