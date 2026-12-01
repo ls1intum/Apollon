@@ -1,3 +1,4 @@
+import { useMemo } from "react"
 import { IPoint } from "../Connection"
 import {
   computeMiddleLabelLayout,
@@ -27,6 +28,7 @@ interface EdgeMiddleLabelsProps {
 }
 
 const LABEL_FONT_SIZE = 12
+const LABEL_FONT = `700 ${LABEL_FONT_SIZE}px ${FONT_FAMILY}`
 
 export const EdgeMiddleLabels = ({
   label,
@@ -41,8 +43,14 @@ export const EdgeMiddleLabels = ({
   isPetriNet = false,
   textColor,
 }: EdgeMiddleLabelsProps) => {
-  // Re-renders once a font loads, so the label's box is measured with it.
-  const { measureTextWidth } = useTextMeasurement()
+  // Real ink width (bold), so the scored box matches what renders. Measured
+  // against the measurement object, which changes once a font loads, so the
+  // width is taken again with the loaded face however this render is memoized.
+  const measurement = useTextMeasurement()
+  const labelWidth = useMemo(
+    () => (label ? measurement.measureTextWidth(label, LABEL_FONT) : 0),
+    [label, measurement]
+  )
 
   if (isPetriNet && label === "1") return null
 
@@ -88,11 +96,7 @@ export const EdgeMiddleLabels = ({
     renderPoints: activePoints,
     labelText: label,
     fontSize: LABEL_FONT_SIZE,
-    // Real ink width (bold), so the scored box matches what renders.
-    measuredWidth: measureTextWidth(
-      label,
-      `700 ${LABEL_FONT_SIZE}px ${FONT_FAMILY}`
-    ),
+    measuredWidth: labelWidth,
     nodeRects,
     neighborGeometry,
   })

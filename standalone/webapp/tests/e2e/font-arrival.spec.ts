@@ -9,34 +9,41 @@ import {
 } from "../helpers/canvas"
 
 /**
- * Diagram text is measured on a canvas, and nodes grow to fit it. Until the
- * bundled Inter has loaded, the browser measures with a fallback face whose
- * widths differ by several per cent. When the font arrives must not change the
- * diagram: the saved model and the laid-out text have to come out exactly as if
- * the font had been there before the first render.
+ * Diagram text is measured on a canvas: nodes grow to fit it, labels wrap by
+ * it, and edge labels are placed by it. Until the bundled Inter has loaded, the
+ * browser measures with a fallback face whose widths differ by several per
+ * cent. When the font arrives must not change the diagram: the saved model and
+ * everything drawn have to come out exactly as if the font had been there
+ * before the first render.
  */
 
-const fixtureText = fs.readFileSync(
-  path.join(
-    path.dirname(fileURLToPath(import.meta.url)),
-    "..",
-    "fixtures",
-    "font-arrival.json"
-  ),
-  "utf-8"
+const fixturesDir = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "fixtures"
 )
-const fixture = JSON.parse(fixtureText) as { id: string } & Record<
-  string,
-  unknown
->
+
+type Fixture = { id: string; text: string }
+
+const loadFixture = (file: string): Fixture => {
+  const text = fs.readFileSync(path.join(fixturesDir, file), "utf-8")
+  return { id: (JSON.parse(text) as { id: string }).id, text }
+}
+
+/** A class that grows to fit its text and a use case whose label wraps. */
+const NODES = loadFixture("font-arrival.json")
+/** Two fixed-size nodes joined by an edge whose label sits by its width. */
+const EDGE_LABEL = loadFixture("font-arrival-edge.json")
 
 const CLASS_ID = "font-arrival-class"
-const USE_CASE_ID = "font-arrival-use-case"
 const STORED_CLASS_WIDTH = 160
 
 type SavedNode = { id: string; width?: number; height?: number }
 
-async function readSavedNodes(page: Page): Promise<SavedNode[]> {
+async function readSavedNodes(
+  page: Page,
+  fixture: Fixture
+): Promise<SavedNode[]> {
   return page.evaluate((modelId) => {
     const raw = localStorage.getItem("persistenceModelStore")
     if (!raw) return []
@@ -49,26 +56,31 @@ async function readSavedNodes(page: Page): Promise<SavedNode[]> {
   }, fixture.id)
 }
 
-/** The text a node draws, line by line, as the user sees it. */
-async function readNodeText(page: Page, id: string): Promise<string[]> {
+/** Every text the diagram draws, line by line, with where it is drawn. */
+async function readDrawnText(page: Page) {
   return page
-    .locator(`.react-flow__node[data-id="${id}"] text`)
+    .locator(".react-flow__node text, .react-flow__edge text")
     .evaluateAll((texts) =>
       texts
         .flatMap((text) => {
           const lines = text.querySelectorAll("tspan")
           return lines.length > 0 ? [...lines] : [text]
         })
-        .map((line) => (line.textContent ?? "").trim())
-        .filter(Boolean)
+        .map((line) =>
+          [
+            (line.textContent ?? "").trim(),
+            line.getAttribute("x"),
+            line.getAttribute("y"),
+          ].join(" @ ")
+        )
+        .filter((line) => !line.startsWith(" @"))
     )
 }
 
-async function readDiagram(page: Page) {
+async function readDiagram(page: Page, fixture: Fixture) {
   return {
-    saved: await readSavedNodes(page),
-    classText: await readNodeText(page, CLASS_ID),
-    useCaseText: await readNodeText(page, USE_CASE_ID),
+    saved: await readSavedNodes(page, fixture),
+    drawn: await readDrawnText(page),
   }
 }
 
@@ -88,7 +100,7 @@ async function loadDiagramFont(page: Page) {
  * first render measures with Inter. Importing a diagram into an open editor
  * stays in the same document, and loaded fonts stay with the document.
  */
-async function openWithFontLoaded(page: Page) {
+async function openWithFontLoaded(page: Page, fixture: Fixture) {
   await openFixtureInLocalEditor(page, {
     id: "e2e-font-arrival-host",
     version: "4.0.0",
@@ -104,54 +116,60 @@ async function openWithFontLoaded(page: Page) {
   await page.evaluate((contents) => {
     const transfer = new DataTransfer()
     transfer.items.add(
-      new File([contents], "font-arrival.json", { type: "application/json" })
+      new File([contents], "diagram.json", { type: "application/json" })
     )
     const init = { bubbles: true, cancelable: true, dataTransfer: transfer }
     const target = document.querySelector(".react-flow")!
     target.dispatchEvent(new DragEvent("dragenter", init))
     target.dispatchEvent(new DragEvent("dragover", init))
     target.dispatchEvent(new DragEvent("drop", init))
-  }, fixtureText)
+  }, fixture.text)
   await expect(page).toHaveURL(new RegExp(`/local/${fixture.id}$`))
   await waitForCanvasReady(page)
 }
 
 /**
- * Hold every font request until the returned function is called, so the editor
- * mounts and lays the diagram out while only fallback faces are available.
+ * Open the fixture while every font request is held, so the editor mounts and
+ * lays the diagram out with fallback faces only. Returns the function that lets
+ * the fonts through.
  */
-async function holdFonts(page: Page) {
+async function openWithFontHeld(page: Page, fixture: Fixture) {
   let release!: () => void
   const released = new Promise<void>((resolve) => (release = resolve))
   await page.route(/\.woff2(\?.*)?$/, async (route) => {
     await released
     await route.continue()
   })
-  return release
-}
-
-async function waitFrames(page: Page, count: number) {
+  await injectFixtureIntoLocalStorage(page, JSON.parse(fixture.text))
+  // A held font request also holds the load event, so don't wait for it.
+  await page.goto(`/local/${fixture.id}`, { waitUntil: "domcontentloaded" })
+  await page
+    .locator(".react-flow__node")
+    .first()
+    .waitFor({ state: "visible", timeout: 15_000 })
+  // Give the editor time to act on what it measured with the fallback face.
   await page.evaluate(
-    (frames) =>
+    () =>
       new Promise<void>((resolve) => {
+        let frames = 10
         const tick = () =>
           --frames <= 0 ? resolve() : requestAnimationFrame(tick)
         requestAnimationFrame(tick)
-      }),
-    count
+      })
   )
+  return release
 }
 
 test.describe("Diagram text and late-arriving fonts", () => {
-  test("a font that arrives after the first render leaves the same diagram", async ({
+  test("node sizes and wrapped labels come out as with the font loaded", async ({
     browser,
   }) => {
     // Two cold editor loads in one test.
     test.slow()
 
     const early = await browser.newPage()
-    await openWithFontLoaded(early)
-    const expected = await readDiagram(early)
+    await openWithFontLoaded(early, NODES)
+    const expected = await readDiagram(early, NODES)
     await early.close()
 
     // The class must have grown to fit its text, or this test would not
@@ -160,25 +178,38 @@ test.describe("Diagram text and late-arriving fonts", () => {
     expect(expectedClass?.width).toBeGreaterThan(STORED_CLASS_WIDTH)
 
     const late = await browser.newPage()
-    const releaseFonts = await holdFonts(late)
-    await injectFixtureIntoLocalStorage(late, fixture)
-    // A held font request also holds the load event, so don't wait for it.
-    await late.goto(`/local/${fixture.id}`, { waitUntil: "domcontentloaded" })
-    await late
-      .locator(`.react-flow__node[data-id="${CLASS_ID}"]`)
-      .waitFor({ state: "visible", timeout: 15_000 })
-    // Give the editor time to act on what it measured with the fallback face.
-    await waitFrames(late, 10)
+    const releaseFonts = await openWithFontHeld(late, NODES)
 
     // Nothing measured with a fallback face may reach the saved model.
-    const beforeFont = await readSavedNodes(late)
+    const beforeFont = await readSavedNodes(late, NODES)
     expect(beforeFont.find((node) => node.id === CLASS_ID)?.width).toBe(
       STORED_CLASS_WIDTH
     )
 
     releaseFonts()
     await waitForCanvasReady(late)
-    await expect.poll(() => readDiagram(late)).toEqual(expected)
+    await expect.poll(() => readDiagram(late, NODES)).toEqual(expected)
+    await late.close()
+  })
+
+  test("an edge label is placed as with the font loaded", async ({
+    browser,
+  }) => {
+    // Two cold editor loads in one test.
+    test.slow()
+
+    // Nothing in this diagram changes size when the font arrives, so the edge
+    // label is measured again only because the font loaded.
+    const early = await browser.newPage()
+    await openWithFontLoaded(early, EDGE_LABEL)
+    const expected = await readDiagram(early, EDGE_LABEL)
+    await early.close()
+
+    const late = await browser.newPage()
+    const releaseFonts = await openWithFontHeld(late, EDGE_LABEL)
+    releaseFonts()
+    await waitForCanvasReady(late)
+    await expect.poll(() => readDiagram(late, EDGE_LABEL)).toEqual(expected)
     await late.close()
   })
 })
