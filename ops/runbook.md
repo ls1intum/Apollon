@@ -93,11 +93,15 @@ Steps:
 
 ## Backup posture
 
-Apollon Standalone holds only ephemeral diagram data with a 120-day TTL.
-Users export-as-JSON for permanent local copies. AOF (`appendfsync everysec`)
-is enabled, so up to ~1s of writes can be lost on a hard crash. Snapshot
-and restore endpoints do not call `WAIT` — see `operations.md → Durability`
-for the rationale.
+Shared diagrams expire 120 days after their last use. The database writes an
+AOF with `appendfsync everysec` (up to ~1s of writes lost on a hard crash), and
+the `db-backup` service keeps 14 daily verified backups in
+`/srv/backups/apollon`, which the admins copy off-host. Snapshot and restore
+endpoints do not call `WAIT` — see `operations.md → Durability` for the
+rationale.
+
+If `db-backup` shows `(unhealthy)`, read its log and `status.json`; restoring
+one diagram or the whole database is described in [`backups.md`](./backups.md).
 
 ## Function reload
 

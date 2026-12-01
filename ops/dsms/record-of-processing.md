@@ -93,13 +93,18 @@ None. All processing on TUM/AET infrastructure in Germany.
 On AET-operated VMs on TUM premises (Boltzmannstraße 3, 85748 Garching bei München, Germany).
 
 - User-shared diagrams persist in a Redis instance with native time-based eviction.
+- A daily backup of that database is kept on the same VM (root-only directory) for 14 days, then deleted automatically.
 - Live-collaboration data (display name, cursor, selection) is held only in the WebSocket relay's working memory while a participant is connected; never persisted.
 - IP address and user-agent are visible to the reverse proxy only for the duration of an HTTP request; never persisted.
 
-No off-host backups of personal data exist. No personal data leaves the EU.
+No personal data leaves the EU.
 ```
 
 :::
+
+When the TUM system administration starts copying the backups off-host, add
+the storage location and its retention here and in the privacy statement (§5)
+before the copy goes live. The copy must stay in the EU.
 
 **Retention**
 
@@ -109,6 +114,7 @@ No off-host backups of personal data exist. No personal data leaves the EU.
 - Diagram content (Redis): 120 days from the last access (opening, embedding, or editing the diagram), enforced by a native database TTL that is extended on each access.
 - Live-collaboration data (display name, cursor, selection): held only while the user is connected; dropped from server memory on disconnect.
 - IP address and user-agent: visible to the server only for the duration of an HTTP request; not persistently stored.
+- Daily database backups (contain diagram content): 14 days, then deleted automatically; a deleted or expired diagram can therefore remain in a backup for up to 14 more days.
 - Operational events about the service (no personal data by design): size-bounded ring buffer, ~250 MB per container.
 ```
 
@@ -154,13 +160,13 @@ Day-to-day technical deletion: AET operations (ls1.admin@in.tum.de). Subject-rig
 Pseudonymisation and encryption (Art. 32(1)(a))
 - Diagrams are stored under a cryptographically random diagram ID with no link to an identifying user.
 - TLS in transit at the Traefik edge with HSTS; WebSocket via wss://.
-- Redis at-rest encryption is not separately enabled by the application; compensating controls are the internal-only network binding and the host-level disk protection in the AET operational baseline.
+- Redis at-rest encryption is not separately enabled by the application; compensating controls are the internal-only network binding and the host-level disk protection in the AET operational baseline. Backup files are readable by root only (0700 directory, read-only 0400 files) on the same host.
 
 Confidentiality (Art. 32(1)(b))
 - Access to a shared diagram is gated by a UUIDv4 share link (~122 bits of entropy).
 - Host access: SSH-only with key-based authentication; password auth disabled.
 - Redis is bound to the internal Docker network; no external port.
-- The application stack containers (webapp, server, db) run with no-new-privileges; webapp and server additionally drop all Linux capabilities, and the server runs with a read-only root filesystem and a small tmpfs.
+- The application stack containers (webapp, server, db, db-backup) run with no-new-privileges; webapp, server and db-backup additionally drop all Linux capabilities, and the server runs with a read-only root filesystem and a small tmpfs.
 
 Integrity (Art. 32(1)(b))
 - Container images are pinned to the source-commit SHA at deploy time.
@@ -172,7 +178,7 @@ Availability and resilience (Art. 32(1)(b))
 - Single-host deployment with no automated failover. Risk accepted: free public modelling editor, no special-category data, no employee-monitoring use case, 120-day retention window.
 
 Recovery (Art. 32(1)(c))
-- No off-host backup of personal data exists; if Redis is lost, current shared diagrams cannot be restored. The risk is accepted on the same grounds as above; users retain their share link and can re-author.
+- A daily backup of the database is taken, verified by loading it into an isolated database, and kept on the VM for 14 days. The whole database or a single diagram can be restored from it (recovery point: up to 24 hours); the restore procedure is tested automatically in CI. Off-host copies are made by the TUM system administration (see "Where stored").
 
 Testing and evaluation (Art. 32(1)(d))
 - Dependency vulnerability scanning runs on CI.

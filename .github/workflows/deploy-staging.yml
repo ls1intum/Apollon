@@ -14,7 +14,7 @@ on:
       deploy-db:
         type: boolean
         default: false
-        description: (Re-)deploy Redis database. Usually not necessary.
+        description: (Re-)deploy the database and its daily backup service. Usually not necessary.
       deploy-proxy:
         type: boolean
         default: false
@@ -32,7 +32,7 @@ on:
       deploy-db:
         type: boolean
         default: false
-        description: (Re-)deploy Redis database. Usually not necessary.
+        description: (Re-)deploy the database and its daily backup service. Usually not necessary.
       deploy-proxy:
         type: boolean
         default: false

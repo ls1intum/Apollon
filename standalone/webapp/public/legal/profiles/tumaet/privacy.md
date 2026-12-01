@@ -1,7 +1,7 @@
 Privacy Statement for the Apollon web, iOS, and Android apps in accordance with
 Art. 13 GDPR.
 
-_Last updated: 2026-07-23._
+_Last updated: 2026-12-01._
 
 ## In plain language
 
@@ -35,7 +35,7 @@ Apollon has **no user accounts, no login, and no analytics**, and sets no cookie
 
 ## 2. What personal data is processed
 
-**Diagram content.** The UML data you author, including any free text you type into labels. Stored in a TUM-operated Redis database in Germany and deleted automatically 120 days after the last write.
+**Diagram content.** The UML data you author, including any free text you type into labels. Stored in a TUM-operated Redis database in Germany and deleted automatically 120 days after the last write. The database is backed up daily; see §5.
 
 **WebSocket session data.** While a diagram session is open, the server keeps a pointer to your WebSocket connection (so it can route messages back to you) and the message bodies in transit. Both are dropped from memory when the connection closes; neither is written to disk or extracted to a log line.
 
@@ -114,13 +114,14 @@ Your data is processed by TUM and TUM's operational units only. Apollon does not
 | What                                                              | How long                                                                                | Where                                               |
 | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------- |
 | Shared diagrams                                                   | 120 days after the last write (native database TTL)                                     | TUM database (Germany)                              |
+| Daily database backups (contain shared diagrams)                  | 14 days, then deleted automatically                                                     | TUM server (Germany)                                |
 | WebSocket session and live-collaboration data                     | While you are connected; dropped on disconnect                                          | Server memory only                                  |
 | Request metadata (IP address, user-agent)                         | Visible to the server only for the duration of an HTTP request; not persistently stored | TUM server (transient)                              |
 | Operational events about the service (no personal data by design) | Size-bounded ring buffer (~250 MB per container)                                        | TUM-operated server                                 |
 | Theme preference and locally drafted diagrams                     | Until you delete them, clear browser/app storage, or uninstall the app                  | Your own device                                     |
 | Optional collaboration display name                               | Until you close the browser tab or app session                                          | Your own device (and server memory while connected) |
 
-No backups containing personal data exist. Source code (Git) and container images (GHCR) are backed up as part of the development lifecycle and contain no user data.
+The database of shared diagrams is backed up once a day so it can be restored after a failure. A backup is a copy of the database at that moment: a diagram that expires or is deleted can remain in the backups for up to 14 more days, after which the backup is deleted automatically. Backups are only accessible to the TUM staff operating the service and are used only to restore the service. Source code (Git) and container images (GHCR) are backed up as part of the development lifecycle and contain no user data.
 
 ## 6. Your rights
 
@@ -136,7 +137,7 @@ Subject to the conditions in each article, you have the right to:
 
 TUM responds to requests without undue delay, in any case within one month of receipt (Art. 12(3) GDPR). Complex requests may be extended by up to two further months; you will be informed if this applies.
 
-**To delete a specific diagram**, please send us its share link or diagram ID. Because Apollon stores no user identifier alongside diagrams, the link or ID is the only way to locate the record (Art. 12(6) and Art. 11 GDPR — processing not requiring identification). Regardless, every diagram is automatically deleted 120 days after its last write.
+**To delete a specific diagram**, please send us its share link or diagram ID. Because Apollon stores no user identifier alongside diagrams, the link or ID is the only way to locate the record (Art. 12(6) and Art. 11 GDPR — processing not requiring identification). Regardless, every diagram is automatically deleted 120 days after its last write, and removed from the daily backups 14 days after that.
 
 **Contact for data-subject rights:**
 

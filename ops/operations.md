@@ -72,10 +72,11 @@ does not call `WAIT` — that command requires configured replicas to
 provide any guarantee, and we deliberately don't claim a guarantee that
 isn't real.
 
-Recommended additional ops:
-
-- RDB BGSAVE every 6 hours
-- Off-site backup of the `dbdata` volume nightly
+The AOF protects against crashes, not against losing the volume, the VM or
+data deleted by mistake. The `db-backup` service in `docker/compose.db.yml`
+takes a verified backup every day and keeps the newest 14 on the VM; the
+admins copy them off-host. See [`backups.md`](./backups.md) for the schedule,
+the off-host contract, and how to restore one diagram or the whole database.
 
 ## Single-replica WebSocket
 
@@ -150,3 +151,4 @@ requires it.
 
 - [Version history (developer doc)](https://ls1intum.github.io/Apollon/contributor/development/diagram-version-history)
 - [Runbook](runbook.md)
+- [Backups](backups.md)

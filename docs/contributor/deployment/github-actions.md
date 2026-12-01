@@ -53,10 +53,16 @@ See [Releases](npm-publishing) for the release-cut procedure.
 | File                          | Purpose                                  | Lifecycle                                  |
 | ----------------------------- | ---------------------------------------- | ------------------------------------------ |
 | `docker/compose.proxy.yml`    | Traefik reverse proxy + maintenance page | deployed once; stays up during app deploys |
-| `docker/compose.db.yml`       | Valkey                                   | deployed once; stays up during app deploys |
+| `docker/compose.db.yml`       | Valkey + the daily `db-backup` service   | deployed once; stays up during app deploys |
 | `docker/compose.app.yml`      | Server + webapp                          | deployed by CI on every merge + release    |
 | `docker/compose.local.db.yml` | Redis for local development              | started by `pnpm dev` / locally on demand  |
 | `docker/compose.local.yml`    | Local server + webapp stack              | optional; for `docker compose`-based dev   |
+
+`compose.db.yml` also runs `db-backup`, which writes a verified database backup
+to `/srv/backups/apollon` on the VM once a day and keeps the newest 14. Adding or
+changing it does not restart the database. Schedule, the contract for the
+off-host copy, and restore steps:
+[`ops/backups.md`](https://github.com/ls1intum/Apollon/blob/main/ops/backups.md).
 
 ## Required environment variables
 
