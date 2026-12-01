@@ -35,14 +35,14 @@ export function SfcJump({
     () => [{ text: name || "", font: LAYOUT.DEFAULT_FONT }],
     [name]
   )
-  const { maxWidth: textWidth, fontSettled } = useLabelWidth(labels)
+  const { maxWidth: textWidth, measuredWithDiagramFont } = useLabelWidth(labels)
   const minWidth = calculateMinWidth(textWidth + 8, LAYOUT.DEFAULT_PADDING) + 12
 
-  // Auto-expand/shrink width when text changes. A width measured with a
-  // fallback face must not reach the diagram: wait until the font has loaded.
+  // Auto-expand/shrink width when text changes. Only a width measured with
+  // the diagram font may reach the diagram, so wait until it has loaded.
   useEffect(() => {
     if (
-      fontSettled &&
+      measuredWithDiagramFont &&
       width &&
       (width !== minWidth || height !== fixedHeight || isDiagramModifiable)
     ) {
@@ -66,7 +66,15 @@ export function SfcJump({
         { persist: isDiagramModifiable }
       )
     }
-  }, [minWidth, width, height, id, setNodes, isDiagramModifiable, fontSettled])
+  }, [
+    minWidth,
+    width,
+    height,
+    id,
+    setNodes,
+    isDiagramModifiable,
+    measuredWithDiagramFont,
+  ])
 
   if (!width || !height) {
     return null

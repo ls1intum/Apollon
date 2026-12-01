@@ -1,7 +1,8 @@
-import { useMemo, useSyncExternalStore } from "react"
+import { useEffect, useMemo, useSyncExternalStore } from "react"
 import {
   getFontLoadVersion,
-  isFontSettled,
+  isMeasuredWithDiagramFont,
+  requestFont,
   subscribeToFontLoads,
 } from "@/utils/fontLoading"
 import { measureTextWidth } from "@/utils/textUtils"
@@ -24,7 +25,7 @@ export type TextMeasurement = {
   wrapTextInRect: typeof wrapTextInRect
   layoutTextInEllipse: typeof layoutTextInEllipse
   layoutTextInDiamond: typeof layoutTextInDiamond
-  isFontSettled: typeof isFontSettled
+  isMeasuredWithDiagramFont: typeof isMeasuredWithDiagramFont
 }
 
 const getServerFontLoadVersion = () => 0
@@ -43,7 +44,7 @@ export const useTextMeasurement = (): TextMeasurement => {
       wrapTextInRect,
       layoutTextInEllipse,
       layoutTextInDiamond,
-      isFontSettled,
+      isMeasuredWithDiagramFont,
     }),
     [fontLoadVersion]
   )
@@ -53,28 +54,34 @@ export const useTextMeasurement = (): TextMeasurement => {
 export type MeasuredLabel = { text: string; font: string }
 
 /**
- * Width of the widest label, and whether that width is final: measured with
- * the faces the labels name rather than a fallback, because they have loaded,
- * failed to load, or are not web fonts. A node may grow to fit `maxWidth`
- * either way, but should save a size derived from it only once `fontSettled`
- * is true; otherwise a slow font load writes the fallback's widths into the
- * diagram.
+ * Width of the widest label, and whether it was measured with the diagram font
+ * (see `isMeasuredWithDiagramFont`). A node may draw itself at least
+ * `maxWidth` wide either way, but may save a size derived from it only when
+ * `measuredWithDiagramFont` is true: a width measured with a font still
+ * loading, a failed one or a fallback would put the browser's and operating
+ * system's metrics into a diagram everyone shares. Asks for the faces the
+ * labels need while they are missing.
  */
 export const useLabelWidth = (
   labels: readonly MeasuredLabel[]
-): { maxWidth: number; fontSettled: boolean } => {
+): { maxWidth: number; measuredWithDiagramFont: boolean } => {
   const measurement = useTextMeasurement()
-  return useMemo(
+  const result = useMemo(
     () => ({
       maxWidth: labels.reduce(
         (widest, { text, font }) =>
           Math.max(widest, measurement.measureTextWidth(text, font)),
         0
       ),
-      fontSettled: labels.every(({ text, font }) =>
-        measurement.isFontSettled(font, text)
+      measuredWithDiagramFont: labels.every(({ text, font }) =>
+        measurement.isMeasuredWithDiagramFont(font, text)
       ),
     }),
     [labels, measurement]
   )
+  useEffect(() => {
+    if (result.measuredWithDiagramFont) return
+    for (const { text, font } of labels) requestFont(font, text)
+  }, [labels, result.measuredWithDiagramFont])
+  return result
 }

@@ -212,4 +212,102 @@ test.describe("Diagram text and late-arriving fonts", () => {
     await expect.poll(() => readDiagram(late, EDGE_LABEL)).toEqual(expected)
     await late.close()
   })
+
+  test("a font that fails to load never saves a fallback width", async ({
+    page,
+  }) => {
+    // A failed download leaves only the browser's fallback, whose widths depend
+    // on the operating system. The editor must keep drawing the diagram, but
+    // nothing measured with that fallback may reach the shared model.
+    const fontRequests: string[] = []
+    await page.route(/\.woff2(\?.*)?$/, (route) => {
+      fontRequests.push(route.request().url())
+      return route.abort("failed")
+    })
+    await injectFixtureIntoLocalStorage(page, JSON.parse(NODES.text))
+    await page.goto(`/local/${NODES.id}`)
+    await page
+      .locator(`.react-flow__node[data-id="${CLASS_ID}"]`)
+      .waitFor({ state: "visible", timeout: 15_000 })
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          [...document.fonts].some(
+            (face) =>
+              face.family.replace(/"/g, "") === "Inter" &&
+              face.status === "error"
+          )
+        )
+      )
+      .toBe(true)
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          let frames = 20
+          const tick = () =>
+            --frames <= 0 ? resolve() : requestAnimationFrame(tick)
+          requestAnimationFrame(tick)
+        })
+    )
+
+    const saved = await readSavedNodes(page, NODES)
+    expect(saved.find((node) => node.id === CLASS_ID)?.width).toBe(
+      STORED_CLASS_WIDTH
+    )
+    // Still drawn in full, in the fallback face.
+    const drawn = await readDrawnText(page)
+    expect(drawn.join("\n")).toContain(
+      "- enrolledStudentsByMatriculationNumber: Map<String, Student>"
+    )
+    // One request per face at most: a failure must not start a retry loop.
+    expect(new Set(fontRequests).size).toBe(fontRequests.length)
+  })
+
+  test("a peer whose font failed doesn't push its fallback width to others", async ({
+    context,
+  }) => {
+    test.slow()
+    // The playground's collaboration mode syncs peers in one browser over a
+    // BroadcastChannel; both seed the fixture as the playground diagram.
+    const playgroundModel = {
+      ...JSON.parse(NODES.text),
+      id: "playgroundModelId",
+    }
+    const openPeer = async (page: Page) => {
+      await injectFixtureIntoLocalStorage(page, playgroundModel)
+      await page.goto("/playground")
+      await page
+        .getByText("Collaboration viewport test", { exact: true })
+        .click()
+      await page
+        .locator(`.react-flow__node[data-id="${CLASS_ID}"]`)
+        .waitFor({ state: "visible", timeout: 15_000 })
+    }
+    const classWidth = (page: Page) =>
+      page
+        .locator(`.react-flow__node[data-id="${CLASS_ID}"]`)
+        .evaluate((node) => Math.round(node.getBoundingClientRect().width))
+
+    const withFont = await context.newPage()
+    await openPeer(withFont)
+    await waitForCanvasReady(withFont)
+    const canonical = await classWidth(withFont)
+    expect(canonical).toBeGreaterThan(STORED_CLASS_WIDTH)
+
+    const withoutFont = await context.newPage()
+    await withoutFont.route(/\.woff2(\?.*)?$/, (route) => route.abort("failed"))
+    await openPeer(withoutFont)
+    await withoutFont.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          let frames = 30
+          const tick = () =>
+            --frames <= 0 ? resolve() : requestAnimationFrame(tick)
+          requestAnimationFrame(tick)
+        })
+    )
+
+    // The peer with the font still shows the width measured with it.
+    await expect.poll(() => classWidth(withFont)).toBe(canonical)
+  })
 })

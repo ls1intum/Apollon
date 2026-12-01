@@ -1,32 +1,50 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, renderHook } from "@testing-library/react"
+import { FONT_FAMILY } from "@/fontStack"
 
 // Diagram text is measured on a canvas, which measures with a fallback face
 // until the web font has loaded. These tests stand in for the browser's
-// `document.fonts` (jsdom has none) and check that a measurement is only
-// treated as final once its font has loaded, and is taken again when it does.
+// `document.fonts` (jsdom has none) and check the invariant the editor keeps:
+// a measurement counts as made with the diagram font only once that font's
+// face has loaded — never because it failed or was never declared — and
+// reading that answer never starts a download.
 
-const REGULAR = "400 16px Inter, system-ui, sans-serif"
+const REGULAR = `400 16px ${FONT_FAMILY}`
+const ITALIC = `italic 400 16px ${FONT_FAMILY}`
+
+type Face = { family: string; style: string; weight: string; status: string }
 
 class FakeFontFaceSet extends EventTarget {
-  loaded = false
-  failLoads = false
+  [Symbol.iterator]() {
+    return this.faces[Symbol.iterator]()
+  }
+  faces: Face[] = []
+  /** What `check` answers: whether nothing the text needs is still loading. */
+  complete = false
   check = vi.fn((font: string, text?: string) => {
     void font
     void text
-    return this.loaded
+    return this.complete
   })
   load = vi.fn((font: string, text?: string) => {
     void font
     void text
-    return this.failLoads
-      ? Promise.reject(new DOMException("font failed", "NetworkError"))
-      : Promise.resolve([])
+    return Promise.resolve([])
   })
 
-  finishLoading() {
-    this.loaded = true
-    this.dispatchEvent(new Event("loadingdone"))
+  declare(style = "normal", weight = "400", status = "unloaded") {
+    const face = { family: '"Inter"', style, weight, status }
+    this.faces.push(face)
+    return face
+  }
+
+  /** Every declared face finishes, as `status` says. */
+  finish(status: "loaded" | "error") {
+    for (const face of this.faces) face.status = status
+    this.complete = status === "loaded"
+    this.dispatchEvent(
+      new Event(status === "loaded" ? "loadingdone" : "loadingerror")
+    )
   }
 }
 
@@ -46,8 +64,6 @@ async function importWithFonts() {
   }
 }
 
-const flushPromises = () => new Promise((resolve) => setTimeout(resolve, 0))
-
 beforeEach(() => {
   fonts = new FakeFontFaceSet()
 })
@@ -56,44 +72,78 @@ afterEach(() => {
   delete (document as { fonts?: unknown }).fonts
 })
 
-describe("isFontSettled", () => {
-  it("treats every font as settled without a font loading API", async () => {
+describe("isMeasuredWithDiagramFont", () => {
+  it("is true without a font loading API, where no web font can load", async () => {
     vi.resetModules()
-    const { isFontSettled } = await import("@/utils/fontLoading")
-    expect(isFontSettled(REGULAR, "Student")).toBe(true)
+    const { isMeasuredWithDiagramFont } = await import("@/utils/fontLoading")
+    expect(isMeasuredWithDiagramFont(REGULAR, "Student")).toBe(true)
   })
 
-  it("is not settled before the font has loaded, and requests it once", async () => {
-    const { isFontSettled } = await importWithFonts()
+  it("becomes true once the face has loaded, and never starts a load itself", async () => {
+    fonts.declare()
+    const { isMeasuredWithDiagramFont } = await importWithFonts()
 
-    expect(isFontSettled(REGULAR, "Student")).toBe(false)
-    expect(isFontSettled(REGULAR, "Student")).toBe(false)
+    expect(isMeasuredWithDiagramFont(REGULAR, "Student")).toBe(false)
+    fonts.finish("loaded")
+    expect(isMeasuredWithDiagramFont(REGULAR, "Student")).toBe(true)
+    expect(fonts.load).not.toHaveBeenCalled()
+  })
+
+  it("stays false when the face failed to load", async () => {
+    fonts.declare()
+    const { isMeasuredWithDiagramFont } = await importWithFonts()
+    fonts.finish("error")
+    expect(isMeasuredWithDiagramFont(REGULAR, "Student")).toBe(false)
+  })
+
+  it("stays false when the page declares no diagram font at all", async () => {
+    // `FontFaceSet.check` is true when no face matches: the fallback is all
+    // there is, but its widths depend on the system, so they don't count.
+    fonts.complete = true
+    const { isMeasuredWithDiagramFont } = await importWithFonts()
+    expect(isMeasuredWithDiagramFont(REGULAR, "Student")).toBe(false)
+  })
+
+  it("needs the face of the measured style and weight", async () => {
+    fonts.declare("normal", "400", "loaded")
+    fonts.complete = true
+    const { isMeasuredWithDiagramFont } = await importWithFonts()
+    expect(isMeasuredWithDiagramFont(REGULAR, "Student")).toBe(true)
+    expect(isMeasuredWithDiagramFont(ITALIC, "Student")).toBe(false)
+    expect(
+      isMeasuredWithDiagramFont(`700 16px ${FONT_FAMILY}`, "Student")
+    ).toBe(false)
+  })
+
+  it("accepts a face whose weight range covers the measured weight", async () => {
+    fonts.declare("normal", "100 900", "loaded")
+    fonts.complete = true
+    const { isMeasuredWithDiagramFont } = await importWithFonts()
+    expect(
+      isMeasuredWithDiagramFont(`600 12px ${FONT_FAMILY}`, "Student")
+    ).toBe(true)
+  })
+
+  it("is false for a font that doesn't lead with the diagram font", async () => {
+    fonts.declare("normal", "400", "loaded")
+    fonts.complete = true
+    const { isMeasuredWithDiagramFont } = await importWithFonts()
+    expect(isMeasuredWithDiagramFont("400 16px Arial", "Student")).toBe(false)
+  })
+})
+
+describe("requestFont", () => {
+  it("asks the browser for each font and text once, failed or not", async () => {
+    const { requestFont } = await importWithFonts()
+    requestFont(REGULAR, "Student")
+    requestFont(REGULAR, "Student")
+    fonts.finish("error")
+    requestFont(REGULAR, "Student")
     expect(fonts.load).toHaveBeenCalledTimes(1)
     expect(fonts.load).toHaveBeenCalledWith(REGULAR, "Student")
 
-    fonts.finishLoading()
-    expect(isFontSettled(REGULAR, "Student")).toBe(true)
-  })
-
-  it("is settled once the font failed to load, since no better font is coming", async () => {
-    fonts.failLoads = true
-    const { isFontSettled, subscribeToFontLoads } = await importWithFonts()
-    const listener = vi.fn()
-    subscribeToFontLoads(listener)
-
-    expect(isFontSettled(REGULAR, "Student")).toBe(false)
-    await flushPromises()
-
-    expect(listener).toHaveBeenCalledTimes(1)
-    expect(isFontSettled(REGULAR, "Student")).toBe(true)
-  })
-
-  it("is settled for a font shorthand the browser cannot parse", async () => {
-    fonts.check.mockImplementation(() => {
-      throw new DOMException("bad font", "SyntaxError")
-    })
-    const { isFontSettled } = await importWithFonts()
-    expect(isFontSettled("not a font", "Student")).toBe(true)
+    requestFont(REGULAR, "Course")
+    expect(fonts.load).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -104,7 +154,7 @@ describe("font loads", () => {
     const unsubscribe = subscribeToFontLoads(listener)
     const before = getFontLoadVersion()
 
-    fonts.finishLoading()
+    fonts.finish("loaded")
     expect(listener).toHaveBeenCalledTimes(1)
     expect(getFontLoadVersion()).toBe(before + 1)
 
@@ -132,7 +182,7 @@ describe("font loads", () => {
       const fallback = wrapTextInRect(text, 200, { fontSize: 16 })
 
       charWidth = 6
-      fonts.finishLoading()
+      fonts.finish("loaded")
       const loaded = wrapTextInRect(text, 200, { fontSize: 16 })
 
       expect(loaded.lines.length).toBeLessThan(fallback.lines.length)
@@ -148,7 +198,7 @@ describe("useTextMeasurement", () => {
     const { result } = renderHook(() => useTextMeasurement())
     const before = result.current
 
-    act(() => fonts.finishLoading())
+    act(() => fonts.finish("loaded"))
 
     expect(result.current).not.toBe(before)
     expect(result.current.fontLoadVersion).toBe(before.fontLoadVersion + 1)
@@ -156,20 +206,33 @@ describe("useTextMeasurement", () => {
 })
 
 describe("useLabelWidth", () => {
-  it("reports the widest label, and settles once its font has loaded", async () => {
+  it("reports the widest label, requests its faces, and counts it once they load", async () => {
+    fonts.declare("normal")
+    fonts.declare("italic")
     const { useLabelWidth } = await importWithFonts()
     const labels = [
       { text: "Student", font: REGULAR },
-      { text: "+ enroll(course: Course)", font: `italic ${REGULAR}` },
+      { text: "+ enroll(course: Course)", font: ITALIC },
     ]
     const { result } = renderHook(() => useLabelWidth(labels))
 
     // The setup's canvas mock measures 8px per character.
     expect(result.current.maxWidth).toBe("+ enroll(course: Course)".length * 8)
-    expect(result.current.fontSettled).toBe(false)
+    expect(result.current.measuredWithDiagramFont).toBe(false)
+    expect(fonts.load).toHaveBeenCalledWith(ITALIC, "+ enroll(course: Course)")
 
-    act(() => fonts.finishLoading())
+    act(() => fonts.finish("loaded"))
+    expect(result.current.measuredWithDiagramFont).toBe(true)
+  })
 
-    expect(result.current.fontSettled).toBe(true)
+  it("never counts a measurement whose face failed", async () => {
+    fonts.declare("normal")
+    const { useLabelWidth } = await importWithFonts()
+    const labels = [{ text: "Student", font: REGULAR }]
+    const { result } = renderHook(() => useLabelWidth(labels))
+
+    act(() => fonts.finish("error"))
+    expect(result.current.measuredWithDiagramFont).toBe(false)
+    expect(fonts.load).toHaveBeenCalledTimes(1)
   })
 })

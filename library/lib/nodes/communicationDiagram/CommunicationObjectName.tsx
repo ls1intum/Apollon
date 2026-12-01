@@ -49,7 +49,8 @@ export function CommunicationObjectName({
     ],
     [name, attributes, methods, font]
   )
-  const { maxWidth: maxTextWidth, fontSettled } = useLabelWidth(labels)
+  const { maxWidth: maxTextWidth, measuredWithDiagramFont } =
+    useLabelWidth(labels)
 
   const minWidth = useMemo(() => {
     const result = calculateMinWidth(maxTextWidth, padding)
@@ -101,7 +102,7 @@ export function CommunicationObjectName({
     // A width measured with a fallback face must not reach the diagram: the
     // node renders at least `minWidth` meanwhile, and grows for good once the
     // font has loaded.
-    if (fontSettled && width && width <= minWidth) {
+    if (measuredWithDiagramFont && width && width <= minWidth) {
       setNodes(
         (prev) =>
           prev.map((node) => {
@@ -120,7 +121,14 @@ export function CommunicationObjectName({
         { persist: isDiagramModifiable }
       )
     }
-  }, [id, setNodes, minWidth, width, isDiagramModifiable, fontSettled])
+  }, [
+    id,
+    setNodes,
+    minWidth,
+    width,
+    isDiagramModifiable,
+    measuredWithDiagramFont,
+  ])
 
   const finalWidth = Math.max(width ?? 0, minWidth)
 
