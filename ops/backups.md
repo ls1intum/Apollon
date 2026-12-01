@@ -133,6 +133,12 @@ again inside its private server, before anything is written to the volume;
 the single-diagram restore refuses a listed id. Their output contains counts
 (`erasedListed`, `reErased`), never ids.
 
+**Stop the app server before building the list, and keep it stopped until the
+restore has finished; do not handle erasure requests in that interval either.**
+Otherwise a diagram deleted after the list was built is missing from it and
+comes back. This applies to both restore paths. The stopped server's log stays
+readable.
+
 Build the list from the two existing sources, for the time from the backup's
 timestamp (in its name, `apollon-db-<UTC timestamp>.rdb`) until now:
 
@@ -140,6 +146,7 @@ timestamp (in its name, `apollon-db-<UTC timestamp>.rdb`) until now:
 BACKUP_TIME='2026-01-31T02:00:05Z'   # the chosen backup's timestamp
 ERASED=$(sudo mktemp)                # root-only, delete it afterwards
 APP="docker compose -f /opt/apollon/app/compose.app.yml"
+$APP stop server                     # no more deletions until the restore is done
 
 # 1. Deletions in the app: the server logs each one as "diagram.deleted".
 #    The log must reach back to BACKUP_TIME: its first line must be older.
@@ -173,10 +180,12 @@ in the database: to replace a damaged diagram, delete it first (runbook,
 "Clearing all version data").
 
 ```bash
+# The app server was stopped before the list was built (above).
 cd /opt/apollon/db
 sudo cat "$ERASED" | docker compose -f compose.db.yml exec -T db-backup \
   sh /tmp/apollon-backup restore-diagram apollon-db-<timestamp>.rdb '<diagram id>' --erased-ids -
 sudo rm -f "$ERASED"
+$APP start server
 ```
 
 It runs in the `db-backup` container, loads the backup into a private server
@@ -203,7 +212,8 @@ VOL="${P}_valkeydata"                  # check with: docker volume ls
 IMAGE=$(docker compose -f compose.db.yml config --images | grep valkey-bundle | head -1)
 TS=$(date -u +%Y%m%dT%H%M%SZ)
 
-docker compose -f /opt/apollon/app/compose.app.yml stop server
+# The app server was stopped before the erased list was built
+# ("Erasures since the backup") and stays stopped until the end.
 docker compose -f compose.db.yml exec db-backup sh /tmp/apollon-backup run || true   # last snapshot, if possible
 docker compose -f compose.db.yml stop db db-backup
 docker compose -f compose.db.yml rm -f db db-backup
