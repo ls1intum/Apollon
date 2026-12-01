@@ -173,8 +173,10 @@ RDB data into AOF persistence: it loads the backup with AOF off, runs
 `CONFIG SET appendonly yes` on that private server and waits for the rewrite
 (`aof_enabled:1`, no rewrite in progress or scheduled,
 `aof_last_bgrewrite_status:ok`). It then **restarts it with the db service's
-persistence flags** (`--appendonly yes --appendfsync everysec`) and compares
-keys and function libraries before it reports `restore.completed`. Every
+persistence flags** (`--appendonly yes --appendfsync everysec`) and checks
+that every key whose TTL has not run out is there (judged by each key's
+absolute expiry time, so keys expiring during the restore are fine) and that
+the function libraries match, before it reports `restore.completed`. Every
 Valkey command fails on an error reply. If any step fails it reports
 `restore.failed`, exits non-zero and empties the volume again, so a
 half-restored volume is never left behind; do not start the database then.

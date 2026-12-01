@@ -512,6 +512,62 @@ describe("db-backup service", () => {
   )
 
   it(
+    "accepts keys that expire while the restore runs",
+    async () => {
+      await mustCompose(["up", "-d", "--wait", "db"])
+      const db = await connectDb()
+      let persistent: number
+      try {
+        await db.flushAll()
+        for (let i = 0; i < 10; i++) await db.set(`keep:${i}`, "x")
+        // Alive when the backup is taken and loaded, gone before the restore's
+        // AOF rewrite (BACKUP_TEST_PAUSE_BEFORE_AOF below).
+        for (let i = 0; i < 5; i++) {
+          await db.set(`brief:${i}`, "x", { PX: 30_000 })
+        }
+        persistent = Number(await db.sendCommand(["DBSIZE"])) - 5
+      } finally {
+        await db.quit()
+      }
+      const backup = await backupNow({ BACKUP_ALLOW_SHRINK: "1" })
+      expect(backup.code, backup.stdout + backup.stderr).toBe(0)
+      const file = events(backup.stdout).find(
+        (e) => e.event === "backup.completed"
+      )!.file as string
+
+      await mustCompose(["stop", "db"])
+      await mustCompose(["rm", "-f", "db"])
+      expect((await sh("docker", ["volume", "rm", VOLUME()])).code).toBe(0)
+      const restored = await compose([
+        "--profile",
+        "restore",
+        "run",
+        "--rm",
+        "-e",
+        "BACKUP_TEST_PAUSE_BEFORE_AOF=30",
+        "db-restore",
+        file,
+      ])
+      expect(restored.code, restored.stdout + restored.stderr).toBe(0)
+      const done = events(restored.stdout).find(
+        (e) => e.event === "restore.completed"
+      )!
+      expect(done.expiredDuringRestore).toBe(5)
+      expect(done.keys).toBe(persistent)
+
+      await mustCompose(["up", "-d", "--wait", "db"])
+      const after = await connectDb()
+      try {
+        expect(Number(await after.sendCommand(["DBSIZE"]))).toBe(persistent)
+        expect(await after.get("keep:0")).toBe("x")
+      } finally {
+        await after.quit()
+      }
+    },
+    LONG
+  )
+
+  it(
     "redeploys db-backup when only its script changes, and never restarts db",
     async () => {
       await mustCompose(["up", "-d", "--wait", "db", "db-backup"])

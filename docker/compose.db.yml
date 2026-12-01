@@ -91,6 +91,8 @@ services:
         STATUS="$$BACKUP_DIR/status.json"
         LOCK_NAME=.apollon-restore.lock
         WORK=
+        # Absolute expiry (ms, -1 = none) of every key, in one server-side pass.
+        EXPIRIES_LUA='local c = "0" local out = {} repeat local r = server.call("SCAN", c, "COUNT", 1000) c = r[1] for _, k in ipairs(r[2]) do out[#out + 1] = server.call("PEXPIRETIME", k) end until c == "0" return out'
 
         log() { printf '{"time":"%s","event":"%s"%s}\n' "$$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$$1" "$${2:+,$$2}"; }
         clean() { printf '%s' "$$1" | tr -d '"\\\r' | tr '\n' ' '; }
@@ -312,8 +314,14 @@ services:
           loaded=$$(info_field rdb_last_load_keys_loaded); expired=$$(info_field rdb_last_load_keys_expired)
           is_num "$$loaded" && is_num "$$expired" && [ $$((loaded + expired)) -eq "$$expected" ] ||
             die restore "loaded $${loaded:-?}+$${expired:-?} keys, the backup has $$expected"
-          keys=$$(sb DBSIZE) || die restore "DBSIZE failed"
           libs=$$(libraries) || die restore "FUNCTION LIST failed"
+          # Keys may expire while the restore runs; the restarted database is judged
+          # against these absolute expiry times, not against a count.
+          expiries=$$(mktemp)
+          sb --raw EVAL "$$EXPIRIES_LUA" 0 >"$$expiries" || die restore "reading key expiries failed"
+          total=$$(grep -c . "$$expiries" || true)
+          # Test hook (CI): widen the window between loading and the AOF rewrite.
+          sleep "$${BACKUP_TEST_PAUSE_BEFORE_AOF:-0}"
           sb CONFIG SET appendonly yes >/dev/null || die restore "CONFIG SET appendonly yes failed"
           i=0
           until [ "$$(info_field aof_enabled)" = 1 ] && [ "$$(info_field aof_rewrite_in_progress)" = 0 ] &&
@@ -332,15 +340,18 @@ services:
             die restore "the restored data does not start with --appendonly yes"
           [ "$$(info_field aof_enabled)" = 1 ] || die restore "AOF is not enabled after the restart"
           after=$$(sb DBSIZE) || die restore "DBSIZE failed after the restart"
-          gone=$$(info_field rdb_last_load_keys_expired); is_num "$$gone" || gone=0
-          # Equal, except for keys whose TTL ran out during the restore itself.
-          [ "$$after" -le "$$keys" ] && [ "$$after" -ge $$((keys - gone)) ] ||
-            die restore "the restarted database has $$after keys, expected $$keys"
+          now=$$(sb --raw TIME | tr '\n' ' ') || die restore "TIME failed after the restart"
+          set -- $$now; now_ms=$$(($$1 * 1000 + $$2 / 1000))
+          # Every key not yet expired must be there; nothing may be added.
+          alive=$$(awk -v now="$$now_ms" 'NF && ($$1 == -1 || $$1 + 0 > now + 0) { n++ } END { print n + 0 }' "$$expiries")
+          [ "$$after" -ge "$$alive" ] && [ "$$after" -le "$$total" ] ||
+            die restore "the restarted database has $$after keys, expected $$alive to $$total"
           libs_after=$$(libraries) || die restore "FUNCTION LIST failed after the restart"
           [ "$$libs_after" = "$$libs" ] || die restore "function libraries differ after the restart"
           sandbox_stop NOSAVE || die restore "the verification server did not shut down"
+          rm -f "$$expiries"
           done_ok=1
-          log restore.completed "\"file\":\"$$(basename "$$src")\",\"keys\":$$after,\"libraries\":\"$$(clean "$$libs")\""
+          log restore.completed "\"file\":\"$$(basename "$$src")\",\"keys\":$$after,\"expiredDuringRestore\":$$((total - after)),\"libraries\":\"$$(clean "$$libs")\""
         }
 
         cmd=$${1:-}
