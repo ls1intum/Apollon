@@ -19,7 +19,10 @@ import { drainAutoVersionInflight } from "../services/autoVersion.js"
 const run = promisify(execFile)
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url))
 const COMPOSE_DB = join(ROOT, "docker/compose.db.yml")
-const PROJECT = `apollon-backup-test-${process.pid}`
+const PROJECT = `apollon-backup-test-${process.pid}-${Date.now()}`
+// Never the deployment's external apollon-network: a stack running on the same
+// host must not see the test's `db`, nor the test reach its database.
+const NETWORK = `${PROJECT}-net`
 const LONG = 180_000
 
 /** The database image production runs; db-backup and db-restore must match. */
@@ -143,12 +146,22 @@ beforeAll(async () => {
   // capability-less backup container needs (as on the VMs).
   backupDir = join(workDir, "backups")
   override = join(workDir, "compose.test.yml")
-  // The deployed file publishes no port; the test reaches the db from the host.
-  writeFileSync(override, 'services:\n  db:\n    ports: ["127.0.0.1::6379"]\n')
-  const net = await sh("docker", ["network", "inspect", "apollon-network"])
-  if (net.code !== 0) {
-    await sh("docker", ["network", "create", "apollon-network"])
-  }
+  // The deployed file publishes no port; the test reaches the db from the
+  // host. It also replaces the external apollon-network with a network of its
+  // own, which Compose creates and `down` removes.
+  writeFileSync(
+    override,
+    [
+      "services:",
+      "  db:",
+      '    ports: ["127.0.0.1::6379"]',
+      "networks:",
+      "  apollon-network:",
+      `    name: ${NETWORK}`,
+      "    external: false",
+      "",
+    ].join("\n")
+  )
   await mustCompose(["up", "-d", "--wait", "db"])
 }, LONG)
 
@@ -156,6 +169,7 @@ afterAll(async () => {
   await sh("docker", ["rm", "-f", LOADING()])
   await compose(["--profile", "restore", "down", "-v", "--remove-orphans"])
   await sh("docker", ["volume", "rm", "-f", PRESERVED()])
+  await sh("docker", ["network", "rm", NETWORK])
   // Backup files are root-owned on Linux; remove them from a container.
   await sh("docker", [
     "run",
@@ -375,7 +389,7 @@ describe("db-backup service", () => {
         "--name",
         LOADING(),
         "--network",
-        "apollon-network",
+        NETWORK,
         "--network-alias",
         "db",
         "-v",
