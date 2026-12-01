@@ -149,7 +149,9 @@ beforeAll(async () => {
 }, LONG)
 
 afterAll(async () => {
+  await sh("docker", ["rm", "-f", LOADING()])
   await compose(["--profile", "restore", "down", "-v", "--remove-orphans"])
+  await sh("docker", ["volume", "rm", "-f", PRESERVED()])
   // Backup files are root-owned on Linux; remove them from a container.
   await sh("docker", [
     "run",
@@ -177,12 +179,70 @@ describe("docker/compose.db.yml", () => {
   })
 })
 
+const VOLUME = () => `${PROJECT}_valkeydata`
+const PRESERVED = () => `${PROJECT}_valkeydata_pre_restore`
+const LOADING = () => `${PROJECT}-loading`
+
+/** sha256 of every file in a volume, read through a read-only mount. */
+async function volumeDigest(volume: string): Promise<string> {
+  const r = await sh("docker", [
+    "run",
+    "--rm",
+    "--network",
+    "none",
+    "-v",
+    `${volume}:/data:ro`,
+    "--entrypoint",
+    "sh",
+    productionValkeyImage(),
+    "-c",
+    "cd /data && find . -type f | sort | xargs -r sha256sum",
+  ])
+  if (r.code !== 0) throw new Error(r.stderr)
+  return r.stdout
+}
+
+function restoreRun(file: string) {
+  return compose(["--profile", "restore", "run", "--rm", "db-restore", file])
+}
+
+/** UTC backup timestamp (as in the file names) `days` days ago. */
+function stamp(daysAgo: number): string {
+  return new Date(Date.now() - daysAgo * 86_400_000)
+    .toISOString()
+    .replace(/[-:]/g, "")
+    .replace(/\.\d{3}Z$/, "Z")
+}
+
+async function expectDiagram(id: string, versionId: string) {
+  const db = await connectDb()
+  try {
+    const app = request(appFor(db))
+    const head = await app.get(`/api/diagrams/${id}`)
+    expect(head.status).toBe(200)
+    expect(head.body.title).toBe("Backed up")
+    const list = await app.get(`/api/diagrams/${id}/versions`)
+    expect(list.status).toBe(200)
+    const versions = list.body.versions as Array<{ id: string; name?: string }>
+    expect(versions.find((v) => v.id === versionId)?.name).toBe(
+      "Before the backup"
+    )
+    const body = await app.get(`/api/diagrams/${id}/versions/${versionId}`)
+    expect(body.status).toBe(200)
+    expect(JSON.stringify(body.body)).toContain("Backed up")
+    const persistence = String(await db.sendCommand(["INFO", "persistence"]))
+    expect(persistence).toMatch(/aof_enabled:1/)
+  } finally {
+    await db.quit()
+  }
+}
+
 describe("db-backup service", () => {
   it(
-    "restores a lost database: the diagram and its version history open again",
+    "restores a lost database by the documented procedure, and the restored data survives a restart",
     async () => {
       // 1. A diagram with a named version, written through the app.
-      let db = await connectDb()
+      const db = await connectDb()
       const agent = request.agent(appFor(db))
       const created = await agent
         .post("/api/diagrams")
@@ -231,95 +291,214 @@ describe("db-backup service", () => {
       expect(inspect.stdout).not.toContain(".partial")
       expect(inspect.stdout).toContain('"status":"ok"')
 
-      // 3. Lose the database: container and volume.
-      await mustCompose(["down", "-v"])
-
-      // 4. Restore into a fresh volume, then start the database as deployed.
-      const restored = await compose([
-        "--profile",
-        "restore",
+      // 3. The full-restore procedure of ops/backups.md.
+      await mustCompose(["stop", "db"])
+      // Docker itself refuses to remove a volume a container still uses.
+      const inUse = await sh("docker", ["volume", "rm", VOLUME()])
+      expect(inUse.code).not.toBe(0)
+      await mustCompose(["rm", "-f", "db"])
+      await sh("docker", ["volume", "create", PRESERVED()])
+      const kept = await sh("docker", [
         "run",
         "--rm",
-        "db-restore",
-        file,
+        "-v",
+        `${VOLUME()}:/from:ro`,
+        "-v",
+        `${PRESERVED()}:/to`,
+        "--entrypoint",
+        "sh",
+        productionValkeyImage(),
+        "-c",
+        "cp -a /from/. /to/",
       ])
-      expect(restored.code, restored.stderr).toBe(0)
+      expect(kept.code, kept.stderr).toBe(0)
+      const removed = await sh("docker", ["volume", "rm", VOLUME()])
+      expect(removed.code, removed.stderr).toBe(0)
+
+      const restored = await restoreRun(file)
+      expect(restored.code, restored.stdout + restored.stderr).toBe(0)
       expect(events(restored.stdout).map((e) => e.event)).toContain(
         "restore.completed"
       )
       await mustCompose(["up", "-d", "--wait", "db"])
 
-      // 5. The app opens the diagram and its saved version history.
-      db = await connectDb()
-      try {
-        const app = request(appFor(db))
-        const head = await app.get(`/api/diagrams/${id}`)
-        expect(head.status).toBe(200)
-        expect(head.body.title).toBe("Backed up")
+      // 4. The app opens the diagram and its saved version history...
+      await expectDiagram(id, versionId)
+      // ...and the restored data is the database's own persistence: it
+      // survives a restart with the normal service configuration.
+      await mustCompose(["restart", "db"])
+      await mustCompose(["up", "-d", "--wait", "db"])
+      await expectDiagram(id, versionId)
+      expect(await volumeDigest(PRESERVED())).toContain("appendonly.aof")
+    },
+    LONG
+  )
 
-        const list = await app.get(`/api/diagrams/${id}/versions`)
-        expect(list.status).toBe(200)
-        const versions = list.body.versions as Array<{
-          id: string
-          name?: string
-        }>
-        expect(versions.find((v) => v.id === versionId)?.name).toBe(
-          "Before the backup"
+  it(
+    "refuses to restore over a live database, ready or still loading, without touching its data",
+    async () => {
+      const [file] = await listBackups()
+      expect(file).toBeDefined()
+
+      // Ready and serving.
+      const before = await volumeDigest(VOLUME())
+      const ready = await restoreRun(file!)
+      expect(ready.code).not.toBe(0)
+      expect(ready.stdout).toContain("is not empty")
+      expect(await volumeDigest(VOLUME())).toBe(before)
+
+      // Not ready: a Valkey still loading its data, reachable as `db`. Put
+      // enough keys into the AOF base for a slow, observable load.
+      const db = await connectDb()
+      for (let i = 0; i < 200; i++) await db.set(`filler:${i}`, "x")
+      await db.sendCommand(["BGREWRITEAOF"])
+      for (let i = 0; i < 100; i++) {
+        const p = String(await db.sendCommand(["INFO", "persistence"]))
+        if (
+          /aof_rewrite_in_progress:0/.test(p) &&
+          /aof_rewrite_scheduled:0/.test(p)
         )
+          break
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+      const keys = Number(await db.sendCommand(["DBSIZE"]))
+      await db.quit()
+      await mustCompose(["stop", "db"])
+      const stopped = await volumeDigest(VOLUME())
+      const started = await sh("docker", [
+        "run",
+        "-d",
+        "--name",
+        LOADING(),
+        "--network",
+        "apollon-network",
+        "--network-alias",
+        "db",
+        "-v",
+        `${VOLUME()}:/data`,
+        productionValkeyImage(),
+        "valkey-server",
+        "--dir",
+        "/data",
+        "--appendonly",
+        "yes",
+        "--appendfsync",
+        "everysec",
+        // About 60 s for ~200 keys: long enough to observe "not ready".
+        "--key-load-delay",
+        "300000",
+      ])
+      expect(started.code, started.stderr).toBe(0)
+      // valkey-cli itself blocks against a loading server, so read its log:
+      // loading has started and it is not ready yet.
+      const serverLog = () =>
+        sh("docker", ["logs", LOADING()]).then((r) => r.stdout + r.stderr)
+      const stillLoading = async () => {
+        const log = await serverLog()
+        return /Loading/.test(log) && !/Ready to accept connections/.test(log)
+      }
+      for (let i = 0; i < 50 && !(await stillLoading()); i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+      expect(await stillLoading(), await serverLog()).toBe(true)
 
-        const body = await app.get(`/api/diagrams/${id}/versions/${versionId}`)
-        expect(body.status).toBe(200)
-        expect(JSON.stringify(body.body)).toContain("Backed up")
+      const loading = await restoreRun(file!)
+      expect(loading.code).not.toBe(0)
+      expect(loading.stdout).toContain("is not empty")
+      // Even into an empty directory: any answer, or none in time, refuses.
+      const answered = await compose([
+        "--profile",
+        "restore",
+        "run",
+        "--rm",
+        "-e",
+        "DATA_DIR=/tmp/empty",
+        "--entrypoint",
+        "sh",
+        "db-restore",
+        "-c",
+        `mkdir -p /tmp/empty && sh /usr/local/bin/apollon-backup restore ${file}`,
+      ])
+      expect(answered.code).not.toBe(0)
+      expect(answered.stdout, answered.stdout + answered.stderr).toMatch(
+        /answered \(LOADING|did not answer cleanly/
+      )
+
+      // Both refusals happened while the server was still not ready.
+      expect(await stillLoading(), await serverLog()).toBe(true)
+
+      // SIGKILL: no shutdown save that could itself change the files.
+      await sh("docker", ["kill", "-s", "KILL", LOADING()])
+      await sh("docker", ["rm", "-f", LOADING()])
+      expect(await volumeDigest(VOLUME())).toBe(stopped)
+      await mustCompose(["up", "-d", "--wait", "db"])
+      const after = await connectDb()
+      try {
+        expect(Number(await after.sendCommand(["DBSIZE"]))).toBe(keys)
       } finally {
-        await db.quit()
+        await after.quit()
       }
     },
     LONG
   )
 
   it(
-    "refuses to restore over a running database",
+    "deletes backups older than the retention after a successful run, and nothing while backups fail",
     async () => {
-      const [file] = await listBackups()
-      expect(file).toBeDefined()
-      const r = await compose([
-        "--profile",
-        "restore",
+      // A current backup of the ~200 keys the previous test left behind.
+      const fresh = await backupNow()
+      expect(fresh.code, fresh.stdout + fresh.stderr).toBe(0)
+      const file = events(fresh.stdout).find(
+        (e) => e.event === "backup.completed"
+      )!.file as string
+      // Backups from 20, 15 and 13 days ago, made from a real one.
+      const old = [20, 15, 13].map((d) => `apollon-db-${stamp(d)}.rdb`)
+      await mustCompose([
         "run",
         "--rm",
-        "db-restore",
-        file!,
+        "--no-deps",
+        "--entrypoint",
+        "sh",
+        "db-backup",
+        "-c",
+        old
+          .map(
+            (o) =>
+              `cp /backups/${file} /backups/${o} && ` +
+              `sed 's/${file}/${o}/' /backups/${file}.sha256 > /backups/${o}.sha256`
+          )
+          .join(" && "),
       ])
-      expect(r.code).not.toBe(0)
-      expect(r.stdout).toContain("stop the database first")
-    },
-    LONG
-  )
+      const before = await listBackups()
+      expect(before).toEqual(expect.arrayContaining(old))
 
-  it(
-    "keeps the newest BACKUP_KEEP backups and refuses to rotate out good ones for an emptied database",
-    async () => {
+      // A failing run (the database was emptied) deletes nothing.
       const db = await connectDb()
       try {
-        for (let i = 0; i < 30; i++) await db.set(`filler:${i}`, "x")
-
-        for (let i = 0; i < 2; i++) {
-          const r = await backupNow({ BACKUP_KEEP: "2" })
-          expect(r.code, r.stdout + r.stderr).toBe(0)
-          await new Promise((resolve) => setTimeout(resolve, 1100))
-        }
-        const kept = await listBackups()
-        expect(kept).toHaveLength(2)
-
         await db.flushAll()
-        const emptied = await backupNow({ BACKUP_KEEP: "2" })
+        const emptied = await backupNow()
         expect(emptied.code).not.toBe(0)
         expect(emptied.stdout).toContain("set BACKUP_ALLOW_SHRINK=1 to accept")
-        expect(await listBackups()).toEqual(kept)
-
+        expect(await listBackups()).toEqual(before)
         const health = await compose(["run", "--rm", "db-backup", "check"])
         expect(health.code).not.toBe(0)
         expect(health.stdout).toContain("last backup run failed")
+
+        // Accepted deliberately: the run succeeds and prunes by age.
+        await db.set("after:flush", "x")
+        const accepted = await backupNow({ BACKUP_ALLOW_SHRINK: "1" })
+        expect(accepted.code, accepted.stdout + accepted.stderr).toBe(0)
+        const pruned = events(accepted.stdout)
+          .filter((e) => e.event === "backup.pruned")
+          .map((e) => e.file)
+        expect(pruned.sort()).toEqual([old[0], old[1]].sort())
+        const after = await listBackups()
+        expect(after).toContain(old[2])
+        expect(after).not.toContain(old[0])
+        expect(after).not.toContain(old[1])
+        expect(
+          (await compose(["run", "--rm", "db-backup", "check"])).code
+        ).toBe(0)
       } finally {
         await db.quit()
       }

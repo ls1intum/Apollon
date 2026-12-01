@@ -59,7 +59,7 @@ See [Releases](npm-publishing) for the release-cut procedure.
 | `docker/compose.local.yml`    | Local server + webapp stack              | optional; for `docker compose`-based dev   |
 
 `compose.db.yml` also runs `db-backup`, which writes a verified database backup
-to `/srv/backups/apollon` on the VM once a day and keeps the newest 14. Adding or
+to `/srv/backups/apollon` on the VM once a day and deletes backups older than 14 days. Adding or
 changing it does not restart the database. Schedule, the contract for the
 off-host copy, and restore steps:
 [`ops/backups.md`](https://github.com/ls1intum/Apollon/blob/main/ops/backups.md).

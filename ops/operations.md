@@ -74,7 +74,7 @@ isn't real.
 
 The AOF protects against crashes, not against losing the volume, the VM or
 data deleted by mistake. The `db-backup` service in `docker/compose.db.yml`
-takes a verified backup every day and keeps the newest 14 on the VM; the
+takes a verified backup every day and keeps backups for 14 days on the VM; the
 admins copy them off-host. See [`backups.md`](./backups.md) for the schedule,
 the off-host contract, and how to restore one diagram or the whole database.
 

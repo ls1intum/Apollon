@@ -44,8 +44,10 @@ services:
   # Daily, verified backups to a host directory (ops/backups.md). It takes a
   # replication snapshot over the network (it never mounts the data volume),
   # proves the file loads into a private Valkey, then publishes it atomically
-  # as apollon-db-<UTC timestamp>.rdb plus a .sha256 and keeps the newest
-  # APOLLON_DB_BACKUP_KEEP. Admins copy that directory off-host.
+  # and read-only as apollon-db-<UTC timestamp>.rdb plus a .sha256. After each
+  # successful backup it deletes backups older than
+  # APOLLON_DB_BACKUP_RETENTION_DAYS (never the newest one). Admins copy that
+  # directory off-host.
   db-backup:
     image: valkey/valkey-bundle:9.2.0-alpine@sha256:005117314f1af146684ecf55ac3d0553135917048b2572f8d0c34e41007b6cb0
     restart: unless-stopped
@@ -54,7 +56,7 @@ services:
     command: ["daemon"]
     environment:
       - VALKEY_HOST=db
-      - BACKUP_KEEP=${APOLLON_DB_BACKUP_KEEP:-14}
+      - BACKUP_RETENTION_DAYS=${APOLLON_DB_BACKUP_RETENTION_DAYS:-14}
       - BACKUP_HOUR_UTC=${APOLLON_DB_BACKUP_HOUR_UTC:-2}
     volumes:
       - ${APOLLON_DB_BACKUP_DIR:-/srv/backups/apollon}:/backups
@@ -85,10 +87,13 @@ services:
         max-size: "10m"
         max-file: "3"
 
-  # One-off restore, never started by `up`. With the database stopped:
+  # One-off restore, never started by `up`. It only writes into an EMPTY data
+  # volume and refuses while anything answers at the database address, so the
+  # procedure in ops/backups.md first stops and removes the db container, keeps
+  # a copy of the old volume and removes the volume:
   #   docker compose -f compose.db.yml --profile restore run --rm db-restore <file>
-  # It moves the current data aside to /data/pre-restore-<timestamp>/ and
-  # rebuilds the AOF from the backup. See ops/backups.md.
+  # It rebuilds the AOF from the backup and proves the result starts with the
+  # db service's persistence flags before reporting success.
   db-restore:
     profiles: ["restore"]
     image: valkey/valkey-bundle:9.2.0-alpine@sha256:005117314f1af146684ecf55ac3d0553135917048b2572f8d0c34e41007b6cb0
@@ -103,6 +108,10 @@ services:
         target: /usr/local/bin/apollon-backup
     networks:
       - apollon-network
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
     security_opt:
       - no-new-privileges:true
 
@@ -118,79 +127,99 @@ configs:
       #   daemon        take one backup per UTC day at or after BACKUP_HOUR_UTC
       #   run           take a backup now
       #   check         healthcheck: exit 0 when the newest backup is fresh and the last run succeeded
-      #   restore FILE  rebuild DATA_DIR from a backup (the database must be stopped)
+      #   restore FILE  rebuild an EMPTY data volume from a backup (the database must be stopped)
       set -eu
       umask 077
 
       VALKEY_HOST=$${VALKEY_HOST:-db}
       VALKEY_PORT=$${VALKEY_PORT:-6379}
       BACKUP_DIR=$${BACKUP_DIR:-/backups}
-      BACKUP_KEEP=$${BACKUP_KEEP:-14}
+      BACKUP_RETENTION_DAYS=$${BACKUP_RETENTION_DAYS:-14}
       BACKUP_HOUR_UTC=$${BACKUP_HOUR_UTC:-2}
       BACKUP_MAX_AGE_HOURS=$${BACKUP_MAX_AGE_HOURS:-26}
       BACKUP_ALLOW_SHRINK=$${BACKUP_ALLOW_SHRINK:-0}
       DATA_DIR=$${DATA_DIR:-/data}
       PREFIX=apollon-db-
       STATUS="$$BACKUP_DIR/status.json"
+      LOCK_NAME=.apollon-restore.lock
       WORK=
 
       log() { printf '{"time":"%s","event":"%s"%s}\n' "$$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$$1" "$${2:+,$$2}"; }
+      clean() { printf '%s' "$$1" | tr -d '"\\\r' | tr '\n' ' '; }
       die() {
-        log "$$1.failed" "\"error\":\"$$2\""
-        [ "$$1" = backup ] && write_status failed "\"error\":\"$$2\""
+        log "$$1.failed" "\"error\":\"$$(clean "$$2")\""
+        [ "$$1" = backup ] && write_status failed "\"error\":\"$$(clean "$$2")\""
         exit 1
       }
       write_status() {
         printf '{"status":"%s","time":"%s",%s}\n' "$$1" "$$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$$2" >"$$STATUS.tmp"
         mv "$$STATUS.tmp" "$$STATUS"
       }
-      cleanup() {
-        if [ -n "$$WORK" ]; then
-          [ -S "$$WORK/s.sock" ] && valkey-cli -s "$$WORK/s.sock" SHUTDOWN NOSAVE >/dev/null 2>&1 || true
-          rm -rf "$$WORK"
-        fi
-        rm -f "$$BACKUP_DIR"/.*.partial
-      }
       newest() { ls -1 "$$BACKUP_DIR"/"$$PREFIX"*.rdb 2>/dev/null | sort | tail -n 1; }
       rdb_keys() { valkey-check-rdb "$$1" 2>&1 | sed -n 's/.*\[info\] \([0-9]*\) keys read.*/\1/p'; }
+      is_num() { case "$${1:-x}" in *[!0-9]*) return 1 ;; esac; }
 
-      # Loads FILE (from DIR) into a private server on a unix socket with every bundled
-      # module, so a backup is only accepted if Valkey can actually restore it.
-      sandbox_start() { # DIR FILE APPENDONLY
+      # A private Valkey on a unix socket (no TCP port) with every bundled module:
+      # sandbox_start DIR [server flags...]
+      sandbox_start() {
+        dir=$$1; shift
         WORK=$$(mktemp -d)
-        set --  --port 0 --unixsocket "$$WORK/s.sock" --unixsocketperm 700 --dir "$$1" --dbfilename "$$2" \
-          --appendonly "$$3" --save "" --daemonize yes --logfile "$$WORK/log" --pidfile "$$WORK/pid"
+        set -- --port 0 --unixsocket "$$WORK/s.sock" --unixsocketperm 700 --dir "$$dir" \
+          --daemonize yes --logfile "$$WORK/log" --pidfile "$$WORK/pid" "$$@"
         for m in /usr/lib/valkey/*.so; do set -- "$$@" --loadmodule "$$m"; done
         valkey-server "$$@" || return 1
         i=0
         until valkey-cli -s "$$WORK/s.sock" PING 2>/dev/null | grep -q PONG &&
-          valkey-cli -s "$$WORK/s.sock" INFO persistence | grep -q '^loading:0'; do
+          valkey-cli -s "$$WORK/s.sock" INFO persistence 2>/dev/null | grep -q '^loading:0'; do
           i=$$((i + 1)); [ "$$i" -lt 3000 ] || return 1; sleep 0.1
         done
       }
-      sb() { valkey-cli -s "$$WORK/s.sock" "$$@"; }
+      # Every sandbox command fails on an error reply (-e).
+      sb() { valkey-cli -e -s "$$WORK/s.sock" "$$@"; }
       info_field() { sb INFO persistence | tr -d '\r' | sed -n "s/^$$1://p"; }
+      libraries() { # prints the sorted function library names; fails on an error reply
+        out=$$(sb --raw FUNCTION LIST) || return 1
+        printf '%s\n' "$$out" | awk 'p == "library_name" { print } { p = $$0 }' | sort | tr '\n' ' '
+      }
+      sandbox_stop() { # SHUTDOWN args; waits until the process is gone
+        [ -n "$$WORK" ] || return 0
+        valkey-cli -s "$$WORK/s.sock" SHUTDOWN "$$@" >/dev/null 2>&1 || true
+        i=0
+        while [ -e "$$WORK/pid" ]; do i=$$((i + 1)); [ "$$i" -lt 600 ] || return 1; sleep 0.1; done
+        rm -rf "$$WORK"; WORK=
+      }
 
       # Loads FILE into the sandbox; sets LOADED (keys still alive now) and EXPIRED.
       load_counts() {
-        sandbox_start "$$(dirname "$$1")" "$$(basename "$$1")" no || return 1
+        sandbox_start "$$(dirname "$$1")" --dbfilename "$$(basename "$$1")" --appendonly no --save "" || return 1
         LOADED=$$(info_field rdb_last_load_keys_loaded)
         EXPIRED=$$(info_field rdb_last_load_keys_expired)
-        sb SHUTDOWN NOSAVE >/dev/null 2>&1 || true
-        rm -rf "$$WORK"; WORK=
+        sandbox_stop NOSAVE
+        is_num "$$LOADED" && is_num "$$EXPIRED"
       }
 
       verify() { # FILE -> prints key count
         keys=$$(rdb_keys "$$1")
-        [ -n "$$keys" ] || { echo "valkey-check-rdb rejected the snapshot" >&2; return 1; }
+        is_num "$$keys" || { echo "valkey-check-rdb rejected the snapshot" >&2; return 1; }
         load_counts "$$1" || { echo "the snapshot does not load" >&2; return 1; }
         [ $$((LOADED + EXPIRED)) -eq "$$keys" ] || { echo "loaded $$LOADED+$$EXPIRED keys, file has $$keys" >&2; return 1; }
         echo "$$keys"
       }
 
+      # Deletes backups older than BACKUP_RETENTION_DAYS, by the UTC time in their
+      # name. Only called after a successful backup, and never deletes the newest one,
+      # so a failing backup never removes the last good one.
       prune() {
-        ls -1 "$$BACKUP_DIR"/"$$PREFIX"*.rdb 2>/dev/null | sort -r | tail -n +"$$((BACKUP_KEEP + 1))" |
-          while read -r f; do rm -f "$$f" "$$f.sha256"; log backup.pruned "\"file\":\"$$(basename "$$f")\""; done
+        keep=$$(newest)
+        cutoff=$$(($$(date -u +%s) - BACKUP_RETENTION_DAYS * 86400))
+        for f in "$$BACKUP_DIR"/"$$PREFIX"*.rdb; do
+          [ -e "$$f" ] && [ "$$f" != "$$keep" ] || continue
+          ts=$$(basename "$$f" .rdb); ts=$${ts#"$$PREFIX"}
+          made=$$(date -u -D %Y%m%dT%H%M%SZ -d "$$ts" +%s 2>/dev/null) || continue
+          [ "$$made" -lt "$$cutoff" ] || continue
+          rm -f "$$f" "$$f.sha256"
+          log backup.pruned "\"file\":\"$$(basename "$$f")\""
+        done
         for s in "$$BACKUP_DIR"/"$$PREFIX"*.rdb.sha256; do
           [ -e "$$s" ] && [ ! -e "$${s%.sha256}" ] && rm -f "$$s"
         done
@@ -202,7 +231,7 @@ configs:
         exec 9>"$$BACKUP_DIR/.lock"
         # A run already in progress is not a failure; leave its status alone.
         flock -n 9 || { log backup.skipped '"reason":"another backup is running"'; exit 1; }
-        trap cleanup EXIT
+        trap 'sandbox_stop NOSAVE; rm -f "$$BACKUP_DIR"/.*.partial' EXIT
         trap 'exit 1' INT TERM
         rm -f "$$BACKUP_DIR"/.*.partial
         name="$$PREFIX$$(date -u +%Y%m%dT%H%M%SZ).rdb"
@@ -219,10 +248,10 @@ configs:
 
         # A replication snapshot: point in time, complete or failed, and the server
         # never shares its data directory with this container.
-        timeout 900 valkey-cli -h "$$VALKEY_HOST" -p "$$VALKEY_PORT" --rdb "$$part" >/dev/null 2>&1 ||
+        timeout -s KILL 900 valkey-cli -h "$$VALKEY_HOST" -p "$$VALKEY_PORT" --rdb "$$part" >/dev/null 2>&1 ||
           die backup "snapshot from $$VALKEY_HOST:$$VALKEY_PORT failed"
         keys=$$(verify "$$part" 2>"$$BACKUP_DIR/.verify.err") || {
-          err=$$(tr -d '"\\' <"$$BACKUP_DIR/.verify.err"); rm -f "$$BACKUP_DIR/.verify.err"
+          err=$$(cat "$$BACKUP_DIR/.verify.err"); rm -f "$$BACKUP_DIR/.verify.err"
           die backup "verification failed: $$err"
         }
         rm -f "$$BACKUP_DIR/.verify.err"
@@ -270,7 +299,7 @@ configs:
 
       daemon() {
         trap 'exit 0' INT TERM
-        log backup.scheduler.started "\"hourUtc\":$$BACKUP_HOUR_UTC,\"keep\":$$BACKUP_KEEP,\"dir\":\"$$BACKUP_DIR\""
+        log backup.scheduler.started "\"hourUtc\":$$BACKUP_HOUR_UTC,\"retentionDays\":$$BACKUP_RETENTION_DAYS,\"dir\":\"$$BACKUP_DIR\""
         last_failure=0
         while :; do
           now=$$(date +%s)
@@ -281,44 +310,85 @@ configs:
         done
       }
 
+      # Fills an EMPTY data directory from a backup and proves the result the way
+      # the db service will use it. Exclusive by construction: a live Valkey (ready,
+      # loading or busy) always has files in its data directory, so a non-empty
+      # target is refused without being touched; so is any answer from the database
+      # address. ops/backups.md has the procedure (stop and remove the db container,
+      # keep a copy of the old volume, remove the volume, restore, start).
       restore() {
         src=$${1:?usage: restore FILE}
         case "$$src" in /*) ;; *) src="$$BACKUP_DIR/$$src" ;; esac
         [ -f "$$src" ] || die restore "$$src not found"
-        if [ -f "$$src.sha256" ]; then
-          (cd "$$(dirname "$$src")" && sha256sum -c -s "$$(basename "$$src").sha256") || die restore "checksum mismatch for $$src"
-        fi
-        if valkey-cli -h "$$VALKEY_HOST" -p "$$VALKEY_PORT" PING 2>/dev/null | grep -q PONG; then
-          die restore "$$VALKEY_HOST:$$VALKEY_PORT is running; stop the database first"
-        fi
+        [ -f "$$src.sha256" ] || die restore "$$src.sha256 not found"
+        (cd "$$(dirname "$$src")" && sha256sum -c -s "$$(basename "$$src").sha256") || die restore "checksum mismatch for $$src"
         [ -d "$$DATA_DIR" ] || die restore "$$DATA_DIR is not mounted"
-        trap cleanup EXIT
-        ts=$$(date -u +%Y%m%dT%H%M%SZ)
-        if [ -n "$$(ls -A "$$DATA_DIR" | grep -v '^pre-restore-')" ]; then
-          mkdir "$$DATA_DIR/pre-restore-$$ts"
-          for e in "$$DATA_DIR"/* "$$DATA_DIR"/.[!.]*; do
-            [ -e "$$e" ] || continue
-            case "$$(basename "$$e")" in pre-restore-*) continue ;; esac
-            mv "$$e" "$$DATA_DIR/pre-restore-$$ts/"
-          done
-          log restore.preserved "\"dir\":\"pre-restore-$$ts\""
-        fi
+        # Anything but our lock file means the volume is in use or holds data.
+        occupied() { find "$$DATA_DIR" -mindepth 1 -maxdepth 1 ! -name "$$LOCK_NAME" -exec basename {} \; ; }
+        found=$$(occupied) || die restore "cannot read $$DATA_DIR"
+        [ -z "$$found" ] || die restore "$$DATA_DIR is not empty ($$found); restore only into a new, empty volume"
+        # Only a refused or unresolvable connection counts as "no database": any
+        # reply (PONG, LOADING, BUSY, NOAUTH, ...) or no reply in time refuses.
+        answer=$$(timeout -s KILL 10 valkey-cli -h "$$VALKEY_HOST" -p "$$VALKEY_PORT" PING 2>&1) && rc=0 || rc=$$?
+        case "$$rc:$$answer" in
+          0:*) die restore "$$VALKEY_HOST:$$VALKEY_PORT answered ($$answer); stop and remove the database container first" ;;
+          *"Could not connect"*) ;;
+          *) die restore "$$VALKEY_HOST:$$VALKEY_PORT did not answer cleanly (exit $$rc); treating it as running" ;;
+        esac
+        exec 8>"$$DATA_DIR/$$LOCK_NAME"
+        flock -n 8 || die restore "another restore holds $$DATA_DIR"
+        found=$$(occupied) || die restore "cannot read $$DATA_DIR"
+        [ -z "$$found" ] || die restore "$$DATA_DIR is not empty ($$found); restore only into a new, empty volume"
+
+        # From here on everything in DATA_DIR is ours; on failure it is removed again
+        # so a half-restored volume is never left behind.
+        done_ok=0
+        trap 'sandbox_stop NOSAVE || true
+              if [ "$$done_ok" != 1 ]; then find "$$DATA_DIR" -mindepth 1 -maxdepth 1 ! -name "$$LOCK_NAME" -exec rm -rf {} +; fi
+              rm -f "$$DATA_DIR/$$LOCK_NAME"' EXIT
+        trap 'exit 1' INT TERM
+
         cp "$$src" "$$DATA_DIR/dump.rdb"
-        # Load the snapshot with AOF off, then switch AOF on so the server writes a
-        # fresh AOF from memory. Starting the database with --appendonly yes on a bare
-        # dump.rdb would ignore it and come up empty.
-        sandbox_start "$$DATA_DIR" dump.rdb no || die restore "the backup does not load"
-        keys=$$(sb DBSIZE)
-        sb CONFIG SET appendonly yes >/dev/null
+        expected=$$(rdb_keys "$$DATA_DIR/dump.rdb")
+        is_num "$$expected" || die restore "valkey-check-rdb rejected $$(basename "$$src")"
+
+        # Upstream procedure for turning RDB data into AOF persistence: load the RDB
+        # with AOF off, CONFIG SET appendonly yes on the live server, wait for the
+        # rewrite. Starting with --appendonly yes on a bare dump.rdb loads nothing.
+        sandbox_start "$$DATA_DIR" --dbfilename dump.rdb --appendonly no --save "" ||
+          die restore "the backup does not load"
+        loaded=$$(info_field rdb_last_load_keys_loaded); expired=$$(info_field rdb_last_load_keys_expired)
+        is_num "$$loaded" && is_num "$$expired" && [ $$((loaded + expired)) -eq "$$expected" ] ||
+          die restore "loaded $${loaded:-?}+$${expired:-?} keys, the backup has $$expected"
+        keys=$$(sb DBSIZE) || die restore "DBSIZE failed"
+        libs=$$(libraries) || die restore "FUNCTION LIST failed"
+        sb CONFIG SET appendonly yes >/dev/null || die restore "CONFIG SET appendonly yes failed"
         i=0
-        while [ "$$(info_field aof_rewrite_in_progress)" != 0 ] || [ "$$(info_field aof_rewrite_scheduled)" != 0 ]; do
-          i=$$((i + 1)); [ "$$i" -lt 6000 ] || die restore "AOF rewrite did not finish"; sleep 0.1
+        until [ "$$(info_field aof_enabled)" = 1 ] && [ "$$(info_field aof_rewrite_in_progress)" = 0 ] &&
+          [ "$$(info_field aof_rewrite_scheduled)" = 0 ] && is_num "$$(info_field aof_rewrites)" &&
+          [ "$$(info_field aof_rewrites)" -ge 1 ]; do
+          [ "$$(info_field aof_last_bgrewrite_status)" != err ] || die restore "the AOF rewrite failed"
+          i=$$((i + 1)); [ "$$i" -lt 6000 ] || die restore "the AOF rewrite did not finish"; sleep 0.1
         done
-        [ "$$(info_field aof_last_bgrewrite_status)" = ok ] || die restore "AOF rewrite failed"
-        sb SHUTDOWN >/dev/null 2>&1 || true
-        i=0
-        while [ -e "$$WORK/pid" ]; do i=$$((i + 1)); [ "$$i" -lt 600 ] || break; sleep 0.1; done
-        log restore.completed "\"file\":\"$$(basename "$$src")\",\"keys\":$$keys"
+        [ "$$(info_field aof_last_bgrewrite_status)" = ok ] || die restore "the AOF rewrite failed"
+        [ "$$(info_field aof_last_write_status)" = ok ] || die restore "writing the AOF failed"
+        sandbox_stop || die restore "the restore server did not shut down"
+        [ -f "$$DATA_DIR/appendonlydir/appendonly.aof.manifest" ] || die restore "no AOF manifest was written"
+
+        # Prove it: start with the db service's persistence flags and compare.
+        sandbox_start "$$DATA_DIR" --appendonly yes --appendfsync everysec ||
+          die restore "the restored data does not start with --appendonly yes"
+        [ "$$(info_field aof_enabled)" = 1 ] || die restore "AOF is not enabled after the restart"
+        after=$$(sb DBSIZE) || die restore "DBSIZE failed after the restart"
+        gone=$$(info_field rdb_last_load_keys_expired); is_num "$$gone" || gone=0
+        # Equal, except for keys whose TTL ran out during the restore itself.
+        [ "$$after" -le "$$keys" ] && [ "$$after" -ge $$((keys - gone)) ] ||
+          die restore "the restarted database has $$after keys, expected $$keys"
+        libs_after=$$(libraries) || die restore "FUNCTION LIST failed after the restart"
+        [ "$$libs_after" = "$$libs" ] || die restore "function libraries differ after the restart"
+        sandbox_stop NOSAVE || die restore "the verification server did not shut down"
+        done_ok=1
+        log restore.completed "\"file\":\"$$(basename "$$src")\",\"keys\":$$after,\"libraries\":\"$$(clean "$$libs")\""
       }
 
       cmd=$${1:-}

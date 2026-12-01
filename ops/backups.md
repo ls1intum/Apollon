@@ -11,16 +11,21 @@ writes one verified snapshot of the Valkey database per day to a directory on
 the VM. The TUM admins copy that directory off-host. Staging and production run
 the same file.
 
-| What              | Value                                                                                                               |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Directory on host | `/srv/backups/apollon` (`APOLLON_DB_BACKUP_DIR`)                                                                    |
-| Schedule          | once per UTC day, first run at or after 02:00 UTC (`APOLLON_DB_BACKUP_HOUR_UTC`); also right after the first deploy |
-| Kept on the host  | newest 14 backups (`APOLLON_DB_BACKUP_KEEP`)                                                                        |
-| Image             | the database's own `valkey/valkey-bundle` image, pinned by digest                                                   |
+| What              | Value                                                                                                     |
+| ----------------- | --------------------------------------------------------------------------------------------------------- |
+| Directory on host | `/srv/backups/apollon` (`APOLLON_DB_BACKUP_DIR`)                                                          |
+| Schedule          | once per UTC day, first run at or after 02:00 UTC (`APOLLON_DB_BACKUP_HOUR_UTC`); also right after deploy |
+| Retention         | backups older than 14 days are deleted after each successful backup (`APOLLON_DB_BACKUP_RETENTION_DAYS`)  |
+| Image             | the database's own `valkey/valkey-bundle` image, pinned by digest                                         |
 
 Overrides go into `/opt/apollon/db/.env`. Everything else is in the compose
 file, so a redeploy of the database (`deploy-db`) also updates the backup
 service. Adding or changing `db-backup` does not restart the database.
+
+The approach follows Valkey's
+[persistence guidance](https://valkey.io/topics/persistence/): RDB snapshots
+are the unit of backup, copied off the machine daily, checked after transfer,
+and watched by an independent alert.
 
 ## What a backup run does
 
@@ -32,22 +37,29 @@ service. Adding or changing `db-backup` does not restart the database.
    every key accounted for (loaded plus already expired equals the key count
    in the file). A backup is only kept if Valkey can actually restore it.
 3. **Shrink guard.** If the new snapshot has less than half the keys the
-   previous backup still has alive today, the run fails and nothing is
-   rotated out. Diagrams that expire together (a course cohort reaching its
-   120-day TTL) do not trip it, because expired keys are not counted. After a
-   deliberate mass deletion, run once with `BACKUP_ALLOW_SHRINK=1` (below).
-4. **Publish atomically.** The file and its checksum are written under hidden
-   `.partial` names and renamed into place: first
+   previous backup still has alive today, the run fails. Diagrams that expire
+   together (a course cohort reaching its 120-day TTL) do not trip it, because
+   expired keys are not counted. After a deliberate mass deletion, run once
+   with `BACKUP_ALLOW_SHRINK=1` (below).
+4. **Publish atomically and sealed.** The file and its checksum are written
+   under hidden `.partial` names, made read-only, and renamed into place: first
    `apollon-db-<UTC timestamp>.rdb.sha256`, then
    `apollon-db-<UTC timestamp>.rdb`.
-5. **Prune** to the newest `APOLLON_DB_BACKUP_KEEP` backups, only after a
-   successful run.
+5. **Delete old backups**, only after a successful run: every backup whose
+   timestamp is more than `APOLLON_DB_BACKUP_RETENTION_DAYS` days old, never
+   the newest one.
 6. **Record** the result in `status.json` and as a JSON log line
    (`backup.completed` / `backup.failed`).
 
 A failed run is retried every 30 minutes. Runs are serialized with a lock: a
 manual run that meets a running one exits with `backup.skipped` and leaves the
 status alone.
+
+**When backups fail, nothing is deleted.** The last good backup and all older
+ones stay until a backup succeeds again, so during an outage of the backup
+backups can be older than the retention period. The container is `unhealthy`
+and `status.json` says `failed` for as long as that lasts; fixing the cause
+(see the runbook) resumes normal retention with the next successful run.
 
 ## Contract for the off-host copy (TUM admins)
 
@@ -62,13 +74,13 @@ apollon-db-<timestamp>.rdb.sha256`.
   `{"status":"failed","time":…,"error":…}`. Alert when `status` is not `ok` or
   when the newest `.rdb` is older than 26 hours.
 - The directory is `root`-only (`0700`); published files are read-only
-  (`0400`) and never rewritten. Diagram content
-  is personal data in the GDPR sense: keep the off-host copies encrypted, in
-  the EU, and delete them after the retention agreed with the data-protection
-  officer. The privacy statement must name that retention before the off-host
-  copy goes live.
-- A backup restores with nothing but the file and the pinned image (see
-  below). Restoring needs the `json` module, so use the
+  (`0400`) and never rewritten.
+- Diagram content is personal data in the GDPR sense: keep the off-host copies
+  encrypted, in the EU, and delete them after the retention agreed with the
+  data-protection officer. The privacy statement must name that retention
+  before the off-host copy goes live.
+- A backup restores with nothing but the file, its `.sha256` and the pinned
+  image (see below). Restoring needs the `json` module, so use the
   `valkey/valkey-bundle` image from `docker/compose.db.yml`, not plain Valkey.
 
 ## Operating it
@@ -88,10 +100,9 @@ docker compose -f compose.db.yml exec db-backup sh /usr/local/bin/apollon-backup
 docker compose -f compose.db.yml exec -e BACKUP_ALLOW_SHRINK=1 db-backup sh /usr/local/bin/apollon-backup run
 ```
 
-The container is `unhealthy` when the newest backup is older than 26 hours or
-the last run failed. If the host directory is created by hand, it must be owned
-by `root`: the backup container runs without capabilities and cannot write to
-a directory owned by another user.
+If the host directory is created by hand, it must be owned by `root`: the
+backup container runs without capabilities and cannot write to a directory
+owned by another user.
 
 ## Restore one diagram
 
@@ -113,7 +124,7 @@ docker run -d --name apollon-backup-peek --network apollon-network \
 docker exec apollon-backup-peek sh -c '
   keys=$(valkey-cli --scan --pattern "diagram:{'"$ID"'}*" | tr "\n" " ")
   echo "copying: $keys"
-  valkey-cli MIGRATE db 6379 "" 0 5000 COPY KEYS $keys'
+  valkey-cli -e MIGRATE db 6379 "" 0 5000 COPY KEYS $keys'
 docker rm -f apollon-backup-peek
 ```
 
@@ -124,40 +135,81 @@ Connected editors pick up the restored state on reload.
 ## Restore the whole database
 
 Use this when the database volume is lost or corrupt. Everything written after
-the backup's timestamp is lost.
+the backup's timestamp is lost. **The database must be stopped and its
+container removed for the whole procedure.**
+
+`db-restore` only ever writes into an **empty** volume. It refuses, without
+touching anything, when the volume holds any file (a running, loading or busy
+Valkey always does) and when anything answers at the database address, or does
+not answer in time. The procedure therefore keeps a copy of the current volume
+and removes it first; Docker itself refuses to remove a volume that any
+container still uses.
 
 ```bash
 cd /opt/apollon/db
-sudo ls /srv/backups/apollon                       # pick a backup
+P=$(basename "$PWD")                   # Compose project name, "db" on the VMs
+VOL="${P}_valkeydata"                  # check with: docker volume ls
+IMAGE=$(docker compose -f compose.db.yml config --images | grep valkey-bundle | head -1)
+TS=$(date -u +%Y%m%dT%H%M%SZ)
+
 docker compose -f /opt/apollon/app/compose.app.yml stop server
-docker compose -f compose.db.yml exec db-backup sh /usr/local/bin/apollon-backup run || true   # last snapshot, if the database still answers
+docker compose -f compose.db.yml exec db-backup sh /usr/local/bin/apollon-backup run || true   # last snapshot, if possible
 docker compose -f compose.db.yml stop db db-backup
+docker compose -f compose.db.yml rm -f db db-backup
+
+# Keep the current data for rollback.
+docker volume create "${VOL}_pre_restore_$TS"
+docker run --rm -v "$VOL":/from:ro -v "${VOL}_pre_restore_$TS":/to --entrypoint sh "$IMAGE" -c 'cp -a /from/. /to/'
+docker volume rm "$VOL"                # fails while any container still uses it: stop there
+
+sudo ls /srv/backups/apollon           # pick a backup
 docker compose -f compose.db.yml --profile restore run --rm db-restore apollon-db-<timestamp>.rdb
 docker compose -f compose.db.yml up -d
 docker compose -f /opt/apollon/app/compose.app.yml start server
 ```
 
-`db-restore` checks the `.sha256`, refuses while the database answers, moves
-the current contents of the volume to `/data/pre-restore-<timestamp>/` (delete
-that directory once the restore is confirmed:
-`docker compose -f compose.db.yml exec db rm -rf /data/pre-restore-<timestamp>`),
-loads the backup with AOF off and then switches AOF on so the database writes a
-fresh AOF from the restored data. Then check:
+`db-restore` checks the `.sha256`, then follows Valkey's procedure for turning
+RDB data into AOF persistence: it loads the backup with AOF off, runs
+`CONFIG SET appendonly yes` on that private server and waits for the rewrite
+(`aof_enabled:1`, no rewrite in progress or scheduled,
+`aof_last_bgrewrite_status:ok`). It then **restarts it with the db service's
+persistence flags** (`--appendonly yes --appendfsync everysec`) and compares
+keys and function libraries before it reports `restore.completed`. Every
+Valkey command fails on an error reply. If any step fails it reports
+`restore.failed`, exits non-zero and empties the volume again, so a
+half-restored volume is never left behind; do not start the database then.
+
+Then check:
 
 ```bash
-docker compose -f compose.db.yml exec db valkey-cli DBSIZE      # roughly the backup's "keys"
+docker compose -f compose.db.yml exec db valkey-cli DBSIZE      # the backup's "keys"
+docker compose -f compose.db.yml exec db valkey-cli INFO persistence | grep aof_enabled   # 1
 curl -fsS https://<host>/health/ready
 ```
 
-and open a diagram with saved versions in the app.
+and open a diagram with saved versions in the app. Once that is confirmed,
+remove the rollback copy: `docker volume rm "${VOL}_pre_restore_$TS"`.
+
+**Rollback** (the restore failed or restored the wrong state):
+
+```bash
+docker compose -f compose.db.yml stop db && docker compose -f compose.db.yml rm -f db
+docker volume rm "$VOL"
+docker compose -f compose.db.yml create db       # recreates the empty volume
+docker run --rm -v "${VOL}_pre_restore_$TS":/from:ro -v "$VOL":/to --entrypoint sh "$IMAGE" -c 'cp -a /from/. /to/'
+docker compose -f compose.db.yml up -d
+```
 
 > Do **not** restore by copying a backup to `/data/dump.rdb` and starting the
 > database normally. With `--appendonly yes` and no AOF files, Valkey ignores
 > `dump.rdb`, starts empty, and overwrites `dump.rdb` at the next save.
 
-The procedure (back up, lose the volume, restore, open a diagram and its
-version history through the app) runs in CI:
+CI runs this procedure through Docker Compose in
 [`standalone/server/src/__tests__/db-backup.int.test.ts`](../standalone/server/src/__tests__/db-backup.int.test.ts).
+The steps are: back up, keep the old volume, remove it, restore, open a diagram
+and its version history through the app, restart the database and open them
+again. The same test checks that a restore is refused against a ready database
+and against one that is still loading, without changing its files.
 
 ## Why this design
 
@@ -165,10 +217,11 @@ version history through the app) runs in CI:
   Valkey writes it is only consistent with no AOF rewrite running or starting
   during the copy; a copied `dump.rdb` may be from the last save point, hours
   old. `valkey-cli --rdb` produces one consistent file on demand.
-- **Daily, 14 kept.** Diagrams live 120 days after their last use and Apollon
-  is a free editor without accounts; a day of lost edits is the accepted
-  recovery point, and two weeks bound how long deleted diagrams survive in
-  backups on the VM.
+- **Daily, deleted after 14 days.** Diagrams live 120 days after their last
+  use and Apollon is a free editor without accounts; a day of lost edits is the
+  accepted recovery point. Deleting by age keeps how long deleted diagrams
+  survive in backups on the VM predictable; never deleting while backups fail
+  keeps the last good backup.
 - **One file, deployed by the existing workflow.** The deploy workflow copies
   only the compose file to the VM, so the script is inlined there as a Compose
   `config`; no host cron, systemd unit or extra image to maintain.
