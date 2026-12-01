@@ -7,10 +7,11 @@ import { useShallow } from "zustand/shallow"
 import { PopoverManager } from "@/components/popovers/PopoverManager"
 import { DefaultNodeProps } from "@/types"
 import { SfcJumpNodeSVG } from "@/components"
-import { measureTextWidth, calculateMinWidth } from "@/utils"
+import { calculateMinWidth } from "@/utils"
 import { LAYOUT } from "@/constants"
 import { NodeToolbar } from "@/components/toolbars/NodeToolbar"
 import { useDiagramModifiable } from "@/hooks/useDiagramModifiable"
+import { useLabelWidth } from "@/hooks/useTextMeasurement"
 
 export function SfcJump({
   id,
@@ -30,14 +31,18 @@ export function SfcJump({
 
   const fixedHeight = 32 // Fixed height for compact appearance
 
-  const minWidth = useMemo(() => {
-    const textWidth = measureTextWidth(name || "", LAYOUT.DEFAULT_FONT) + 8
-    return calculateMinWidth(textWidth, LAYOUT.DEFAULT_PADDING) + 12
-  }, [name])
+  const labels = useMemo(
+    () => [{ text: name || "", font: LAYOUT.DEFAULT_FONT }],
+    [name]
+  )
+  const { maxWidth: textWidth, fontSettled } = useLabelWidth(labels)
+  const minWidth = calculateMinWidth(textWidth + 8, LAYOUT.DEFAULT_PADDING) + 12
 
-  // Auto-expand/shrink width when text changes
+  // Auto-expand/shrink width when text changes. A width measured with a
+  // fallback face must not reach the diagram: wait until the font has loaded.
   useEffect(() => {
     if (
+      fontSettled &&
       width &&
       (width !== minWidth || height !== fixedHeight || isDiagramModifiable)
     ) {
@@ -61,7 +66,7 @@ export function SfcJump({
         { persist: isDiagramModifiable }
       )
     }
-  }, [minWidth, width, height, id, setNodes, isDiagramModifiable])
+  }, [minWidth, width, height, id, setNodes, isDiagramModifiable, fontSettled])
 
   if (!width || !height) {
     return null

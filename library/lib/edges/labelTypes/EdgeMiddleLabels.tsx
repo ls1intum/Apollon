@@ -4,7 +4,7 @@ import {
   computeUseCaseLabelLayout,
   type Rect,
 } from "@/utils/geometry/edgeLabelLayout"
-import { measureTextWidth } from "@/utils/textUtils"
+import { useTextMeasurement } from "@/hooks/useTextMeasurement"
 import { FONT_FAMILY } from "@/fontStack"
 
 /** Perpendicular offset (flow px) of a use-case association label off its line. */
@@ -41,6 +41,9 @@ export const EdgeMiddleLabels = ({
   isPetriNet = false,
   textColor,
 }: EdgeMiddleLabelsProps) => {
+  // Re-renders once a font loads, so the label's box is measured with it.
+  const { measureTextWidth } = useTextMeasurement()
+
   if (isPetriNet && label === "1") return null
 
   if (!label || !showRelationshipLabels) return null

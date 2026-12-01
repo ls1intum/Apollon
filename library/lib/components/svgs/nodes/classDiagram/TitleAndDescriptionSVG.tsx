@@ -1,6 +1,6 @@
 import React, { useMemo, SVGAttributes } from "react"
 import { LAYOUT } from "@/constants"
-import { wrapTextInRect } from "@/utils/svgTextLayout"
+import { useTextMeasurement } from "@/hooks/useTextMeasurement"
 
 interface TitleAndDescriptionSVGProps {
   width: number
@@ -30,12 +30,13 @@ export const TitleAndDescriptionSVG: React.FC<TitleAndDescriptionSVGProps> = ({
   const maxDescriptionHeight = height - descriptionStartY - padding
   const maxTextWidth = width - 2 * padding
 
+  const textMeasurement = useTextMeasurement()
   const descriptionLines = useMemo(() => {
     const maxLines = Math.max(
       0,
       Math.floor(maxDescriptionHeight / DESCRIPTION_LINE_HEIGHT)
     )
-    const wrapped = wrapTextInRect(
+    const wrapped = textMeasurement.wrapTextInRect(
       description,
       maxTextWidth,
       { fontSize: DESCRIPTION_FONT_SIZE },
@@ -51,7 +52,7 @@ export const TitleAndDescriptionSVG: React.FC<TitleAndDescriptionSVGProps> = ({
     withEllipsis[withEllipsis.length - 1] =
       `${withEllipsis[withEllipsis.length - 1].trimEnd()}…`
     return withEllipsis
-  }, [description, maxTextWidth, maxDescriptionHeight])
+  }, [description, maxTextWidth, maxDescriptionHeight, textMeasurement])
 
   const scaledWidth = width * (SIDEBAR_PREVIEW_SCALE ?? 1)
   const scaledHeight = height * (SIDEBAR_PREVIEW_SCALE ?? 1)

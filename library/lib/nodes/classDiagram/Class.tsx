@@ -6,15 +6,11 @@ import { useEffect, useMemo } from "react"
 import { ClassNodeProps } from "@/types"
 import { useDiagramStore } from "@/store/context"
 import { useShallow } from "zustand/shallow"
-import {
-  measureTextWidth,
-  calculateMinWidth,
-  calculateMinHeight,
-  stereotypeLabel,
-} from "@/utils"
+import { calculateMinWidth, calculateMinHeight, stereotypeLabel } from "@/utils"
 import { LAYOUT } from "@/constants"
 import { PopoverManager } from "@/components/popovers/PopoverManager"
 import { useDiagramModifiable } from "@/hooks/useDiagramModifiable"
+import { useLabelWidth } from "@/hooks/useTextMeasurement"
 import { NodeToolbar } from "@/components/toolbars/NodeToolbar"
 
 export function Class({
@@ -47,27 +43,19 @@ export function Class({
   // italic too or the box mis-sizes (the measured==rendered invariant, fontStack.ts).
   const italicFont = `italic ${font}`
 
-  // Calculate the widest text accurately
-  const maxTextWidth = useMemo(() => {
-    const headerTextWidths = [
-      stereotype ? measureTextWidth(stereotypeLabel(stereotype), font) : 0,
-      measureTextWidth(name, isAbstract ? italicFont : font),
-    ]
-    const attributesTextWidths = attributes.map((attr) =>
-      measureTextWidth(attr.name, font)
-    )
-    const methodsTextWidths = methods.map((method) =>
-      measureTextWidth(method.name, method.isAbstract ? italicFont : font)
-    )
-    const allTextWidths = [
-      ...headerTextWidths,
-      ...attributesTextWidths,
-      ...methodsTextWidths,
-    ]
-
-    const result = Math.max(...allTextWidths, 0)
-    return result
-  }, [stereotype, name, isAbstract, attributes, methods, font, italicFont])
+  const labels = useMemo(
+    () => [
+      ...(stereotype ? [{ text: stereotypeLabel(stereotype), font }] : []),
+      { text: name, font: isAbstract ? italicFont : font },
+      ...attributes.map((attr) => ({ text: attr.name, font })),
+      ...methods.map((method) => ({
+        text: method.name,
+        font: method.isAbstract ? italicFont : font,
+      })),
+    ],
+    [stereotype, name, isAbstract, attributes, methods, font, italicFont]
+  )
+  const { maxWidth: maxTextWidth, fontSettled } = useLabelWidth(labels)
 
   const minWidth = useMemo(() => {
     const result = calculateMinWidth(maxTextWidth, padding)
@@ -116,7 +104,10 @@ export function Class({
   }, [minHeight, height, id, setNodes, isDiagramModifiable])
 
   useEffect(() => {
-    if (width && width <= minWidth) {
+    // A width measured with a fallback face must not reach the diagram: the
+    // node renders at least `minWidth` meanwhile, and grows for good once the
+    // font has loaded.
+    if (fontSettled && width && width <= minWidth) {
       setNodes(
         (prev) =>
           prev.map((node) => {
@@ -135,7 +126,7 @@ export function Class({
         { persist: isDiagramModifiable }
       )
     }
-  }, [id, setNodes, minWidth, width, isDiagramModifiable])
+  }, [id, setNodes, minWidth, width, isDiagramModifiable, fontSettled])
 
   const finalWidth = Math.max(width ?? 0, minWidth)
 

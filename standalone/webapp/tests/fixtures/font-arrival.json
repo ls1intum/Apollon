@@ -1,0 +1,58 @@
+{
+  "id": "e2e-font-arrival-00000000-0000-4000-8000-000000000001",
+  "version": "4.0.0",
+  "title": "Font arrival",
+  "type": "ClassDiagram",
+  "nodes": [
+    {
+      "id": "font-arrival-class",
+      "type": "class",
+      "position": {
+        "x": 80,
+        "y": 80
+      },
+      "width": 160,
+      "height": 110,
+      "measured": {
+        "width": 160,
+        "height": 110
+      },
+      "data": {
+        "name": "StudentEnrollmentRepository",
+        "isAbstract": true,
+        "attributes": [
+          {
+            "id": "font-arrival-attribute",
+            "name": "- enrolledStudentsByMatriculationNumber: Map<String, Student>"
+          }
+        ],
+        "methods": [
+          {
+            "id": "font-arrival-method",
+            "name": "+ calculateFinalGradeForStudent(studentId: Long): Optional<Grade>",
+            "isAbstract": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "font-arrival-use-case",
+      "type": "useCase",
+      "position": {
+        "x": 80,
+        "y": 320
+      },
+      "width": 220,
+      "height": 140,
+      "measured": {
+        "width": 220,
+        "height": 140
+      },
+      "data": {
+        "name": "Register a student for the final examination of the winter term"
+      }
+    }
+  ],
+  "edges": [],
+  "assessments": {}
+}

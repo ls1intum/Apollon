@@ -2,8 +2,9 @@ import { FC, useMemo } from "react"
 import { CustomText } from "./CustomText"
 import { MultilineText } from "./MultilineText"
 import { LAYOUT } from "@/constants"
-import { maxLinesForHeight, wrapTextInRect } from "@/utils/svgTextLayout"
+import { maxLinesForHeight } from "@/utils/svgTextLayout"
 import { stereotypeLabel } from "@/utils/stereotypeLabel"
+import { useTextMeasurement } from "@/hooks/useTextMeasurement"
 
 type VerticalAnchor = "center" | "top"
 
@@ -99,16 +100,17 @@ export const StereotypeAndName: FC<Props> = ({
   // Measure the wrapped name up-front so centered mode can slide the
   // stereotype up/down as the name grows — keeping the whole group on the
   // vertical midline regardless of line count.
+  const textMeasurement = useTextMeasurement()
   const nameLineCount = useMemo(() => {
     if (!name) return 0
-    const wrapped = wrapTextInRect(
+    const wrapped = textMeasurement.wrapTextInRect(
       name,
       nameMaxWidth,
       { fontSize: LAYOUT.NAME_FONT_SIZE, fontWeight },
       { lineHeight: LAYOUT.NAME_LINE_HEIGHT, maxLines: nameMaxLines }
     )
     return Math.max(1, wrapped.lines.length)
-  }, [name, nameMaxWidth, nameMaxLines, fontWeight])
+  }, [name, nameMaxWidth, nameMaxLines, fontWeight, textMeasurement])
 
   const { stereotypeCenterY, nameFirstLineCenterY } = (() => {
     if (verticalAnchor === "top") {
