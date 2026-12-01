@@ -48,9 +48,8 @@ async function importRegistry() {
 
 const added = () =>
   fonts.add.mock.calls.map(([face]) => {
-    const { style, weight, unicodeRange } = (face as unknown as FakeFontFace)
-      .descriptors
-    return `${style} ${weight} ${unicodeRange?.startsWith("U+0020") ? "latin" : "greek-cyrillic"}`
+    const { style, weight } = (face as unknown as FakeFontFace).descriptors
+    return `${style} ${weight}`
   })
 
 beforeEach(() => {
@@ -86,51 +85,33 @@ describe("interFaceOf", () => {
   })
 })
 
-describe("interGroupsOf", () => {
-  it("always includes Latin and adds Greek/Cyrillic only for their letters", async () => {
-    const { interGroupsOf } = await importRegistry()
-    expect(interGroupsOf("Prüfungsverwaltung – Ærø")).toEqual(["latin"])
-    expect(interGroupsOf("Tiếng Việt")).toEqual(["latin"])
-    expect(interGroupsOf("λ-calculus")).toEqual(["latin", "greek-cyrillic"])
-    expect(interGroupsOf("Студент")).toEqual(["latin", "greek-cyrillic"])
-  })
-})
+describe("requestDiagramFace", () => {
+  it("registers the face a font draws with, once", async () => {
+    const { requestDiagramFace } = await importRegistry()
 
-describe("requestDiagramFaces", () => {
-  it("registers only the face and groups the text needs, once", async () => {
-    const { requestDiagramFaces } = await importRegistry()
-
-    const pending = requestDiagramFaces(`700 16px ${FONT_FAMILY}`, "Student")
+    const pending = requestDiagramFace(`700 16px ${FONT_FAMILY}`)
     expect(pending).toBeInstanceOf(Promise)
     await pending
-    expect(added()).toEqual(["normal 700 latin"])
+    expect(added()).toEqual(["normal 700"])
 
     // Loaded: nothing left to wait for, and nothing registered twice.
-    expect(
-      requestDiagramFaces(`700 16px ${FONT_FAMILY}`, "Student")
-    ).toBeUndefined()
+    expect(requestDiagramFace(`700 16px ${FONT_FAMILY}`)).toBeUndefined()
     expect(fonts.add).toHaveBeenCalledTimes(1)
 
-    await requestDiagramFaces(`italic 400 16px ${FONT_FAMILY}`, "λ")
-    expect(added().sort()).toEqual([
-      "italic 400 greek-cyrillic",
-      "italic 400 latin",
-      "normal 700 latin",
-    ])
+    await requestDiagramFace(`italic 400 16px ${FONT_FAMILY}`)
+    expect(added().sort()).toEqual(["italic 400", "normal 700"])
   })
 
   it("registers nothing when the page declares Inter itself", async () => {
     fonts.faces.push({ family: '"Inter"' })
-    const { requestDiagramFaces } = await importRegistry()
-    expect(
-      requestDiagramFaces(`400 16px ${FONT_FAMILY}`, "Student")
-    ).toBeUndefined()
+    const { requestDiagramFace } = await importRegistry()
+    expect(requestDiagramFace(`400 16px ${FONT_FAMILY}`)).toBeUndefined()
     expect(fonts.add).not.toHaveBeenCalled()
   })
 
   it("registers nothing for a font that isn't Inter", async () => {
-    const { requestDiagramFaces } = await importRegistry()
-    expect(requestDiagramFaces("400 16px Arial", "Student")).toBeUndefined()
+    const { requestDiagramFace } = await importRegistry()
+    expect(requestDiagramFace("400 16px Arial")).toBeUndefined()
     expect(fonts.add).not.toHaveBeenCalled()
   })
 })
@@ -139,27 +120,24 @@ describe("loadDiagramFonts", () => {
   it("loads regular and bold, and italic only when the diagram uses it", async () => {
     const { loadDiagramFonts } = await importRegistry()
 
-    await loadDiagramFonts({ text: "Student", italic: false })
-    expect(added().sort()).toEqual(["normal 400 latin", "normal 700 latin"])
+    await loadDiagramFonts({ italic: false })
+    expect(added().sort()).toEqual(["normal 400", "normal 700"])
 
-    await loadDiagramFonts({ text: "Student", italic: true })
+    await loadDiagramFonts({ italic: true })
     expect(added().sort()).toEqual([
-      "italic 400 latin",
-      "italic 700 latin",
-      "normal 400 latin",
-      "normal 700 latin",
+      "italic 400",
+      "italic 700",
+      "normal 400",
+      "normal 700",
     ])
   })
 
   it("still asks the browser to load the faces a page declares itself", async () => {
     fonts.faces.push({ family: "Inter" })
     const { loadDiagramFonts } = await importRegistry()
-    await loadDiagramFonts({ text: "Student", italic: false })
+    await loadDiagramFonts({ italic: false })
     expect(fonts.add).not.toHaveBeenCalled()
-    expect(fonts.load).toHaveBeenCalledWith(
-      `normal 400 16px ${FONT_FAMILY}`,
-      "Student"
-    )
+    expect(fonts.load).toHaveBeenCalledWith(`normal 400 16px ${FONT_FAMILY}`)
   })
 })
 
@@ -170,8 +148,10 @@ describe("embeddedDiagramFontCss", () => {
     vi.stubGlobal("fetch", async (url: string) => {
       return new Response(readFileSync(join(import.meta.dirname, "../..", url)))
     })
-    const { embeddedDiagramFontCss } = await importRegistry()
-    const css = await embeddedDiagramFontCss({ text: "Student", italic: false })
+    await importRegistry()
+    const { embeddedDiagramFontCss } =
+      await import("@/fonts/diagramFontEmbedding")
+    const css = await embeddedDiagramFontCss({ italic: false })
 
     expect(css.match(/@font-face/g)).toHaveLength(2)
     expect(css).toContain("font-weight: 400")
@@ -181,16 +161,13 @@ describe("embeddedDiagramFontCss", () => {
       css.match(/url\(data:font\/woff2;base64,[A-Za-z0-9+/=]+\)/g)
     ).toHaveLength(2)
 
-    const withItalic = await embeddedDiagramFontCss({
-      text: "Σ",
-      italic: true,
-    })
-    expect(withItalic.match(/@font-face/g)).toHaveLength(8)
+    const withItalic = await embeddedDiagramFontCss({ italic: true })
+    expect(withItalic.match(/@font-face/g)).toHaveLength(4)
   })
 })
 
 describe("diagramFontNeeds", () => {
-  it("collects every label and spots text that renders in italic", () => {
+  it("needs no italic for a diagram without abstract elements", () => {
     const needs = diagramFontNeeds(
       [
         {
@@ -203,9 +180,6 @@ describe("diagramFontNeeds", () => {
       ],
       [{ type: "ClassBidirectional", data: { label: "attends" } }]
     )
-    expect(needs.text).toContain("Student")
-    expect(needs.text).toContain("+ enroll()")
-    expect(needs.text).toContain("attends")
     expect(needs.italic).toBe(false)
   })
 
@@ -254,22 +228,20 @@ describe("bundled woff2 budget", () => {
   const dir = join(import.meta.dirname, "../../lib/assets/fonts")
   const files = readdirSync(dir).filter((name) => name.endsWith(".woff2"))
 
-  it("ships one file per face for each character group", () => {
-    expect(files.sort()).toEqual(
-      ["greek-cyrillic", "latin"]
-        .flatMap((group) =>
-          ["400-italic", "400-normal", "700-italic", "700-normal"].map(
-            (face) => `inter-${group}-${face}.woff2`
-          )
-        )
-        .sort()
-    )
+  // One file per face holds every supported script: a browser doesn't kern
+  // across two font files, so splitting scripts would change label widths.
+  it("ships one file per face", () => {
+    expect(files.sort()).toEqual([
+      "inter-400-italic.woff2",
+      "inter-400-normal.woff2",
+      "inter-700-italic.woff2",
+      "inter-700-normal.woff2",
+    ])
   })
 
-  it.each(files)("%s stays within budget", (name) => {
+  it.each(files)("%s stays within budget (< 80 KB)", (name) => {
     const bytes = readFileSync(join(dir, name)).byteLength
-    const budget = name.includes("latin") ? 55_000 : 30_000
-    expect(bytes).toBeGreaterThan(10_000)
-    expect(bytes).toBeLessThan(budget)
+    expect(bytes).toBeGreaterThan(40_000)
+    expect(bytes).toBeLessThan(80_000)
   })
 })

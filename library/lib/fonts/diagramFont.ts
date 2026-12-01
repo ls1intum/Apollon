@@ -1,10 +1,5 @@
 import { FONT_FAMILY } from "@/fontStack"
-import {
-  INTER_FACES,
-  INTER_GROUPS,
-  type InterFace,
-  type InterGroup,
-} from "./interFaces"
+import { INTER_FACES, type InterFace } from "./interFaces"
 
 /**
  * Loads the bundled Inter on demand, face by face.
@@ -32,15 +27,13 @@ type FaceWeight = InterFace["weight"]
 
 /** What the faces of a diagram must cover. */
 export type DiagramFontNeeds = {
-  /** All text of the diagram, to pick the character groups it uses. */
-  text: string
   /** Whether anything renders in italic. */
   italic: boolean
 }
 
 type Registration = { promise: Promise<void>; settled: boolean }
 
-/** Faces this module registered or is fetching, by group, weight and style. */
+/** Faces this module registered or is fetching, by weight and style. */
 const registrations = new Map<string, Registration>()
 const ownFaces = new WeakSet<FontFace>()
 
@@ -79,30 +72,8 @@ export const interFaceOf = (
   return { style, weight: weight > 500 ? 700 : 400 }
 }
 
-/** The character groups `text` draws from. Latin is always included. */
-export const interGroupsOf = (text: string): InterGroup[] => {
-  const groups = new Set<InterGroup>(["latin"])
-  for (const char of text) {
-    const codePoint = char.codePointAt(0) ?? 0
-    for (const [group, { ranges }] of Object.entries(INTER_GROUPS)) {
-      if (
-        ranges.some(([first, last]) => codePoint >= first && codePoint <= last)
-      )
-        groups.add(group as InterGroup)
-    }
-  }
-  return [...groups]
-}
-
-const keyOf = (face: Pick<InterFace, "group" | "weight" | "style">) =>
-  `${face.group}/${face.weight}/${face.style}`
-
-const facesFor = (styles: readonly FaceStyle[], text: string): InterFace[] => {
-  const groups = interGroupsOf(text)
-  return INTER_FACES.filter(
-    (face) => styles.includes(face.style) && groups.includes(face.group)
-  )
-}
+const keyOf = (face: Pick<InterFace, "weight" | "style">) =>
+  `${face.weight}/${face.style}`
 
 /** Whether a face of Inter is declared by anything but this module. */
 const pageDeclaresInter = (fonts: FontFaceSet): boolean => {
@@ -125,7 +96,6 @@ const register = (fonts: FontFaceSet, entry: InterFace): Registration => {
         const face = new FontFace(FAMILY, `url("${url}") format("woff2")`, {
           style: entry.style,
           weight: String(entry.weight),
-          unicodeRange: INTER_GROUPS[entry.group].unicodeRange,
           display: "swap",
         })
         ownFaces.add(face)
@@ -147,32 +117,24 @@ const register = (fonts: FontFaceSet, entry: InterFace): Registration => {
 }
 
 /**
- * Registers the Inter faces needed to draw `text` in `font`, a canvas `font`
- * shorthand. Returns a promise that settles (never rejects) once those faces
- * have loaded or failed, or `undefined` when nothing is pending: they already
- * have, `font` isn't Inter, or the page declares Inter itself.
+ * Registers the Inter face `font`, a canvas `font` shorthand, draws with.
+ * Returns a promise that settles (never rejects) once the face has loaded or
+ * failed, or `undefined` when nothing is pending: it already has, `font` isn't
+ * Inter, or the page declares Inter itself.
  */
-export const requestDiagramFaces = (
-  font: string,
-  text: string
-): Promise<void> | undefined => {
+export const requestDiagramFace = (font: string): Promise<void> | undefined => {
   const fonts = fontFaceSet()
   if (!fonts) return undefined
   const face = interFaceOf(font)
   if (!face || pageDeclaresInter(fonts)) return undefined
 
-  const groups = interGroupsOf(text)
-  const pending = INTER_FACES.filter(
-    (entry) =>
-      entry.style === face.style &&
-      entry.weight === face.weight &&
-      groups.includes(entry.group)
+  const entry = INTER_FACES.find(
+    (candidate) =>
+      candidate.style === face.style && candidate.weight === face.weight
   )
-    .map((entry) => register(fonts, entry))
-    .filter((registration) => !registration.settled)
-  return pending.length === 0
-    ? undefined
-    : Promise.all(pending.map(({ promise }) => promise)).then(() => undefined)
+  if (!entry) return undefined
+  const registration = register(fonts, entry)
+  return registration.settled ? undefined : registration.promise
 }
 
 const shorthandsFor = (styles: readonly FaceStyle[]) =>
@@ -182,9 +144,9 @@ const shorthandsFor = (styles: readonly FaceStyle[]) =>
 
 /**
  * Loads every face a diagram needs before it is measured: regular and bold,
- * italic when `needs.italic`, in each character group its text uses. Works
- * whether the faces come from this module or from the page's own rules, and
- * never rejects; a face that fails to load leaves its text in a fallback.
+ * and italic when `needs.italic`. Works whether the faces come from this module
+ * or from the page's own rules, and never rejects; a face that fails to load
+ * leaves its text in a fallback.
  */
 export const loadDiagramFonts = async (
   needs: DiagramFontNeeds
@@ -194,50 +156,8 @@ export const loadDiagramFonts = async (
   const styles: FaceStyle[] = needs.italic ? ["normal", "italic"] : ["normal"]
   await Promise.all(
     shorthandsFor(styles).map(async (font) => {
-      await requestDiagramFaces(font, needs.text)
-      await fonts.load(font, needs.text)
+      await requestDiagramFace(font)
+      await fonts.load(font)
     })
   ).catch(() => undefined)
-}
-
-const toBase64 = (bytes: Uint8Array): string => {
-  let binary = ""
-  const chunk = 0x8000
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
-  }
-  return btoa(binary)
-}
-
-/** The face's file as a `data:` URL, fetching it when the build emitted a file. */
-const dataUrlOf = async (face: InterFace): Promise<string> => {
-  const { default: url } = await face.load()
-  if (url.startsWith("data:")) return url
-  const response = await fetch(url)
-  if (!response.ok) throw new Error(`Failed to load font ${url}`)
-  const bytes = new Uint8Array(await response.arrayBuffer())
-  return `data:font/woff2;base64,${toBase64(bytes)}`
-}
-
-/**
- * `@font-face` rules embedding the faces a diagram needs as `data:` URLs, so a
- * standalone SVG renders in Inter wherever it is opened.
- */
-export const embeddedDiagramFontCss = async (
-  needs: DiagramFontNeeds
-): Promise<string> => {
-  const styles: FaceStyle[] = needs.italic ? ["normal", "italic"] : ["normal"]
-  const rules = await Promise.all(
-    facesFor(styles, needs.text).map(
-      async (face) => `@font-face {
-  font-family: "${FAMILY}";
-  font-style: ${face.style};
-  font-weight: ${face.weight};
-  font-display: swap;
-  src: url(${await dataUrlOf(face)}) format("woff2");
-  unicode-range: ${INTER_GROUPS[face.group].unicodeRange};
-}`
-    )
-  )
-  return rules.join("\n")
 }

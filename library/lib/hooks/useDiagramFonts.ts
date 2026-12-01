@@ -13,11 +13,11 @@ export const useDiagramFonts = (
   nodes: readonly ElementLike[],
   edges: readonly ElementLike[]
 ): void => {
-  const { text, italic } = useMemo(
+  const { italic } = useMemo(
     () => diagramFontNeeds(nodes, edges),
     [nodes, edges]
   )
   useEffect(() => {
-    void loadDiagramFonts({ text, italic })
-  }, [text, italic])
+    void loadDiagramFonts({ italic })
+  }, [italic])
 }

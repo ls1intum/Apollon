@@ -14,7 +14,7 @@ import URL automatically — there is nothing extra to load. (With a bundler you
 install the peers yourself — see [Install](/library/embedding/install).)
 
 ```html
-<link rel="stylesheet" href="https://esm.sh/@tumaet/apollon@5.5.1/editor.css" />
+<link rel="stylesheet" href="https://esm.sh/@tumaet/apollon@5.5.1/style.css" />
 <div id="apollon" style="width: 100%; height: 600px"></div>
 
 <script type="module">
@@ -39,7 +39,7 @@ modelling mode, English — fill in for everything the example doesn't pass.
 ## Why esm.sh
 
 [esm.sh](https://esm.sh/) reads the package's `exports` map and serves the
-right entry for your import path — including the published `./editor.css`
+right entry for your import path — including the published `./style.css`
 subpath. The previous `unpkg.com/.../dist/assets/style.css` URL was a deep
 path into the tarball's build output; that's an implementation detail that
 can shift between releases. [jsDelivr's `esm.run`](https://www.jsdelivr.com/esm)

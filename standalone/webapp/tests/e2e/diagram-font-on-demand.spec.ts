@@ -18,12 +18,14 @@ const fixturesDir = path.join(
   "..",
   "fixtures"
 )
-const classDiagram = JSON.parse(
-  fs.readFileSync(path.join(fixturesDir, "class-diagram.json"), "utf-8")
-) as { nodes: { type: string; data: Record<string, unknown> }[] } & Record<
-  string,
-  unknown
->
+const loadFixture = (file: string) =>
+  JSON.parse(fs.readFileSync(path.join(fixturesDir, file), "utf-8")) as Record<
+    string,
+    unknown
+  >
+const classDiagram = loadFixture("class-diagram.json")
+/** No abstract elements, and its palette shows no italic entry either. */
+const flowchart = loadFixture("flowchart.json")
 
 /** Drop every Inter `@font-face` rule from the stylesheets the app loads. */
 async function withoutDeclaredInter(page: Page) {
@@ -41,7 +43,7 @@ async function withoutDeclaredInter(page: Page) {
 function recordFontRequests(page: Page): string[] {
   const requested: string[] = []
   page.on("request", (request) => {
-    const name = /\/(inter-[a-z-]+-\d+-\w+?)(?:-[\w-]{8})?\.woff2/.exec(
+    const name = /\/(inter-\d+-(?:normal|italic))(?:-[\w-]{8})?\.woff2/.exec(
       request.url()
     )?.[1]
     if (name) requested.push(name)
@@ -58,55 +60,57 @@ async function nodeWidths(page: Page) {
 }
 
 test.describe("Diagram font on demand", () => {
-  test("fetches only the Latin faces for a Latin diagram", async ({ page }) => {
+  test("fetches only the faces the diagram draws with", async ({ page }) => {
     await withoutDeclaredInter(page)
     const requested = recordFontRequests(page)
 
-    await openFixtureInLocalEditor(page, classDiagram)
+    await openFixtureInLocalEditor(page, flowchart)
     await waitForCanvasReady(page)
 
-    // Regular and bold always; italic too, because the fixture has an abstract
-    // class (and the palette shows one). Never the Greek/Cyrillic files.
-    // The editor registers faces after its first render, so poll.
+    // Regular and bold; nothing in a flowchart is italic. The editor registers
+    // faces after its first render, so poll.
     await expect
       .poll(() => [...new Set(requested)].sort())
-      .toEqual([
-        "inter-latin-400-italic",
-        "inter-latin-400-normal",
-        "inter-latin-700-italic",
-        "inter-latin-700-normal",
-      ])
+      .toEqual(["inter-400-normal", "inter-700-normal"])
     await expect
       .poll(() =>
         page.evaluate(() =>
           [...document.fonts]
             .filter((face) => face.family.replace(/"/g, "") === "Inter")
-            .every((face) => face.status === "loaded")
+            .map((face) => `${face.style} ${face.weight} ${face.status}`)
+            .sort()
         )
       )
-      .toBe(true)
+      .toEqual(["normal 400 loaded", "normal 700 loaded"])
   })
 
-  test("fetches the Greek/Cyrillic faces once a label needs them", async ({
+  test("kerns punctuation against Greek and Cyrillic letters", async ({
     page,
   }) => {
     await withoutDeclaredInter(page)
-    const requested = recordFontRequests(page)
-
-    const model = structuredClone(classDiagram)
-    model.nodes.find((node) => node.type === "class")!.data.name = "Σ-Algebra"
-
-    await openFixtureInLocalEditor(page, model)
+    await openFixtureInLocalEditor(page, classDiagram)
     await waitForCanvasReady(page)
 
+    // Punctuation belongs to no script, so a browser shapes it in one run with
+    // the letters around it, and Inter kerns these pairs. That kerning survives
+    // only if both characters come from the same font file: a browser shapes
+    // each file separately. Measured at 160px so a kern is whole pixels even
+    // where the canvas rounds advances.
+    const pairs = ["Т.", "Τ.", "«Т", "To"]
     await expect
-      .poll(() => requested)
-      .toEqual(
-        expect.arrayContaining([
-          "inter-greek-cyrillic-400-normal",
-          "inter-greek-cyrillic-700-normal",
-        ])
+      .poll(() =>
+        page.evaluate((texts) => {
+          const context = document.createElement("canvas").getContext("2d")!
+          // The regular face the editor registered for the diagram.
+          context.font = "400 160px Inter"
+          const width = (text: string) => context.measureText(text).width
+          return texts.filter((text) => {
+            const [first, second] = [...text]
+            return width(text) >= width(first) + width(second)
+          })
+        }, pairs)
       )
+      .toEqual([])
   })
 
   test("measures the diagram exactly as with the page's own Inter rules", async ({

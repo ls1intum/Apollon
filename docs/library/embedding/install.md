@@ -58,10 +58,10 @@ import "@tumaet/apollon/editor.css"
 
 `@tumaet/apollon/editor.css` holds the editor's styles and nothing else. Diagram
 text is measured and drawn in Inter, which Apollon bundles: the editor loads the
-faces a diagram uses when it first shows one — regular and bold, italic only
-for abstract elements and «include» / «extend», and the Greek and Cyrillic
-files only for text that needs them. A page without an editor downloads none of
-it, and nothing has to be copied into your build or served separately. The
+faces a diagram uses when it first shows one — regular and bold, and italic
+only for abstract elements and «include» / «extend». A page without an editor
+downloads none of it, and nothing has to be copied into your build or served
+separately. The
 faces arrive as lazy chunks of the package's JavaScript, inlined as `data:`
 URLs, so a Content Security Policy needs `font-src data:`.
 
@@ -71,7 +71,7 @@ another build of Inter can come out slightly wider or narrower than on the
 Apollon server.
 
 `@tumaet/apollon/style.css` (before 5.6 the only stylesheet) still works. It
-is `editor.css` plus all eight Inter faces inlined as `@font-face` rules, so
+is `editor.css` plus all four Inter faces inlined as `@font-face` rules, so
 every page that loads it downloads about 300 KB of font, gzipped, whether it
 shows a diagram or not. Prefer `editor.css`; `style.css` will be removed in the
 next major release.

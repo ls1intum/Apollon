@@ -77,7 +77,7 @@ import {
 import * as Y from "yjs"
 import { StoreApi } from "zustand"
 import * as Apollon from "./typings"
-import { embeddedDiagramFontCss, loadDiagramFonts } from "./fonts/diagramFont"
+import { loadDiagramFonts } from "./fonts/diagramFont"
 import { diagramFontNeeds } from "./fonts/diagramFontNeeds"
 import { getAssessmentElementCenter } from "./utils/assessmentFocus"
 
@@ -852,6 +852,8 @@ export class ApollonEditor {
       let fontFaceCss: string | undefined
       if (options?.svgMode === "compat") {
         try {
+          const { embeddedDiagramFontCss } =
+            await import("./fonts/diagramFontEmbedding")
           fontFaceCss = await embeddedDiagramFontCss(fontNeeds)
         } catch {
           // Best-effort: a failed font-chunk load must not abort the export
