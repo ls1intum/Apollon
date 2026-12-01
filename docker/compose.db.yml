@@ -327,14 +327,18 @@ configs:
         occupied() { find "$$DATA_DIR" -mindepth 1 -maxdepth 1 ! -name "$$LOCK_NAME" -exec basename {} \; ; }
         found=$$(occupied) || die restore "cannot read $$DATA_DIR"
         [ -z "$$found" ] || die restore "$$DATA_DIR is not empty ($$found); restore only into a new, empty volume"
-        # Only a refused or unresolvable connection counts as "no database": any
-        # reply (PONG, LOADING, BUSY, NOAUTH, ...) or no reply in time refuses.
-        answer=$$(timeout -s KILL 10 valkey-cli -h "$$VALKEY_HOST" -p "$$VALKEY_PORT" PING 2>&1) && rc=0 || rc=$$?
-        case "$$rc:$$answer" in
-          0:*) die restore "$$VALKEY_HOST:$$VALKEY_PORT answered ($$answer); stop and remove the database container first" ;;
-          *"Could not connect"*) ;;
-          *) die restore "$$VALKEY_HOST:$$VALKEY_PORT did not answer cleanly (exit $$rc); treating it as running" ;;
-        esac
+        # A database container on this network resolves at once (Docker's DNS);
+        # a name that does not resolve has nothing behind it. If it resolves, only a
+        # refused connection counts as "no database": any reply (PONG, LOADING,
+        # BUSY, NOAUTH, ...) or no reply in time refuses.
+        if addr=$$(timeout -s KILL 5 getent hosts "$$VALKEY_HOST" 2>/dev/null) && [ -n "$$addr" ]; then
+          answer=$$(timeout -s KILL 10 valkey-cli -h "$$VALKEY_HOST" -p "$$VALKEY_PORT" PING 2>&1) && rc=0 || rc=$$?
+          case "$$rc:$$answer" in
+            0:*) die restore "$$VALKEY_HOST:$$VALKEY_PORT answered ($$answer); stop and remove the database container first" ;;
+            *"Could not connect"*) ;;
+            *) die restore "$$VALKEY_HOST:$$VALKEY_PORT did not answer cleanly (exit $$rc); treating it as running" ;;
+          esac
+        fi
         exec 8>"$$DATA_DIR/$$LOCK_NAME"
         flock -n 8 || die restore "another restore holds $$DATA_DIR"
         found=$$(occupied) || die restore "cannot read $$DATA_DIR"

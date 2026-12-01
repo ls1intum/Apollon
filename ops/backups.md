@@ -140,8 +140,8 @@ container removed for the whole procedure.**
 
 `db-restore` only ever writes into an **empty** volume. It refuses, without
 touching anything, when the volume holds any file (a running, loading or busy
-Valkey always does) and when anything answers at the database address, or does
-not answer in time. The procedure therefore keeps a copy of the current volume
+Valkey always does), and when the database address resolves and anything
+answers there, or does not answer in time. The procedure therefore keeps a copy of the current volume
 and removes it first; Docker itself refuses to remove a volume that any
 container still uses.
 
