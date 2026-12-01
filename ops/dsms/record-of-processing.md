@@ -92,7 +92,7 @@ None. All processing on TUM/AET infrastructure in Germany.
 ```
 On AET-operated VMs on TUM premises (Boltzmannstraße 3, 85748 Garching bei München, Germany).
 
-- User-shared diagrams persist in a Redis instance with native time-based eviction.
+- User-shared diagrams persist in a Valkey database with native time-based eviction.
 - A daily backup of that database is kept on the same VM (root-only directory). Backups older than 14 days are deleted automatically each time a new backup succeeds; while backing up fails, existing backups are kept until it succeeds again.
 - Live-collaboration data (display name, cursor, selection) is held only in the WebSocket relay's working memory while a participant is connected; never persisted.
 - IP address and user-agent are visible to the reverse proxy only for the duration of an HTTP request; never persisted.
@@ -111,7 +111,7 @@ before the copy goes live. The copy must stay in the EU.
 :::tip Paste-ready — DSMS "Custom Erasure Time"
 
 ```
-- Diagram content (Redis): 120 days from the last access (opening, embedding, or editing the diagram), enforced by a native database TTL that is extended on each access.
+- Diagram content (Valkey database): 120 days from the last access (opening, embedding, or editing the diagram), enforced by a native database TTL that is extended on each access.
 - Live-collaboration data (display name, cursor, selection): held only while the user is connected; dropped from server memory on disconnect.
 - IP address and user-agent: visible to the server only for the duration of an HTTP request; not persistently stored.
 - Daily database backups (contain diagram content): deleted once older than 14 days, each time a new backup succeeds; a deleted or expired diagram can remain in backups made before that. While backing up fails, existing backups are kept until it succeeds again (the failure is visible to the operators as an unhealthy backup service).
@@ -125,7 +125,7 @@ before the copy goes live. The copy must stay in the EU.
 :::tip Paste-ready — DSMS "Reasoning for the erasure time"
 
 ```
-Diagram data is retained for 120 days from the last access (opening, embedding, or editing the diagram) to support editing across teaching iterations and stable embeds in course materials. Each access resets the window; after 120 days of inactivity, deletion is performed automatically by the Redis engine. Operational events about the service are kept free of personal data by data minimisation at source (Art. 5(1)(c) + Art. 25 GDPR); a time-based retention period under Art. 5(1)(e) GDPR is therefore not required.
+Diagram data is retained for 120 days from the last access (opening, embedding, or editing the diagram) to support editing across teaching iterations and stable embeds in course materials. Each access resets the window; after 120 days of inactivity, deletion is performed automatically by the database engine. Operational events about the service are kept free of personal data by data minimisation at source (Art. 5(1)(c) + Art. 25 GDPR); a time-based retention period under Art. 5(1)(e) GDPR is therefore not required.
 ```
 
 :::
@@ -160,12 +160,12 @@ Day-to-day technical deletion: AET operations (ls1.admin@in.tum.de). Subject-rig
 Pseudonymisation and encryption (Art. 32(1)(a))
 - Diagrams are stored under a cryptographically random diagram ID with no link to an identifying user.
 - TLS in transit at the Traefik edge with HSTS; WebSocket via wss://.
-- Redis at-rest encryption is not separately enabled by the application; compensating controls are the internal-only network binding and the host-level disk protection in the AET operational baseline. Backup files are readable by root only (0700 directory, read-only 0400 files) on the same host.
+- Database (Valkey) at-rest encryption is not separately enabled by the application; compensating controls are the internal-only network binding and the host-level disk protection in the AET operational baseline. Backup files are readable by root only (0700 directory, read-only 0400 files) on the same host.
 
 Confidentiality (Art. 32(1)(b))
 - Access to a shared diagram is gated by a UUIDv4 share link (~122 bits of entropy).
 - Host access: SSH-only with key-based authentication; password auth disabled.
-- Redis is bound to the internal Docker network; no external port.
+- The database (Valkey) is bound to the internal Docker network; no external port.
 - The application stack containers (webapp, server, db, db-backup) run with no-new-privileges; webapp, server and db-backup additionally drop all Linux capabilities, and the server runs with a read-only root filesystem and a small tmpfs.
 
 Integrity (Art. 32(1)(b))
@@ -178,7 +178,7 @@ Availability and resilience (Art. 32(1)(b))
 - Single-host deployment with no automated failover. Risk accepted: free public modelling editor, no special-category data, no employee-monitoring use case, 120-day retention window.
 
 Recovery (Art. 32(1)(c))
-- A daily backup of the database is taken, verified by loading it into an isolated database, and kept on the VM for 14 days (longer only while backing up fails). The whole database or a single diagram can be restored from it (recovery point: up to 24 hours); the restore procedure is tested automatically in CI. Off-host copies are made by the TUM system administration (see "Where stored").
+- A daily backup of the database is taken, verified by loading it into an isolated database, and kept on the VM for 14 days (longer only while backing up fails). The whole database or a single diagram can be restored from it; the target recovery point is 24 hours while backups run normally, which is not guaranteed while backing up fails (then the last good backup is older). The restore procedure is tested automatically in CI. There is no off-host copy yet; the TUM system administration is to set one up (see "Where stored").
 
 Testing and evaluation (Art. 32(1)(d))
 - Dependency vulnerability scanning runs on CI.

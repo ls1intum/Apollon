@@ -8,15 +8,16 @@ description: Daily verified backups of the Apollon Valkey database, the contract
 
 The `db-backup` service in [`docker/compose.db.yml`](../docker/compose.db.yml)
 writes one verified snapshot of the Valkey database per day to a directory on
-the VM. The TUM admins copy that directory off-host. Staging and production run
-the same file.
+the VM. Staging and production run the same file. **These are on-host backups
+only:** an off-host copy is the TUM admins' part and is not set up yet; the
+contract for it is below.
 
-| What              | Value                                                                                                     |
-| ----------------- | --------------------------------------------------------------------------------------------------------- |
-| Directory on host | `/srv/backups/apollon` (`APOLLON_DB_BACKUP_DIR`)                                                          |
-| Schedule          | once per UTC day, first run at or after 02:00 UTC (`APOLLON_DB_BACKUP_HOUR_UTC`); also right after deploy |
-| Retention         | backups older than 14 days are deleted after each successful backup (`APOLLON_DB_BACKUP_RETENTION_DAYS`)  |
-| Image             | the database's own `valkey/valkey-bundle` image, pinned by digest                                         |
+| What              | Value                                                                                                                                                               |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Directory on host | `/srv/backups/apollon` (`APOLLON_DB_BACKUP_DIR`)                                                                                                                    |
+| Schedule          | once per UTC day, first run at or after 02:00 UTC (`APOLLON_DB_BACKUP_HOUR_UTC`); at start-up as well when there is no backup yet or none for today after that hour |
+| Retention         | backups older than 14 days are deleted after each successful backup (`APOLLON_DB_BACKUP_RETENTION_DAYS`)                                                            |
+| Image             | the database's own `valkey/valkey-bundle` image, pinned by digest                                                                                                   |
 
 Overrides go into `/opt/apollon/db/.env`. Everything else is in the compose
 file, so a redeploy of the database (`deploy-db`) also updates the backup
@@ -24,8 +25,9 @@ service. Adding or changing `db-backup` does not restart the database.
 
 The approach follows Valkey's
 [persistence guidance](https://valkey.io/topics/persistence/): RDB snapshots
-are the unit of backup, copied off the machine daily, checked after transfer,
-and watched by an independent alert.
+are the unit of backup. The guidance also asks for a daily copy off the
+machine, checked after transfer and watched by an independent alert; that is
+the off-host contract below, which still has to be set up.
 
 ## What a backup run does
 
@@ -60,6 +62,22 @@ ones stay until a backup succeeds again, so during an outage of the backup
 backups can be older than the retention period. The container is `unhealthy`
 and `status.json` says `failed` for as long as that lasts; fixing the cause
 (see the runbook) resumes normal retention with the next successful run.
+
+## Rollout
+
+The TUM privacy statement (served by the webapp) describes these backups; the
+backups themselves start with the database deploy. So that the public text
+never describes backups that do not run yet, on each environment:
+
+1. Deploy the database first (`deploy-db` on, `deploy-app` off). This starts
+   `db-backup`; the database container is not restarted.
+2. Verify the first backup: `db-backup` is `(healthy)`, `status.json` says
+   `ok`, and `sha256sum -c` passes for the newest file (see Operating it).
+3. Only then deploy the app release that contains the privacy text.
+
+Changing `APOLLON_DB_BACKUP_RETENTION_DAYS` changes what the privacy statement
+and the DSMS record say: update them first. Before the admins start the
+off-host copy, both must name its location and retention.
 
 ## Contract for the off-host copy (TUM admins)
 
@@ -117,9 +135,12 @@ ID='<diagram id>'
 FILE='apollon-db-<timestamp>.rdb'
 
 # A throwaway server on the backup, read-only, reachable only on apollon-network.
+# It runs as root (the backups are root-only) and loads every bundled module,
+# because diagram HEADs are JSON keys.
 docker run -d --name apollon-backup-peek --network apollon-network \
-  -v /srv/backups/apollon:/backups:ro "$IMAGE" \
-  valkey-server --dir /backups --dbfilename "$FILE" --appendonly no --save ""
+  -v /srv/backups/apollon:/backups:ro -e FILE="$FILE" --entrypoint sh "$IMAGE" -c '
+  set --; for m in /usr/lib/valkey/*.so; do set -- "$@" --loadmodule "$m"; done
+  exec valkey-server --dir /backups --dbfilename "$FILE" --appendonly no --save "" "$@"'
 
 docker exec apollon-backup-peek sh -c '
   keys=$(valkey-cli --scan --pattern "diagram:{'"$ID"'}*" | tr "\n" " ")

@@ -59,14 +59,14 @@ runs `FLUSHDB` after every test — use a throwaway instance).
 
 ## Durability
 
-Redis is configured with:
+Valkey (`docker/compose.db.yml`) is configured with:
 
 - `appendonly yes` — AOF on
 - `appendfsync everysec` — at most ~1s of writes can be lost on a hard
   crash. Applies uniformly to autosave PUTs and snapshot/restore commits;
   there is no per-route fsync gate.
 
-For a stricter durability story, deploy a Redis replica and set
+For a stricter durability story, deploy a Valkey replica and set
 `min-replicas-to-write 1` plus `min-replicas-max-lag 10`. The application
 does not call `WAIT` — that command requires configured replicas to
 provide any guarantee, and we deliberately don't claim a guarantee that
@@ -74,8 +74,8 @@ isn't real.
 
 The AOF protects against crashes, not against losing the volume, the VM or
 data deleted by mistake. The `db-backup` service in `docker/compose.db.yml`
-takes a verified backup every day and keeps backups for 14 days on the VM; the
-admins copy them off-host. See [`backups.md`](./backups.md) for the schedule,
+takes a verified backup every day and keeps backups for 14 days on the VM; an
+off-host copy by the admins is not set up yet. See [`backups.md`](./backups.md) for the schedule,
 the off-host contract, and how to restore one diagram or the whole database.
 
 ## Single-replica WebSocket

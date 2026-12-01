@@ -35,7 +35,7 @@ Apollon has **no user accounts, no login, and no analytics**, and sets no cookie
 
 ## 2. What personal data is processed
 
-**Diagram content.** The UML data you author, including any free text you type into labels. Stored in a TUM-operated Redis database in Germany and deleted automatically 120 days after the last write. The database is backed up daily; see §5.
+**Diagram content.** The UML data you author, including any free text you type into labels. Stored in a TUM-operated database in Germany and deleted automatically 120 days after the last write. The database is backed up daily; see §5.
 
 **WebSocket session data.** While a diagram session is open, the server keeps a pointer to your WebSocket connection (so it can route messages back to you) and the message bodies in transit. Both are dropped from memory when the connection closes; neither is written to disk or extracted to a log line.
 
