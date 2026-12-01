@@ -599,6 +599,19 @@ describe("db-backup service", () => {
       const ordinary = await make("Ordinary")
       const erased = await make("Erased later")
       await drainAutoVersionInflight()
+      // A diagram id starting with "-" (base64url ids can): it must not be
+      // mistaken for a command-line option anywhere in the erasure checks.
+      const dashId = "-backupDashId1"
+      const dashKeys = [
+        `diagram:{${dashId}}`,
+        `diagram:{${dashId}}:meta`,
+        `diagram:{${dashId}}:versions`,
+        `diagram:{${dashId}}:version:v1`,
+      ]
+      await db.sendCommand(["JSON.SET", dashKeys[0]!, "$", '{"title":"dash"}'])
+      await db.sendCommand(["HSET", dashKeys[1]!, "title", "dash"])
+      await db.sendCommand(["ZADD", dashKeys[2]!, "1", "v1"])
+      await db.sendCommand(["SET", dashKeys[3]!, "body"])
       const backup = await backupNow({ BACKUP_ALLOW_SHRINK: "1" })
       expect(backup.code, backup.stdout + backup.stderr).toBe(0)
       const file = events(backup.stdout).find(
@@ -609,7 +622,40 @@ describe("db-backup service", () => {
       expect((await owner.delete(`/api/diagrams/${erased.id}`)).status).toBe(
         204
       )
+      await db.sendCommand(["DEL", ...dashKeys])
       await db.quit()
+      const erasedList = `${erased.id}\n${dashId}\n`
+      const keysOf = async (id: string) => {
+        const conn = await connectDb()
+        try {
+          return (
+            (await conn.sendCommand(["KEYS", `diagram:{${id}}*`])) as string[]
+          ).length
+        } finally {
+          await conn.quit()
+        }
+      }
+      /** Keys of a diagram in the restored volume's dump.rdb (read-only copy). */
+      const keysInDump = async (id: string) => {
+        const r = await sh("docker", [
+          "run",
+          "--rm",
+          "--network",
+          "none",
+          "-v",
+          `${VOLUME()}:/d:ro`,
+          "--entrypoint",
+          "sh",
+          productionValkeyImage(),
+          "-c",
+          'cp /d/dump.rdb /tmp/x.rdb && set -- && for m in /usr/lib/valkey/*.so; do set -- "$@" --loadmodule "$m"; done && ' +
+            'valkey-server --port 0 --unixsocket /tmp/s --dir /tmp --dbfilename x.rdb --appendonly no --save "" --daemonize yes "$@" >/dev/null && ' +
+            "until valkey-cli -s /tmp/s PING 2>/dev/null | grep -q PONG; do sleep 0.1; done && " +
+            `valkey-cli -s /tmp/s --scan --pattern 'diagram:{${id}}*' | wc -l`,
+        ])
+        expect(r.code, r.stderr).toBe(0)
+        return Number(r.stdout.trim())
+      }
 
       const state = async (id: string, vid: string) => {
         const conn = await connectDb()
@@ -651,16 +697,22 @@ describe("db-backup service", () => {
         expect(refused.stdout).toMatch(/erased/)
       }
       expect(await volumeDigest(VOLUME())).toBe("")
-      const restored = await restoreRun(file, `${erased.id}\n`)
+      const restored = await restoreRun(file, erasedList)
       expect(restored.code, restored.stdout + restored.stderr).toBe(0)
       const done = events(restored.stdout).find(
         (e) => e.event === "restore.completed"
       )!
-      expect(done).toMatchObject({ erasedListed: 1, reErased: 1 })
+      expect(done).toMatchObject({ erasedListed: 2, reErased: 2 })
       expect(restored.stdout).not.toContain(erased.id)
+      expect(restored.stdout).not.toContain(dashId)
+      // No unfiltered copy stays in the volume: dump.rdb was rewritten.
+      expect(await keysInDump(erased.id)).toBe(0)
+      expect(await keysInDump(dashId)).toBe(0)
+      expect(await keysInDump(ordinary.id)).toBeGreaterThan(0)
       await mustCompose(["up", "-d", "--wait", "db", "db-backup"])
       await expectDiagram(ordinary.id, ordinary.vid, "Ordinary")
       expect(await state(erased.id, erased.vid)).toEqual(gone)
+      expect(await keysOf(dashId)).toBe(0)
       await mustCompose(["restart", "db"])
       await mustCompose(["up", "-d", "--wait", "db"])
       expect(await state(erased.id, erased.vid)).toEqual(gone)
@@ -693,11 +745,14 @@ describe("db-backup service", () => {
         ""
       )
       expect(none.code).not.toBe(0)
-      const blocked = await restoreDiagram(file, erased.id, `${erased.id}\n`)
-      expect(blocked.code).not.toBe(0)
-      expect(blocked.stdout).toContain("must not be restored")
-      expect(blocked.stdout).not.toContain(erased.id)
-      const back = await restoreDiagram(file, ordinary.id, `${erased.id}\n`)
+      for (const id of [erased.id, dashId]) {
+        const blocked = await restoreDiagram(file, id, erasedList)
+        expect(blocked.code).not.toBe(0)
+        expect(blocked.stdout).toContain("must not be restored")
+        expect(blocked.stdout).not.toContain(id)
+        expect(await keysOf(id)).toBe(0)
+      }
+      const back = await restoreDiagram(file, ordinary.id, erasedList)
       expect(back.code, back.stdout + back.stderr).toBe(0)
       await expectDiagram(ordinary.id, ordinary.vid, "Ordinary")
       expect(await state(erased.id, erased.vid)).toEqual(gone)

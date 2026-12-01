@@ -354,6 +354,9 @@ services:
             left=$$(sb EVAL "$$KEYS_LUA" 0 "diagram:{$$id}*" count) || die restore "checking a re-erased diagram failed"
             [ "$$left" -eq 0 ] || die restore "a re-erased diagram still has keys"
           done <"$$ERASED"
+          # Rewrite dump.rdb from the re-erased data, so the unfiltered copy of the
+          # backup does not stay in the volume (Valkey writes a temp file and renames).
+          sb SAVE >/dev/null || die restore "writing the re-erased dump.rdb failed"
           libs=$$(libraries) || die restore "FUNCTION LIST failed"
           # Keys may expire while the restore runs; the restarted database is judged
           # against these absolute expiry times, not against a count.
@@ -406,7 +409,14 @@ services:
           [ -f "$$src" ] && [ -f "$$src.sha256" ] || die restore-diagram "$$src or its .sha256 not found"
           (cd "$$(dirname "$$src")" && sha256sum -c -s "$$(basename "$$src").sha256") || die restore-diagram "checksum mismatch for $$src"
           read_erased restore-diagram "$$@"
-          ! grep -qx "$$id" "$$ERASED" || die restore-diagram "this diagram was erased after the backup was made; it must not be restored"
+          # Fixed-string match with -e: ids may start with "-". Only a definite "not
+          # listed" (exit 1) lets the restore continue; any grep error refuses.
+          grep -Fqx -e "$$id" "$$ERASED" && listed=0 || listed=$$?
+          case "$$listed" in
+            0) die restore-diagram "this diagram was erased after the backup was made; it must not be restored" ;;
+            1) ;;
+            *) die restore-diagram "checking the erased list failed" ;;
+          esac
           live=$$(valkey-cli -e -h "$$VALKEY_HOST" -p "$$VALKEY_PORT" EVAL "$$KEYS_LUA" 0 "diagram:{$$id}*" count) ||
             die restore-diagram "cannot reach the database at $$VALKEY_HOST:$$VALKEY_PORT"
           [ "$$live" -eq 0 ] || die restore-diagram "the diagram still has $$live keys in the database; it is not replaced"
