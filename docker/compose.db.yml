@@ -75,7 +75,12 @@ services:
         #   daemon        take one backup per UTC day at or after BACKUP_HOUR_UTC
         #   run           take a backup now
         #   check         healthcheck: exit 0 when the newest backup is fresh and the last run succeeded
-        #   restore FILE  rebuild an EMPTY data volume from a backup (the database must be stopped)
+        #   restore FILE --erased-ids -
+        #                 rebuild an EMPTY data volume from a backup (the database must be stopped)
+        #   restore-diagram FILE ID --erased-ids -
+        #                 copy one diagram from a backup into the running database
+        # Both read the ids of diagrams erased since the backup was made from stdin (one
+        # per line, empty input for none) and refuse to run without them.
         set -eu
         umask 077
 
@@ -91,6 +96,11 @@ services:
         STATUS="$$BACKUP_DIR/status.json"
         LOCK_NAME=.apollon-restore.lock
         WORK=
+        # Diagram ids as the server accepts them; every key of a diagram starts with
+        # diagram:{<id>}, so an id never acts as a wildcard in a key pattern.
+        ID_RE='^[A-Za-z0-9_-]\{1,64\}$$'
+        # Keys matching ARGV[1]: listed, counted or deleted in one server-side pass.
+        KEYS_LUA='local c = "0" local out = {} repeat local r = server.call("SCAN", c, "MATCH", ARGV[1], "COUNT", 1000) c = r[1] for _, k in ipairs(r[2]) do out[#out + 1] = k end until c == "0" if ARGV[2] == "del" then local n = 0 for _, k in ipairs(out) do n = n + server.call("DEL", k) end return n elseif ARGV[2] == "count" then return #out end return out'
         # Absolute expiry (ms, -1 = none) of every key, in one server-side pass.
         EXPIRIES_LUA='local c = "0" local out = {} repeat local r = server.call("SCAN", c, "COUNT", 1000) c = r[1] for _, k in ipairs(r[2]) do out[#out + 1] = server.call("PEXPIRETIME", k) end until c == "0" return out'
 
@@ -126,6 +136,25 @@ services:
         }
         # Every sandbox command fails on an error reply (-e).
         sb() { valkey-cli -e -s "$$WORK/s.sock" "$$@"; }
+
+        # Reads the ids of diagrams erased after the backup was made (erasure requests
+        # and deletions in the app) from stdin into $$ERASED, one per line. Without that
+        # list, or with anything in it that is not a diagram id, nothing is restored:
+        # a restore must not bring erased diagrams back.
+        read_erased() { # SUBCOMMAND FLAG VALUE
+          [ "$${2:-}" = --erased-ids ] && [ "$${3:-}" = - ] ||
+            die "$$1" "the ids of diagrams erased since the backup are required: --erased-ids - with one id per line on stdin (empty input for none)"
+          [ ! -t 0 ] || die "$$1" "--erased-ids -: pipe the list on stdin"
+          raw=$$(mktemp); ERASED=$$(mktemp)
+          tr -d '\r' >"$$raw" || die "$$1" "reading the erased list failed"
+          # Every non-empty line must be a diagram id (validated on the whole file, so
+          # a bad line fails the command instead of a subshell).
+          if grep -v '^$$' "$$raw" | grep -v -q "$$ID_RE"; then
+            die "$$1" "the erased list contains a line that is not a diagram id"
+          fi
+          grep -v '^$$' "$$raw" | sort -u >"$$ERASED" || true
+          ERASED_COUNT=$$(grep -c . "$$ERASED" || true)
+        }
         info_field() { sb INFO persistence | tr -d '\r' | sed -n "s/^$$1://p"; }
         libraries() { # prints the sorted function library names; fails on an error reply
           out=$$(sb --raw FUNCTION LIST) || return 1
@@ -267,11 +296,13 @@ services:
         # address. ops/backups.md has the procedure (stop and remove the db container,
         # keep a copy of the old volume, remove the volume, restore, start).
         restore() {
-          src=$${1:?usage: restore FILE}
+          src=$${1:?usage: restore FILE --erased-ids -}
+          shift
           case "$$src" in /*) ;; *) src="$$BACKUP_DIR/$$src" ;; esac
           [ -f "$$src" ] || die restore "$$src not found"
           [ -f "$$src.sha256" ] || die restore "$$src.sha256 not found"
           (cd "$$(dirname "$$src")" && sha256sum -c -s "$$(basename "$$src").sha256") || die restore "checksum mismatch for $$src"
+          read_erased restore "$$@"
           [ -d "$$DATA_DIR" ] || die restore "$$DATA_DIR is not mounted"
           # Anything but our lock file means the volume is in use or holds data.
           occupied() { find "$$DATA_DIR" -mindepth 1 -maxdepth 1 ! -name "$$LOCK_NAME" -exec basename {} \; ; }
@@ -314,6 +345,15 @@ services:
           loaded=$$(info_field rdb_last_load_keys_loaded); expired=$$(info_field rdb_last_load_keys_expired)
           is_num "$$loaded" && is_num "$$expired" && [ $$((loaded + expired)) -eq "$$expected" ] ||
             die restore "loaded $${loaded:-?}+$${expired:-?} keys, the backup has $$expected"
+          # Erase again, before anything is persisted or reopened, every diagram that
+          # was erased after the backup was made.
+          re_erased=0
+          while IFS= read -r id; do
+            n=$$(sb EVAL "$$KEYS_LUA" 0 "diagram:{$$id}*" del) || die restore "re-erasing a diagram failed"
+            [ "$$n" -eq 0 ] || re_erased=$$((re_erased + 1))
+            left=$$(sb EVAL "$$KEYS_LUA" 0 "diagram:{$$id}*" count) || die restore "checking a re-erased diagram failed"
+            [ "$$left" -eq 0 ] || die restore "a re-erased diagram still has keys"
+          done <"$$ERASED"
           libs=$$(libraries) || die restore "FUNCTION LIST failed"
           # Keys may expire while the restore runs; the restarted database is judged
           # against these absolute expiry times, not against a count.
@@ -351,7 +391,35 @@ services:
           sandbox_stop NOSAVE || die restore "the verification server did not shut down"
           rm -f "$$expiries"
           done_ok=1
-          log restore.completed "\"file\":\"$$(basename "$$src")\",\"keys\":$$after,\"expiredDuringRestore\":$$((total - after)),\"libraries\":\"$$(clean "$$libs")\""
+          log restore.completed "\"file\":\"$$(basename "$$src")\",\"keys\":$$after,\"expiredDuringRestore\":$$((total - after)),\"erasedListed\":$$ERASED_COUNT,\"reErased\":$$re_erased,\"libraries\":\"$$(clean "$$libs")\""
+        }
+
+        # Copies one diagram (HEAD, metadata, version index and versions) from a backup
+        # into the running database. Refuses a diagram on the erased list, one that is
+        # not in the backup, and one that still has keys in the database.
+        restore_diagram() {
+          src=$${1:?usage: restore-diagram FILE ID --erased-ids -}
+          id=$${2:?usage: restore-diagram FILE ID --erased-ids -}
+          shift 2
+          case "$$src" in /*) ;; *) src="$$BACKUP_DIR/$$src" ;; esac
+          printf '%s\n' "$$id" | grep -q "$$ID_RE" || die restore-diagram "not a diagram id"
+          [ -f "$$src" ] && [ -f "$$src.sha256" ] || die restore-diagram "$$src or its .sha256 not found"
+          (cd "$$(dirname "$$src")" && sha256sum -c -s "$$(basename "$$src").sha256") || die restore-diagram "checksum mismatch for $$src"
+          read_erased restore-diagram "$$@"
+          ! grep -qx "$$id" "$$ERASED" || die restore-diagram "this diagram was erased after the backup was made; it must not be restored"
+          live=$$(valkey-cli -e -h "$$VALKEY_HOST" -p "$$VALKEY_PORT" EVAL "$$KEYS_LUA" 0 "diagram:{$$id}*" count) ||
+            die restore-diagram "cannot reach the database at $$VALKEY_HOST:$$VALKEY_PORT"
+          [ "$$live" -eq 0 ] || die restore-diagram "the diagram still has $$live keys in the database; it is not replaced"
+          trap 'sandbox_stop NOSAVE || true' EXIT
+          sandbox_start "$$(dirname "$$src")" --dbfilename "$$(basename "$$src")" --appendonly no --save "" ||
+            die restore-diagram "the backup does not load"
+          keys=$$(sb --raw EVAL "$$KEYS_LUA" 0 "diagram:{$$id}*" list | tr '\n' ' ') || die restore-diagram "listing the diagram failed"
+          [ -n "$$(printf '%s' "$$keys" | tr -d ' ')" ] || die restore-diagram "the diagram is not in this backup"
+          # shellcheck disable=SC2086 # keys are diagram:{<id>}... without spaces
+          sb MIGRATE "$$VALKEY_HOST" "$$VALKEY_PORT" "" 0 5000 COPY KEYS $$keys >/dev/null || die restore-diagram "copying the diagram failed"
+          copied=$$(valkey-cli -e -h "$$VALKEY_HOST" -p "$$VALKEY_PORT" EVAL "$$KEYS_LUA" 0 "diagram:{$$id}*" count) || die restore-diagram "checking the copy failed"
+          [ "$$copied" -gt 0 ] || die restore-diagram "nothing was copied"
+          log restore-diagram.completed "\"file\":\"$$(basename "$$src")\",\"keys\":$$copied,\"erasedListed\":$$ERASED_COUNT"
         }
 
         cmd=$${1:-}
@@ -361,7 +429,8 @@ services:
           run) run ;;
           check) check ;;
           restore) restore "$$@" ;;
-          *) echo "usage: apollon-backup daemon|run|check|restore FILE" >&2; exit 64 ;;
+          restore-diagram) restore_diagram "$$@" ;;
+          *) echo "usage: apollon-backup daemon|run|check|restore FILE --erased-ids -|restore-diagram FILE ID --erased-ids -" >&2; exit 64 ;;
         esac
     volumes:
       - ${APOLLON_DB_BACKUP_DIR:-/srv/backups/apollon}:/backups
@@ -391,8 +460,9 @@ services:
   # One-off restore, never started by `up`. It only writes into an EMPTY data
   # volume and refuses while anything answers at the database address, so the
   # procedure in ops/backups.md first stops and removes the db container, keeps
-  # a copy of the old volume and removes the volume:
-  #   docker compose -f compose.db.yml --profile restore run --rm db-restore <file>
+  # a copy of the old volume and removes the volume. It needs the ids of the
+  # diagrams erased since the backup on stdin and erases them again:
+  #   docker compose -f compose.db.yml --profile restore run --rm -T db-restore <file> --erased-ids - < <list>
   # It rebuilds the AOF from the backup and proves the result starts with the
   # db service's persistence flags before reporting success.
   db-restore:

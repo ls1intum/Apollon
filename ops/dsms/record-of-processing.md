@@ -178,7 +178,7 @@ Availability and resilience (Art. 32(1)(b))
 - Single-host deployment with no automated failover. Risk accepted: free public modelling editor, no special-category data, no employee-monitoring use case, 120-day retention window.
 
 Recovery (Art. 32(1)(c))
-- A daily backup of the database is taken, verified by loading it into an isolated database, and kept on the VM for 14 days (longer only while backing up fails). The whole database or a single diagram can be restored from it; the target recovery point is 24 hours while backups run normally, which is not guaranteed while backing up fails (then the last good backup is older). The restore procedure is tested automatically in CI. There is no off-host copy yet; the TUM system administration is to set one up (see "Where stored").
+- A daily backup of the database is taken, verified by loading it into an isolated database, and kept on the VM for 14 days (longer only while backing up fails). The whole database or a single diagram can be restored from it; the target recovery point is 24 hours while backups run normally, which is not guaranteed while backing up fails (then the last good backup is older). A restore erases again, before the service is reopened, every diagram erased after the backup was made (deletions in the app from the server log, erasure requests from their handling); the restore tooling refuses to run without that list, and without complete sources the service is not reopened. Where restores are recorded is still to be decided by the service owner. The restore procedure is tested automatically in CI. There is no off-host copy yet; the TUM system administration is to set one up (see "Where stored").
 
 Testing and evaluation (Art. 32(1)(d))
 - Dependency vulnerability scanning runs on CI.

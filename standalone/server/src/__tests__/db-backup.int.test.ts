@@ -44,12 +44,20 @@ interface Result {
   stderr: string
 }
 
-async function sh(cmd: string, args: string[], env = {}): Promise<Result> {
+async function sh(
+  cmd: string,
+  args: string[],
+  env = {},
+  input = ""
+): Promise<Result> {
   try {
-    const { stdout, stderr } = await run(cmd, args, {
+    const pending = run(cmd, args, {
       env: { ...process.env, ...env },
       maxBuffer: 16 * 1024 * 1024,
     })
+    // Always close stdin: restores read the erased-diagram list from it.
+    pending.child.stdin?.end(input)
+    const { stdout, stderr } = await pending
     return { code: 0, stdout, stderr }
   } catch (err) {
     const e = err as { code?: number; stdout?: string; stderr?: string }
@@ -65,12 +73,14 @@ async function sh(cmd: string, args: string[], env = {}): Promise<Result> {
 function compose(
   args: string[],
   env: Record<string, string> = {},
-  file = COMPOSE_DB
+  file = COMPOSE_DB,
+  input = ""
 ) {
   return sh(
     "docker",
     ["compose", "-p", PROJECT, "-f", file, "-f", override, ...args],
-    { APOLLON_DB_BACKUP_DIR: backupDir, ...env }
+    { APOLLON_DB_BACKUP_DIR: backupDir, ...env },
+    input
   )
 }
 
@@ -220,8 +230,46 @@ async function volumeDigest(volume: string): Promise<string> {
   return r.stdout
 }
 
-function restoreRun(file: string) {
-  return compose(["--profile", "restore", "run", "--rm", "db-restore", file])
+/** The documented full restore; `erased` is the erased-diagram list (stdin). */
+function restoreRun(file: string, erased = "", extra: string[] = []) {
+  return compose(
+    [
+      "--profile",
+      "restore",
+      "run",
+      "--rm",
+      "-T",
+      ...extra,
+      "db-restore",
+      file,
+      "--erased-ids",
+      "-",
+    ],
+    {},
+    COMPOSE_DB,
+    erased
+  )
+}
+
+/** The documented single-diagram restore, through the running db-backup. */
+function restoreDiagram(file: string, id: string, erased: string) {
+  return compose(
+    [
+      "exec",
+      "-T",
+      "db-backup",
+      "sh",
+      "/tmp/apollon-backup",
+      "restore-diagram",
+      file,
+      id,
+      "--erased-ids",
+      "-",
+    ],
+    {},
+    COMPOSE_DB,
+    erased
+  )
 }
 
 /** UTC backup timestamp (as in the file names) `days` days ago. */
@@ -232,22 +280,26 @@ function stamp(daysAgo: number): string {
     .replace(/\.\d{3}Z$/, "Z")
 }
 
-async function expectDiagram(id: string, versionId: string) {
+async function expectDiagram(
+  id: string,
+  versionId: string,
+  title = "Backed up"
+) {
+  const versionName =
+    title === "Backed up" ? "Before the backup" : `${title} version`
   const db = await connectDb()
   try {
     const app = request(appFor(db))
     const head = await app.get(`/api/diagrams/${id}`)
     expect(head.status).toBe(200)
-    expect(head.body.title).toBe("Backed up")
+    expect(head.body.title).toBe(title)
     const list = await app.get(`/api/diagrams/${id}/versions`)
     expect(list.status).toBe(200)
     const versions = list.body.versions as Array<{ id: string; name?: string }>
-    expect(versions.find((v) => v.id === versionId)?.name).toBe(
-      "Before the backup"
-    )
+    expect(versions.find((v) => v.id === versionId)?.name).toBe(versionName)
     const body = await app.get(`/api/diagrams/${id}/versions/${versionId}`)
     expect(body.status).toBe(200)
-    expect(JSON.stringify(body.body)).toContain("Backed up")
+    expect(JSON.stringify(body.body)).toContain(title)
     const persistence = String(await db.sendCommand(["INFO", "persistence"]))
     expect(persistence).toMatch(/aof_enabled:1/)
   } finally {
@@ -436,7 +488,7 @@ describe("db-backup service", () => {
         "db-restore",
         "-c",
         'mkdir -p /tmp/empty && printf "%s" "$APOLLON_BACKUP_SCRIPT" > /tmp/s && ' +
-          `sh /tmp/s restore ${file}`,
+          `sh /tmp/s restore ${file} --erased-ids - </dev/null`,
       ])
       expect(answered.code).not.toBe(0)
       expect(answered.stdout, answered.stdout + answered.stderr).toMatch(
@@ -526,6 +578,134 @@ describe("db-backup service", () => {
   )
 
   it(
+    "never brings back a diagram erased after the backup, in a full or a single-diagram restore",
+    async () => {
+      await mustCompose(["up", "-d", "--wait", "db", "db-backup"])
+      // Two synthetic diagrams, each with a named version.
+      let db = await connectDb()
+      const owner = request.agent(appFor(db))
+      const make = async (title: string) => {
+        const created = await owner.post("/api/diagrams").send(diagram(title))
+        expect(created.status).toBe(201)
+        const id = created.body.id as string
+        const v = await owner.post(`/api/diagrams/${id}/versions`).send({
+          name: `${title} version`,
+          description: "named version",
+          body: { ...diagram(title), id },
+        })
+        expect(v.status).toBe(201)
+        return { id, vid: v.body.id as string }
+      }
+      const ordinary = await make("Ordinary")
+      const erased = await make("Erased later")
+      await drainAutoVersionInflight()
+      const backup = await backupNow({ BACKUP_ALLOW_SHRINK: "1" })
+      expect(backup.code, backup.stdout + backup.stderr).toBe(0)
+      const file = events(backup.stdout).find(
+        (e) => e.event === "backup.completed"
+      )!.file as string
+      // Erased after the snapshot (an in-app delete; an erasure request is
+      // handled the same way).
+      expect((await owner.delete(`/api/diagrams/${erased.id}`)).status).toBe(
+        204
+      )
+      await db.quit()
+
+      const state = async (id: string, vid: string) => {
+        const conn = await connectDb()
+        try {
+          const app = request(appFor(conn))
+          const list = await app.get(`/api/diagrams/${id}/versions`)
+          return {
+            head: (await app.get(`/api/diagrams/${id}`)).status,
+            listedVersions:
+              list.status === 200
+                ? (list.body.versions as unknown[]).length
+                : 0,
+            version: (await app.get(`/api/diagrams/${id}/versions/${vid}`))
+              .status,
+            keys: (
+              (await conn.sendCommand(["KEYS", `diagram:{${id}}*`])) as string[]
+            ).length,
+          }
+        } finally {
+          await conn.quit()
+        }
+      }
+      const gone = { head: 404, listedVersions: 0, version: 404, keys: 0 }
+
+      // Full restore by the documented procedure.
+      await mustCompose(["stop", "db", "db-backup"])
+      await mustCompose(["rm", "-f", "db", "db-backup"])
+      expect((await sh("docker", ["volume", "rm", VOLUME()])).code).toBe(0)
+      // Without the list, or with anything that is not an id: refused, and
+      // the new volume stays empty.
+      for (const [input, args] of [
+        ["", ["--profile", "restore", "run", "--rm", "-T", "db-restore", file]],
+        [`${erased.id}\n*\n`, null],
+      ] as const) {
+        const refused = args
+          ? await compose([...args], {}, COMPOSE_DB, input)
+          : await restoreRun(file, input)
+        expect(refused.code).not.toBe(0)
+        expect(refused.stdout).toMatch(/erased/)
+      }
+      expect(await volumeDigest(VOLUME())).toBe("")
+      const restored = await restoreRun(file, `${erased.id}\n`)
+      expect(restored.code, restored.stdout + restored.stderr).toBe(0)
+      const done = events(restored.stdout).find(
+        (e) => e.event === "restore.completed"
+      )!
+      expect(done).toMatchObject({ erasedListed: 1, reErased: 1 })
+      expect(restored.stdout).not.toContain(erased.id)
+      await mustCompose(["up", "-d", "--wait", "db", "db-backup"])
+      await expectDiagram(ordinary.id, ordinary.vid, "Ordinary")
+      expect(await state(erased.id, erased.vid)).toEqual(gone)
+      await mustCompose(["restart", "db"])
+      await mustCompose(["up", "-d", "--wait", "db"])
+      expect(await state(erased.id, erased.vid)).toEqual(gone)
+
+      // Single-diagram restore: the ordinary diagram comes back, the erased
+      // one is refused, and nothing runs without the list.
+      // The ordinary diagram is lost in the live database (deleted without
+      // an erasure: no entry on the erased list).
+      db = await connectDb()
+      const lost = (await db.sendCommand([
+        "KEYS",
+        `diagram:{${ordinary.id}}*`,
+      ])) as string[]
+      expect(lost.length).toBeGreaterThan(0)
+      await db.sendCommand(["DEL", ...lost])
+      await db.quit()
+      const none = await compose(
+        [
+          "exec",
+          "-T",
+          "db-backup",
+          "sh",
+          "/tmp/apollon-backup",
+          "restore-diagram",
+          file,
+          ordinary.id,
+        ],
+        {},
+        COMPOSE_DB,
+        ""
+      )
+      expect(none.code).not.toBe(0)
+      const blocked = await restoreDiagram(file, erased.id, `${erased.id}\n`)
+      expect(blocked.code).not.toBe(0)
+      expect(blocked.stdout).toContain("must not be restored")
+      expect(blocked.stdout).not.toContain(erased.id)
+      const back = await restoreDiagram(file, ordinary.id, `${erased.id}\n`)
+      expect(back.code, back.stdout + back.stderr).toBe(0)
+      await expectDiagram(ordinary.id, ordinary.vid, "Ordinary")
+      expect(await state(erased.id, erased.vid)).toEqual(gone)
+    },
+    LONG
+  )
+
+  it(
     "accepts keys that expire while the restore runs",
     async () => {
       await mustCompose(["up", "-d", "--wait", "db"])
@@ -552,15 +732,9 @@ describe("db-backup service", () => {
       await mustCompose(["stop", "db"])
       await mustCompose(["rm", "-f", "db"])
       expect((await sh("docker", ["volume", "rm", VOLUME()])).code).toBe(0)
-      const restored = await compose([
-        "--profile",
-        "restore",
-        "run",
-        "--rm",
+      const restored = await restoreRun(file, "", [
         "-e",
         "BACKUP_TEST_PAUSE_BEFORE_AOF=30",
-        "db-restore",
-        file,
       ])
       expect(restored.code, restored.stdout + restored.stderr).toBe(0)
       const done = events(restored.stdout).find(
