@@ -1,3 +1,4 @@
+import { DIAGRAM_FONT_FAMILY } from "@/fontStack"
 import { INTER_FACES, type InterFace } from "./interFaces"
 import type { DiagramFontNeeds } from "./diagramFont"
 
@@ -39,7 +40,7 @@ export const embeddedDiagramFontCss = async (
   const rules = await Promise.all(
     facesFor(styles).map(
       async (face) => `@font-face {
-  font-family: "Inter";
+  font-family: "${DIAGRAM_FONT_FAMILY}";
   font-style: ${face.style};
   font-weight: ${face.weight};
   font-display: swap;

@@ -61,27 +61,28 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe("interFaceOf", () => {
-  it("resolves a canvas font shorthand to the Inter face it draws with", async () => {
-    const { interFaceOf } = await importRegistry()
-    expect(interFaceOf(`400 16px ${FONT_FAMILY}`)).toEqual({
+describe("diagramFaceOf", () => {
+  it("resolves a canvas font shorthand to the bundled face it draws with", async () => {
+    const { diagramFaceOf } = await import("@/fonts/diagramFace")
+    expect(diagramFaceOf(`400 16px ${FONT_FAMILY}`)).toEqual({
       style: "normal",
       weight: 400,
     })
-    expect(interFaceOf(`italic 700 16px ${FONT_FAMILY}`)).toEqual({
+    expect(diagramFaceOf(`italic 700 16px ${FONT_FAMILY}`)).toEqual({
       style: "italic",
       weight: 700,
     })
     // CSS matching with only 400 and 700: 500 takes 400, 600 takes 700.
-    expect(interFaceOf(`500 12px ${FONT_FAMILY}`)?.weight).toBe(400)
-    expect(interFaceOf(`600 12px ${FONT_FAMILY}`)?.weight).toBe(700)
-    expect(interFaceOf(`bold 12px "Inter", sans-serif`)?.weight).toBe(700)
+    expect(diagramFaceOf(`500 12px ${FONT_FAMILY}`)?.weight).toBe(400)
+    expect(diagramFaceOf(`600 12px ${FONT_FAMILY}`)?.weight).toBe(700)
+    expect(diagramFaceOf(`bold 12px "Apollon Inter", Inter`)?.weight).toBe(700)
   })
 
-  it("ignores fonts that don't lead with Inter", async () => {
-    const { interFaceOf } = await importRegistry()
-    expect(interFaceOf("400 16px Arial, Inter")).toBeUndefined()
-    expect(interFaceOf("not a font")).toBeUndefined()
+  it("ignores fonts that don't lead with the diagram font, Inter included", async () => {
+    const { diagramFaceOf } = await import("@/fonts/diagramFace")
+    expect(diagramFaceOf("400 16px Inter, sans-serif")).toBeUndefined()
+    expect(diagramFaceOf("400 16px Arial")).toBeUndefined()
+    expect(diagramFaceOf("not a font")).toBeUndefined()
   })
 })
 
@@ -102,14 +103,24 @@ describe("requestDiagramFace", () => {
     expect(added().sort()).toEqual(["italic 400", "normal 700"])
   })
 
-  it("registers nothing when the page declares Inter itself", async () => {
-    fonts.faces.push({ family: '"Inter"' })
+  it("registers nothing when the editor's stylesheet declares the faces", async () => {
+    fonts.faces.push({ family: '"Apollon Inter"' })
     const { requestDiagramFace } = await importRegistry()
     expect(requestDiagramFace(`400 16px ${FONT_FAMILY}`)).toBeUndefined()
     expect(fonts.add).not.toHaveBeenCalled()
   })
 
-  it("registers nothing for a font that isn't Inter", async () => {
+  it("ignores a host's own Inter and registers the bundled face", async () => {
+    fonts.faces.push({ family: "Inter" })
+    const { requestDiagramFace } = await importRegistry()
+    await requestDiagramFace(`400 16px ${FONT_FAMILY}`)
+    expect(added()).toEqual(["normal 400"])
+    expect((fonts.add.mock.calls[0][0] as unknown as FakeFontFace).family).toBe(
+      "Apollon Inter"
+    )
+  })
+
+  it("registers nothing for a font that isn't the diagram font", async () => {
     const { requestDiagramFace } = await importRegistry()
     expect(requestDiagramFace("400 16px Arial")).toBeUndefined()
     expect(fonts.add).not.toHaveBeenCalled()
@@ -132,8 +143,8 @@ describe("loadDiagramFonts", () => {
     ])
   })
 
-  it("still asks the browser to load the faces a page declares itself", async () => {
-    fonts.faces.push({ family: "Inter" })
+  it("still asks the browser to load the faces the stylesheet declares", async () => {
+    fonts.faces.push({ family: "Apollon Inter" })
     const { loadDiagramFonts } = await importRegistry()
     await loadDiagramFonts({ italic: false })
     expect(fonts.add).not.toHaveBeenCalled()
@@ -202,7 +213,7 @@ describe("embedFontFaceCss", () => {
     svg.appendChild(document.createElementNS(SVG_NS, "g"))
     return svg
   }
-  const CSS = '@font-face { font-family: "Inter"; }'
+  const CSS = '@font-face { font-family: "Apollon Inter"; }'
 
   it("inserts the @font-face style as the first child (before any <text>)", () => {
     const svg = makeSvg()

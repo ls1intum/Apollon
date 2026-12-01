@@ -2,4 +2,4 @@
 "@tumaet/apollon": minor
 ---
 
-Adds `@tumaet/apollon/editor.css`, the editor's stylesheet without the bundled Inter font. With it, an editor loads only the font faces a diagram uses when it shows one: regular and bold, and italic only when needed. Pages without an editor download no font at all. `style.css` keeps working, still carries every face, and is deprecated in favour of `editor.css`. Standalone SVG exports now embed only the faces the diagram uses, including italic for abstract elements.
+Adds `@tumaet/apollon/editor.css`, the editor's stylesheet without the bundled Inter font. With it, an editor loads only the font faces a diagram uses when it shows one: regular and bold, and italic only when needed. Pages without an editor download no font at all. The editor now declares its faces under its own family name, `Apollon Inter`, so a page's own Inter can no longer change how diagrams measure; `FONT_FAMILY` leads with it. `style.css` keeps working, declares the same faces under that name, and is deprecated in favour of `editor.css`. Standalone SVG exports now embed only the faces the diagram uses, including italic for abstract elements.

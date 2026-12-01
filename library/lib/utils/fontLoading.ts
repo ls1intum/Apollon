@@ -1,4 +1,6 @@
-import { FONT_FAMILY } from "@/fontStack"
+import { DIAGRAM_FONT_FAMILY } from "@/fontStack"
+import { diagramFaceOf, unquote, type DiagramFace } from "@/fonts/diagramFace"
+import { requestDiagramFace } from "@/fonts/diagramFont"
 
 /**
  * Tracks when web fonts finish loading, so diagram text measured with a
@@ -20,8 +22,8 @@ import { FONT_FAMILY } from "@/fontStack"
  * - `subscribeToFontLoads` / `getFontLoadVersion` change whenever the
  *   document's fonts finish loading or fail to, which is when to measure again.
  *
- * Depends on nothing but the font stack: the text-layout utilities import it
- * at module init.
+ * Imported by the text-layout utilities at module init; it depends on nothing
+ * but the font stack and the font registry.
  */
 
 type FontLoadListener = () => void
@@ -30,11 +32,6 @@ const listeners = new Set<FontLoadListener>()
 /** Loads already requested, by font and text: each is asked for once. */
 const requested = new Set<string>()
 let version = 0
-
-const unquote = (family: string) => family.trim().replace(/^["']|["']$/g, "")
-
-/** The family diagram text is measured and drawn in: the stack's first. */
-const DIAGRAM_FAMILY = unquote(FONT_FAMILY.split(",")[0])
 
 const fontFaceSet = (): FontFaceSet | undefined =>
   typeof document === "undefined" ? undefined : document.fonts
@@ -66,35 +63,6 @@ export const subscribeToFontLoads = (
 /** Increases each time the document's fonts finished loading or failed to. */
 export const getFontLoadVersion = (): number => version
 
-export type DiagramFace = { style: "normal" | "italic"; weight: 400 | 700 }
-
-/**
- * The face of the diagram font a canvas `font` shorthand
- * (`[style] [weight] size family`) draws with, or `undefined` when its first
- * family is another one. Weights snap the way CSS font matching does with only
- * the bundled 400 and 700 faces available.
- */
-export const diagramFaceOf = (font: string): DiagramFace | undefined => {
-  const match =
-    /^\s*(.*?)\s*\d*\.?\d+(?:px|pt|em|rem|%)(?:\/\S+)?\s+(.+)$/.exec(font)
-  if (!match) return undefined
-  const [, prefix, families] = match
-  if (unquote(families.split(",")[0]) !== DIAGRAM_FAMILY) return undefined
-
-  const tokens = prefix.split(/\s+/)
-  const style = tokens.some((t) => t === "italic" || t === "oblique")
-    ? "italic"
-    : "normal"
-  const weightToken = tokens.find((t) => /^\d+$/.test(t) || t === "bold")
-  const weight =
-    weightToken === undefined
-      ? 400
-      : weightToken === "bold"
-        ? 700
-        : +weightToken
-  return { style, weight: weight > 500 ? 700 : 400 }
-}
-
 /** CSS `font-weight` descriptor of a face: one weight or a range. */
 const coversWeight = (descriptor: string, weight: number): boolean => {
   const named = (value: string) =>
@@ -107,7 +75,7 @@ const hasLoadedFace = (fonts: FontFaceSet, face: DiagramFace): boolean => {
   for (const candidate of fonts) {
     if (
       candidate.status === "loaded" &&
-      unquote(candidate.family) === DIAGRAM_FAMILY &&
+      unquote(candidate.family) === DIAGRAM_FONT_FAMILY &&
       candidate.style === face.style &&
       coversWeight(candidate.weight, face.weight)
     )
@@ -155,6 +123,9 @@ export const requestFont = (font: string, text = ""): void => {
   const key = `${font}\u001f${text}`
   if (requested.has(key)) return
   requested.add(key)
-  // A failed load fires `loadingerror`, which already notifies subscribers.
-  fonts.load(font, text).catch(() => undefined)
+  // The bundled faces are registered on demand when the page doesn't declare
+  // them. Either way a failed load fires `loadingerror`, which notifies.
+  const registering = requestDiagramFace(font)
+  if (registering) void registering.then(notifyFontLoad)
+  else fonts.load(font, text).catch(() => undefined)
 }

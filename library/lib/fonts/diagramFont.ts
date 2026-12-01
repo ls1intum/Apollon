@@ -1,29 +1,30 @@
-import { FONT_FAMILY } from "@/fontStack"
+import { DIAGRAM_FONT_FAMILY, FONT_FAMILY } from "@/fontStack"
+import { diagramFaceOf, unquote } from "./diagramFace"
 import { INTER_FACES, type InterFace } from "./interFaces"
 
 /**
- * Loads the bundled Inter on demand, face by face.
+ * Loads the bundled Inter on demand, face by face, under its own family name.
  *
  * Diagram text is measured on a canvas and drawn in Inter, so the editor needs
- * the exact faces it measures with. It used to get them from global
- * `@font-face` rules in `style.css`, which every page of a host downloaded
- * whether it showed a diagram or not. Now the editor registers a face through
- * the CSS Font Loading API the first time its text needs it: only that face's
- * file (a lazy chunk in the published build) is fetched, and only once an
- * editor or an export asks.
+ * the exact faces it measures with — the same ones the server and the exports
+ * use. The ownership contract:
  *
- * A page that declares Inter itself — `style.css`, or a host's own rules — keeps
- * full control: this module then registers nothing and the browser loads the
- * declared faces as usual.
+ * - Apollon owns the family `Apollon Inter` (`DIAGRAM_FONT_FAMILY`). Only
+ *   Apollon declares it, with the bundled faces: `style.css` declares all of
+ *   them up front, and otherwise this module registers each face through the
+ *   CSS Font Loading API the first time a diagram needs it, from a lazy chunk.
+ * - A host's `Inter` is the host's. The editor never measures or draws diagram
+ *   text with it, whichever build or faces it is, and never declares or
+ *   overrides it.
  *
- * Dependency-free apart from the generated face list: `fontLoading` imports it
- * at module init.
+ * So a page that loads only `editor.css` downloads no font until an editor or
+ * an export asks, and every page measures diagrams with the same faces.
+ *
+ * Dependency-free apart from the font stack and the generated face list:
+ * `fontLoading` imports it at module init.
  */
 
-const FAMILY = "Inter"
-
 type FaceStyle = InterFace["style"]
-type FaceWeight = InterFace["weight"]
 
 /** What the faces of a diagram must cover. */
 export type DiagramFontNeeds = {
@@ -42,43 +43,14 @@ const fontFaceSet = (): FontFaceSet | undefined =>
     ? undefined
     : document.fonts
 
-const unquote = (family: string) => family.trim().replace(/^["']|["']$/g, "")
-
-/**
- * The Inter face a canvas `font` shorthand (`[style] [weight] size family`)
- * resolves to, or `undefined` if its first family is not Inter. Weights snap
- * the way CSS font matching does with only 400 and 700 available.
- */
-export const interFaceOf = (
-  font: string
-): { style: FaceStyle; weight: FaceWeight } | undefined => {
-  const match =
-    /^\s*(.*?)\s*\d*\.?\d+(?:px|pt|em|rem|%)(?:\/\S+)?\s+(.+)$/.exec(font)
-  if (!match) return undefined
-  const [, prefix, families] = match
-  if (unquote(families.split(",")[0]) !== FAMILY) return undefined
-
-  const tokens = prefix.split(/\s+/)
-  const style: FaceStyle = tokens.some((t) => t === "italic" || t === "oblique")
-    ? "italic"
-    : "normal"
-  const weightToken = tokens.find((t) => /^\d+$/.test(t) || t === "bold")
-  const weight =
-    weightToken === undefined
-      ? 400
-      : weightToken === "bold"
-        ? 700
-        : +weightToken
-  return { style, weight: weight > 500 ? 700 : 400 }
-}
-
 const keyOf = (face: Pick<InterFace, "weight" | "style">) =>
   `${face.weight}/${face.style}`
 
-/** Whether a face of Inter is declared by anything but this module. */
-const pageDeclaresInter = (fonts: FontFaceSet): boolean => {
+/** Whether `style.css` (or the web app's copy of its rules) declares the faces. */
+const stylesheetDeclaresFaces = (fonts: FontFaceSet): boolean => {
   for (const face of fonts) {
-    if (!ownFaces.has(face) && unquote(face.family) === FAMILY) return true
+    if (!ownFaces.has(face) && unquote(face.family) === DIAGRAM_FONT_FAMILY)
+      return true
   }
   return false
 }
@@ -93,11 +65,15 @@ const register = (fonts: FontFaceSet, entry: InterFace): Registration => {
     promise: entry
       .load()
       .then(({ default: url }) => {
-        const face = new FontFace(FAMILY, `url("${url}") format("woff2")`, {
-          style: entry.style,
-          weight: String(entry.weight),
-          display: "swap",
-        })
+        const face = new FontFace(
+          DIAGRAM_FONT_FAMILY,
+          `url("${url}") format("woff2")`,
+          {
+            style: entry.style,
+            weight: String(entry.weight),
+            display: "swap",
+          }
+        )
         ownFaces.add(face)
         fonts.add(face)
         return face.load()
@@ -117,16 +93,17 @@ const register = (fonts: FontFaceSet, entry: InterFace): Registration => {
 }
 
 /**
- * Registers the Inter face `font`, a canvas `font` shorthand, draws with.
+ * Registers the bundled face `font`, a canvas `font` shorthand, draws with.
  * Returns a promise that settles (never rejects) once the face has loaded or
- * failed, or `undefined` when nothing is pending: it already has, `font` isn't
- * Inter, or the page declares Inter itself.
+ * failed, or `undefined` when nothing is pending: it already has, `font`
+ * doesn't lead with the diagram font, or the editor's stylesheet declares the
+ * faces already.
  */
 export const requestDiagramFace = (font: string): Promise<void> | undefined => {
   const fonts = fontFaceSet()
   if (!fonts) return undefined
-  const face = interFaceOf(font)
-  if (!face || pageDeclaresInter(fonts)) return undefined
+  const face = diagramFaceOf(font)
+  if (!face || stylesheetDeclaresFaces(fonts)) return undefined
 
   const entry = INTER_FACES.find(
     (candidate) =>

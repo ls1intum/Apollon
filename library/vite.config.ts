@@ -76,6 +76,24 @@ function emitEditorStylesheet(): Plugin {
         fileName: "assets/editor.css",
         source: editorCss,
       })
+
+      // The woff2 faces may only sit in their own lazy chunks (and the legacy
+      // style.css). Anywhere else — the main entry, a shared chunk — every
+      // page that imports the editor would download the font again.
+      const faceChunk = /^inter-\d+-(?:normal|italic)-[\w-]+\.js$/
+      // A woff2 file starts with "wOF2", base64 "d09GMg".
+      const woff2Data = "data:font/woff2;base64,d09GMg"
+      const leaked = Object.values(bundle)
+        .filter(
+          (output) =>
+            output.type === "chunk" &&
+            !faceChunk.test(output.fileName) &&
+            output.code.includes(woff2Data)
+        )
+        .map((output) => output.fileName)
+      if (leaked.length > 0) {
+        this.error(`woff2 font data outside a face chunk: ${leaked.join(", ")}`)
+      }
     },
   }
 }

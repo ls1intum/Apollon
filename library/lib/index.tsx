@@ -41,7 +41,8 @@ export { importDiagram } from "./utils/versionConverter"
 export { collabColorFromName, randomCollabName } from "./utils/collaboration"
 // Font stack the editor measures and renders with, so consumers that re-render
 // or post-process exported diagram text can match it exactly instead of
-// hardcoding the family list.
+// hardcoding the family list. It leads with "Apollon Inter", the bundled faces
+// under Apollon's own family name.
 export { FONT_FAMILY } from "./fontStack"
 // NOTE: the `./utils` barrel is intentionally NOT re-exported — it holds
 // ~90 internal layout/geometry/store helpers that are not part of the

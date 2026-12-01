@@ -5,12 +5,14 @@ import { fileURLToPath } from "node:url"
 import { openFixtureInLocalEditor, waitForCanvasReady } from "../helpers/canvas"
 
 /**
- * A host that loads the font-free `editor.css` declares no Inter, and the
- * editor registers the faces a diagram needs itself. The web app sets its own
- * interface in Inter, so these tests strip its Inter `@font-face` rules to put
- * the editor in that host's position, then check two things: only the faces
- * the diagram's text uses are fetched, and the diagram measures exactly as it
- * does with the declared faces.
+ * A host that loads the font-free `editor.css` declares none of the editor's
+ * faces, and the editor registers the ones a diagram needs itself. The web app
+ * loads the editor's global `@font-face` rules (its interface uses the same
+ * faces), so these tests strip them to put the editor in that host's position.
+ * They check that only the faces a diagram draws with are fetched, that
+ * shaping matches the server's single font file, that the diagram measures
+ * exactly as with the declared faces, and that a host's own Inter plays no
+ * part in it.
  */
 
 const fixturesDir = path.join(
@@ -26,8 +28,10 @@ const loadFixture = (file: string) =>
 const classDiagram = loadFixture("class-diagram.json")
 /** No abstract elements, and its palette shows no italic entry either. */
 const flowchart = loadFixture("flowchart.json")
+/** A class that grows to fit its text, so its width depends on the font. */
+const growingClass = loadFixture("font-arrival.json")
 
-/** Drop every Inter `@font-face` rule from the stylesheets the app loads. */
+/** Drop the editor's `@font-face` rules from the stylesheets the app loads. */
 async function withoutDeclaredInter(page: Page) {
   await page.route(/\.css(\?.*)?$/, async (route) => {
     const response = await route.fetch()
@@ -76,7 +80,7 @@ test.describe("Diagram font on demand", () => {
       .poll(() =>
         page.evaluate(() =>
           [...document.fonts]
-            .filter((face) => face.family.replace(/"/g, "") === "Inter")
+            .filter((face) => face.family.replace(/"/g, "") === "Apollon Inter")
             .map((face) => `${face.style} ${face.weight} ${face.status}`)
             .sort()
         )
@@ -102,7 +106,7 @@ test.describe("Diagram font on demand", () => {
         page.evaluate((texts) => {
           const context = document.createElement("canvas").getContext("2d")!
           // The regular face the editor registered for the diagram.
-          context.font = "400 160px Inter"
+          context.font = '400 160px "Apollon Inter"'
           const width = (text: string) => context.measureText(text).width
           return texts.filter((text) => {
             const [first, second] = [...text]
@@ -113,7 +117,7 @@ test.describe("Diagram font on demand", () => {
       .toEqual([])
   })
 
-  test("measures the diagram exactly as with the page's own Inter rules", async ({
+  test("measures the diagram exactly as with the stylesheet's rules", async ({
     browser,
   }) => {
     const declared = await browser.newPage()
@@ -128,5 +132,44 @@ test.describe("Diagram font on demand", () => {
     await waitForCanvasReady(onDemand)
     await expect.poll(() => nodeWidths(onDemand)).toEqual(expected)
     await onDemand.close()
+  })
+
+  test("a host's own Inter doesn't change how diagrams measure", async ({
+    browser,
+  }) => {
+    test.slow()
+    const declared = await browser.newPage()
+    await openFixtureInLocalEditor(declared, growingClass)
+    await waitForCanvasReady(declared)
+    const expected = await nodeWidths(declared)
+    await declared.close()
+
+    // A host page that sets its interface in some other build of Inter, and
+    // only its regular face: here Liberation Sans standing in for it, so the
+    // difference shows. The editor's diagrams must still measure in the
+    // bundled faces.
+    const host = await browser.newPage()
+    await withoutDeclaredInter(host)
+    await host.route("**/host-inter.ttf", (route) =>
+      route.fulfill({
+        body: fs.readFileSync(
+          path.join(fixturesDir, "..", "fonts", "LiberationSans-Regular.ttf")
+        ),
+        contentType: "font/ttf",
+      })
+    )
+    await host.addInitScript(() => {
+      document.addEventListener("DOMContentLoaded", () => {
+        const style = document.createElement("style")
+        style.textContent =
+          '@font-face { font-family: "Inter"; font-weight: 400; src: url("/host-inter.ttf"); }'
+        document.head.append(style)
+        void document.fonts.load('400 16px "Inter"')
+      })
+    })
+    await openFixtureInLocalEditor(host, growingClass)
+    await waitForCanvasReady(host)
+    await expect.poll(() => nodeWidths(host)).toEqual(expected)
+    await host.close()
   })
 })

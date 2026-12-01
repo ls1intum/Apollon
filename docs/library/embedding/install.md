@@ -61,20 +61,26 @@ text is measured and drawn in Inter, which Apollon bundles: the editor loads the
 faces a diagram uses when it first shows one — regular and bold, and italic
 only for abstract elements and «include» / «extend». A page without an editor
 downloads none of it, and nothing has to be copied into your build or served
-separately. The
-faces arrive as lazy chunks of the package's JavaScript, inlined as `data:`
-URLs, so a Content Security Policy needs `font-src data:`.
+separately. The faces arrive as lazy chunks of the package's JavaScript,
+inlined as `data:` URLs, so a Content Security Policy needs `font-src data:`.
 
-If your page declares Inter itself, the editor uses those faces and loads
-nothing. Point such rules at the files Apollon bundles: text measured with
-another build of Inter can come out slightly wider or narrower than on the
-Apollon server.
+Apollon declares these faces under a family name of its own, `Apollon Inter`,
+and measures diagrams only with them. That keeps every page, the Apollon server
+and the exports on the same metrics. Your page's own fonts are left alone: if
+it sets its interface in Inter, any build of it, the editor neither uses nor
+overrides those faces. Don't declare `Apollon Inter` yourself.
+
+A text-fitted size, such as a class widened to fit its longest attribute, is
+saved into the diagram only once it was measured with those faces. If they
+can't load (blocked by a Content Security Policy, say), the editor still draws
+every label in full with a fallback font, but leaves the saved sizes as they
+were rather than store widths that differ between browsers and systems.
 
 `@tumaet/apollon/style.css` (before 5.6 the only stylesheet) still works. It
-is `editor.css` plus all four Inter faces inlined as `@font-face` rules, so
-every page that loads it downloads about 300 KB of font, gzipped, whether it
-shows a diagram or not. Prefer `editor.css`; `style.css` will be removed in the
-next major release.
+is `editor.css` plus all four faces inlined as `@font-face` rules, so every page
+that loads it downloads about 290 KB of font, gzipped, whether it shows a
+diagram or not. Prefer `editor.css`; `style.css` will be removed in the next
+major release.
 
 ## Peer dependencies
 

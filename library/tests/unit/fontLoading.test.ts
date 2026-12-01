@@ -33,7 +33,7 @@ class FakeFontFaceSet extends EventTarget {
   })
 
   declare(style = "normal", weight = "400", status = "unloaded") {
-    const face = { family: '"Inter"', style, weight, status }
+    const face = { family: '"Apollon Inter"', style, weight, status }
     this.faces.push(face)
     return face
   }

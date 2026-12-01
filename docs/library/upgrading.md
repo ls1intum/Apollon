@@ -20,9 +20,15 @@ import "@tumaet/apollon/style.css"
 import "@tumaet/apollon/editor.css"
 ```
 
-`style.css` keeps working unchanged until the next major release. If your own
-interface relied on the Inter `@font-face` rules `style.css` declares, declare
-them yourself; see [Stylesheet and font](/library/embedding/install#stylesheet-and-font).
+`style.css` keeps working until the next major release. Two things changed with
+it, both because the editor now owns its font under a name of its own (see
+[Stylesheet and font](/library/embedding/install#stylesheet-and-font)):
+
+- `style.css` declares the bundled faces as `Apollon Inter`, no longer as
+  `Inter`. If your own interface relied on them, declare Inter yourself.
+- `FONT_FAMILY` now leads with `"Apollon Inter"`, followed by `Inter`. Code that
+  reuses it to match exported diagram text keeps working; code that compares it
+  to a literal string needs the new value.
 
 ## 5.0: one fully external entry
 
