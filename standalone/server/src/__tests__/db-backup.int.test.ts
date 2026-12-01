@@ -59,10 +59,14 @@ async function sh(cmd: string, args: string[], env = {}): Promise<Result> {
 }
 
 /** `docker compose` for this test's project, with the backup dir bound. */
-function compose(args: string[], env: Record<string, string> = {}) {
+function compose(
+  args: string[],
+  env: Record<string, string> = {},
+  file = COMPOSE_DB
+) {
   return sh(
     "docker",
-    ["compose", "-p", PROJECT, "-f", COMPOSE_DB, "-f", override, ...args],
+    ["compose", "-p", PROJECT, "-f", file, "-f", override, ...args],
     { APOLLON_DB_BACKUP_DIR: backupDir, ...env }
   )
 }
@@ -417,7 +421,8 @@ describe("db-backup service", () => {
         "sh",
         "db-restore",
         "-c",
-        `mkdir -p /tmp/empty && sh /usr/local/bin/apollon-backup restore ${file}`,
+        'mkdir -p /tmp/empty && printf "%s" "$APOLLON_BACKUP_SCRIPT" > /tmp/s && ' +
+          `sh /tmp/s restore ${file}`,
       ])
       expect(answered.code).not.toBe(0)
       expect(answered.stdout, answered.stdout + answered.stderr).toMatch(
@@ -502,6 +507,50 @@ describe("db-backup service", () => {
       } finally {
         await db.quit()
       }
+    },
+    LONG
+  )
+
+  it(
+    "redeploys db-backup when only its script changes, and never restarts db",
+    async () => {
+      await mustCompose(["up", "-d", "--wait", "db", "db-backup"])
+      const id = async (service: string) =>
+        (await mustCompose(["ps", "-q", service])).stdout.trim()
+      const [db, backup] = [await id("db"), await id("db-backup")]
+      expect(db).not.toBe("")
+      expect(backup).not.toBe("")
+
+      // The same file with one extra comment line in the script.
+      const changed = join(workDir, "compose.changed.yml")
+      const original = readFileSync(COMPOSE_DB, "utf8")
+      const marker = "#!/bin/sh\n"
+      expect(original).toContain(marker)
+      writeFileSync(
+        changed,
+        original.replace(marker, marker + "        # changed\n")
+      )
+      const redeploy = await compose(
+        ["up", "-d", "--wait", "db", "db-backup"],
+        {},
+        changed
+      )
+      expect(redeploy.code, redeploy.stderr).toBe(0)
+      expect(await id("db")).toBe(db)
+      expect(await id("db-backup")).not.toBe(backup)
+      const inside = await compose(
+        [
+          "exec",
+          "-T",
+          "db-backup",
+          "sh",
+          "-c",
+          "grep -c '^# changed$' /tmp/apollon-backup",
+        ],
+        {},
+        changed
+      )
+      expect(inside.stdout.trim()).toBe("1")
     },
     LONG
   )

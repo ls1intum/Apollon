@@ -94,10 +94,10 @@ sudo cat /srv/backups/apollon/status.json
 sudo ls -l /srv/backups/apollon
 
 # Back up now (for example before a risky change):
-docker compose -f compose.db.yml exec db-backup sh /usr/local/bin/apollon-backup run
+docker compose -f compose.db.yml exec db-backup sh /tmp/apollon-backup run
 
 # Accept a deliberate mass deletion once:
-docker compose -f compose.db.yml exec -e BACKUP_ALLOW_SHRINK=1 db-backup sh /usr/local/bin/apollon-backup run
+docker compose -f compose.db.yml exec -e BACKUP_ALLOW_SHRINK=1 db-backup sh /tmp/apollon-backup run
 ```
 
 If the host directory is created by hand, it must be owned by `root`: the
@@ -153,7 +153,7 @@ IMAGE=$(docker compose -f compose.db.yml config --images | grep valkey-bundle | 
 TS=$(date -u +%Y%m%dT%H%M%SZ)
 
 docker compose -f /opt/apollon/app/compose.app.yml stop server
-docker compose -f compose.db.yml exec db-backup sh /usr/local/bin/apollon-backup run || true   # last snapshot, if possible
+docker compose -f compose.db.yml exec db-backup sh /tmp/apollon-backup run || true   # last snapshot, if possible
 docker compose -f compose.db.yml stop db db-backup
 docker compose -f compose.db.yml rm -f db db-backup
 
@@ -223,5 +223,9 @@ and against one that is still loading, without changing its files.
   survive in backups on the VM predictable; never deleting while backups fail
   keeps the last good backup.
 - **One file, deployed by the existing workflow.** The deploy workflow copies
-  only the compose file to the VM, so the script is inlined there as a Compose
-  `config`; no host cron, systemd unit or extra image to maintain.
+  only the compose file to the VM, so the script is part of it, in the
+  `APOLLON_BACKUP_SCRIPT` environment variable of `db-backup` and
+  `db-restore`. Compose recreates a container when its environment changes, so
+  a script change reaches the VM with the next `deploy-db`; the database
+  container is not touched. No host cron, systemd unit or extra image to
+  maintain.
