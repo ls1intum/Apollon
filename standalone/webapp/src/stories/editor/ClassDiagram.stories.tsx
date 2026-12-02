@@ -89,12 +89,15 @@ export const EditClass: Story = {
   ),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    // Popover title + the seeded node name bound into its name input (the
-    // name, attribute and method inputs all share the same placeholder, so
-    // assert by display value instead).
-    await expect(canvas.getByText("Class")).toBeInTheDocument()
+    // The title and the class type picker both display "Class".
+    await expect(
+      await canvas.findByText("Class", { selector: "p" })
+    ).toBeVisible()
+    await expect(
+      canvas.getByRole("combobox", { name: "Class type" })
+    ).toHaveTextContent(/^Class$/)
+    // Check the seeded values because these fields share a placeholder.
     await expect(canvas.getByDisplayValue("Account")).toBeVisible()
-    // The seeded attribute + method rows render their editable text.
     await expect(canvas.getByDisplayValue("+ balance: number")).toBeVisible()
     await expect(canvas.getByDisplayValue("+ deposit(amount)")).toBeVisible()
   },

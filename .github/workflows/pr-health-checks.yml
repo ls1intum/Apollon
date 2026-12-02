@@ -21,6 +21,7 @@ jobs:
       code: ${{ steps.filter.outputs.code }}
       library: ${{ steps.filter.outputs.library }}
       vscode: ${{ steps.filter.outputs.vscode }}
+      storybook: ${{ steps.filter.outputs.storybook }}
       should-skip: ${{ steps.skip-check.outcome == 'success' && steps.skip-check.outputs.should_skip == 'true' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -71,6 +72,19 @@ jobs:
               - 'packages/**'
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
+              - '.github/workflows/pr-health-checks.yml'
+              - '.github/actions/**'
+            storybook:
+              # Storybook renders the webapp, editor and shared UI from source.
+              - 'standalone/webapp/**'
+              - 'library/**'
+              - 'packages/ui/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - '.npmrc'
+              - '.nvmrc'
+              - 'tsconfig*.json'
               - '.github/workflows/pr-health-checks.yml'
               - '.github/actions/**'
 
@@ -322,6 +336,41 @@ jobs:
           path: standalone/webapp/test-results/
           retention-days: 14
 
+  storybook-tests:
+    needs: [detect-changes]
+    if: needs.detect-changes.outputs.should-skip != 'true' && needs.detect-changes.outputs.storybook == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Setup pnpm + Node + install
+        uses: ./.github/actions/setup
+
+      - name: Build shared UI CSS
+        run: pnpm --filter @tumaet/ui run build:css
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        id: playwright-cache
+        with:
+          path: ~/.cache/ms-playwright
+          # Both Playwright packages share the same version in the catalog.
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('pnpm-workspace.yaml', 'standalone/webapp/package.json') }}
+
+      - name: Install Playwright Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        # Vitest's browser provider uses playwright directly.
+        run: pnpm --filter @tumaet/webapp exec node node_modules/playwright/cli.js install chromium
+
+      - name: Install Playwright system deps
+        timeout-minutes: 10
+        run: pnpm --filter @tumaet/webapp exec node node_modules/playwright/cli.js install-deps chromium
+
+      - name: Run Storybook tests in Chromium
+        run: pnpm --filter @tumaet/webapp run test:storybook
+
   # Document-growth budget on Firefox too: its GC surfaces unbounded-growth
   # regressions sooner. (The functional e2e suite isn't on Firefox yet — it has
   # Firefox-only rendering quirks that need separate triage.)
@@ -532,6 +581,7 @@ jobs:
         server-tests,
         library-node22-compat,
         e2e-tests,
+        storybook-tests,
         perf-firefox-tests,
         visual-regression-tests,
       ]
