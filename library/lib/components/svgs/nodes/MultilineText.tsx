@@ -1,6 +1,7 @@
 import { FC, useMemo, SVGProps } from "react"
-import { wrapTextInRect, type SvgFontSpec } from "@/utils/svgTextLayout"
+import { type SvgFontSpec } from "@/utils/svgTextLayout"
 import { FONT_FAMILY } from "@/fontStack"
+import { useTextMeasurement } from "@/hooks/useTextMeasurement"
 
 type VerticalAnchor = "top" | "middle" | "bottom"
 type TextAnchor = "start" | "middle" | "end"
@@ -77,13 +78,14 @@ export const MultilineText: FC<Props> = ({
     [fontSize, fontWeight, fontFamily, fontStyle]
   )
 
+  const textMeasurement = useTextMeasurement()
   const wrapped = useMemo(
     () =>
-      wrapTextInRect(text, maxWidth, font, {
+      textMeasurement.wrapTextInRect(text, maxWidth, font, {
         lineHeight: resolvedLineHeight,
         maxLines,
       }),
-    [text, maxWidth, font, resolvedLineHeight, maxLines]
+    [text, maxWidth, font, resolvedLineHeight, maxLines, textMeasurement]
   )
 
   if (!text || wrapped.lines.length === 0) {

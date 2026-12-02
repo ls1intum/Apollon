@@ -1,4 +1,5 @@
 import {
+  clearCache as clearPretextCache,
   layoutNextLineRange,
   layoutWithLines,
   materializeLineRange,
@@ -9,6 +10,7 @@ import {
   type PreparedTextWithSegments,
 } from "@chenglou/pretext"
 import { FONT_FAMILY } from "@/fontStack"
+import { subscribeToFontLoads } from "@/utils/fontLoading"
 
 /**
  * Canvas-accurate text layout helpers powered by @chenglou/pretext.
@@ -69,13 +71,19 @@ const getPrepared = (
 }
 
 /**
- * Invalidate every cached preparation. Call this when the set of available
- * fonts changes (e.g. a webfont just finished loading) so that subsequent
- * measurements use the real font metrics rather than the fallback's.
+ * Invalidate every cached measurement: ours and pretext's own per-font segment
+ * widths. Both are keyed by the font string, which names the family rather than
+ * the face that measured it, so widths taken with a fallback face would
+ * otherwise outlive the web font's arrival.
  */
 export const clearPrepareCache = (): void => {
   prepareCache.clear()
+  clearPretextCache()
 }
+
+// Subscribed at module init, ahead of every component that measures, so the
+// caches are empty by the time a font load makes those components measure again.
+subscribeToFontLoads(clearPrepareCache)
 
 /**
  * Convenience: the most lines of `lineHeight` that can stack vertically in
@@ -88,20 +96,6 @@ export const maxLinesForHeight = (
   availableHeight: number,
   lineHeight: number
 ): number => Math.max(1, Math.floor(availableHeight / lineHeight))
-
-if (
-  typeof document !== "undefined" &&
-  (document as Document & { fonts?: FontFaceSet }).fonts
-) {
-  // Re-measure everything once the page's webfonts finish loading so wrap
-  // decisions made against the fallback family get re-evaluated under the
-  // real face (e.g. Inter) once it's available.
-  void (document as Document & { fonts: FontFaceSet }).fonts.ready
-    .then(clearPrepareCache)
-    .catch(() => {
-      /* noop — best-effort cache invalidation */
-    })
-}
 
 export type WrappedText = {
   lines: string[]

@@ -6,8 +6,8 @@ import AssessmentIcon from "../../AssessmentIcon"
 import { SVGComponentProps } from "@/types/SVG"
 import { DefaultNodeProps } from "@/types"
 import { getCustomColorsFromData } from "@/utils/layoutUtils"
-import { layoutTextInDiamond } from "@/utils/svgTextLayout"
 import { useMemo } from "react"
+import { useTextMeasurement } from "@/hooks/useTextMeasurement"
 
 interface Props extends SVGComponentProps {
   data: DefaultNodeProps
@@ -36,9 +36,10 @@ export const FlowchartDecisionNodeSVG: React.FC<Props> = ({
   const scaledHeight = height * (SIDEBAR_PREVIEW_SCALE ?? 1)
   const { fillColor, strokeColor, textColor } = getCustomColorsFromData(data)
 
+  const textMeasurement = useTextMeasurement()
   const layout = useMemo(
     () =>
-      layoutTextInDiamond(
+      textMeasurement.layoutTextInDiamond(
         name,
         width,
         height,
@@ -46,7 +47,7 @@ export const FlowchartDecisionNodeSVG: React.FC<Props> = ({
         LABEL_LINE_HEIGHT,
         { paddingX: DIAMOND_PADDING_X, paddingY: DIAMOND_PADDING_Y }
       ),
-    [name, width, height]
+    [name, width, height, textMeasurement]
   )
 
   const centerX = width / 2
