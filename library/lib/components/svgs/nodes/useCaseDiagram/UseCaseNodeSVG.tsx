@@ -4,10 +4,10 @@ import { useDiagramStore } from "@/store"
 import { DefaultNodeProps } from "@/types"
 import { SVGComponentProps } from "@/types/SVG"
 import { getCustomColorsFromData } from "@/utils/layoutUtils"
-import { layoutTextInEllipse } from "@/utils/svgTextLayout"
 import { useMemo } from "react"
 import { useShallow } from "zustand/shallow"
 import AssessmentIcon from "../../AssessmentIcon"
+import { useTextMeasurement } from "@/hooks/useTextMeasurement"
 
 interface Props extends SVGComponentProps {
   data: DefaultNodeProps
@@ -42,9 +42,10 @@ export const UseCaseNodeSVG: React.FC<Props> = ({
 
   const { fillColor, strokeColor, textColor } = getCustomColorsFromData(data)
 
+  const textMeasurement = useTextMeasurement()
   const layout = useMemo(
     () =>
-      layoutTextInEllipse(
+      textMeasurement.layoutTextInEllipse(
         name,
         width,
         height,
@@ -58,7 +59,7 @@ export const UseCaseNodeSVG: React.FC<Props> = ({
           paddingY: ELLIPSE_PADDING_Y,
         }
       ),
-    [name, width, height]
+    [name, width, height, textMeasurement]
   )
 
   const centerX = width / 2
