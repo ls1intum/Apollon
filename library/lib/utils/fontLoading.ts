@@ -1,5 +1,10 @@
 import { DIAGRAM_FONT_FAMILY } from "@/fontStack"
-import { diagramFaceOf, unquote, type DiagramFace } from "@/fonts/diagramFace"
+import {
+  diagramFaceOf,
+  splitDiagramFont,
+  unquote,
+  type DiagramFace,
+} from "@/fonts/diagramFace"
 import { requestDiagramFace } from "@/fonts/diagramFont"
 
 /**
@@ -84,6 +89,18 @@ const hasLoadedFace = (fonts: FontFaceSet, face: DiagramFace): boolean => {
   return false
 }
 
+const isLoadingAny = (fonts: FontFaceSet, families: string[]): boolean => {
+  if (families.length === 0) return false
+  for (const candidate of fonts) {
+    if (
+      candidate.status === "loading" &&
+      families.includes(unquote(candidate.family))
+    )
+      return true
+  }
+  return false
+}
+
 /**
  * Whether measuring `text` in `font` (a canvas `font` shorthand) now uses the
  * diagram font: `font` names it first, a face of it for that style and weight
@@ -101,9 +118,19 @@ export const isMeasuredWithDiagramFont = (font: string, text = ""): boolean => {
   const fonts = fontFaceSet()
   if (!fonts || typeof fonts.check !== "function") return true
   const face = diagramFaceOf(font)
-  if (!face) return false
+  const split = splitDiagramFont(font)
+  if (!face || !split) return false
   try {
-    return fonts.check(font, text) && hasLoadedFace(fonts, face)
+    // Ask `check` about the diagram font alone: with the whole stack it is
+    // false while any face of a fallback family has failed, such as a host
+    // `Inter` the browser tried, although Apollon's own face measured `text`.
+    // A fallback face still loading may yet take over glyphs the diagram font
+    // lacks, so it holds the answer back until it settles.
+    return (
+      hasLoadedFace(fonts, face) &&
+      fonts.check(split.diagramOnly, text) &&
+      !isLoadingAny(fonts, split.fallbacks)
+    )
   } catch {
     // `check` throws on a font shorthand it can't parse.
     return false

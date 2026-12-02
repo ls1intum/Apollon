@@ -148,7 +148,15 @@ describe("loadDiagramFonts", () => {
     const { loadDiagramFonts } = await importRegistry()
     await loadDiagramFonts({ italic: false })
     expect(fonts.add).not.toHaveBeenCalled()
-    expect(fonts.load).toHaveBeenCalledWith(`normal 400 16px ${FONT_FAMILY}`)
+    expect(fonts.load).toHaveBeenCalledWith('normal 400 16px "Apollon Inter"')
+  })
+
+  it("never asks the browser for a host's own Inter", async () => {
+    const { loadDiagramFonts } = await importRegistry()
+    await loadDiagramFonts({ italic: true })
+    expect(fonts.load).toHaveBeenCalledTimes(4)
+    for (const [font] of fonts.load.mock.calls as unknown as [string][])
+      expect(font).toMatch(/16px "Apollon Inter"$/)
   })
 })
 
@@ -174,6 +182,20 @@ describe("embeddedDiagramFontCss", () => {
 
     const withItalic = await embeddedDiagramFontCss({ italic: true })
     expect(withItalic.match(/@font-face/g)).toHaveLength(4)
+  })
+
+  it("still embeds the faces that loaded when one fails", async () => {
+    vi.stubGlobal("fetch", async (url: string) =>
+      url.includes("700-italic")
+        ? new Response(null, { status: 503 })
+        : new Response(readFileSync(join(import.meta.dirname, "../..", url)))
+    )
+    await importRegistry()
+    const { embeddedDiagramFontCss } =
+      await import("@/fonts/diagramFontEmbedding")
+    const css = await embeddedDiagramFontCss({ italic: true })
+    expect(css.match(/@font-face/g)).toHaveLength(3)
+    expect(css).not.toMatch(/font-style: italic;\s*font-weight: 700/)
   })
 })
 

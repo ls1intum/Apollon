@@ -37,7 +37,8 @@ export const embeddedDiagramFontCss = async (
   needs: DiagramFontNeeds
 ): Promise<string> => {
   const styles: FaceStyle[] = needs.italic ? ["normal", "italic"] : ["normal"]
-  const rules = await Promise.all(
+  // A face that fails to load is left out; the others are still embedded.
+  const rules = await Promise.allSettled(
     facesFor(styles).map(
       async (face) => `@font-face {
   font-family: "${DIAGRAM_FONT_FAMILY}";
@@ -48,5 +49,7 @@ export const embeddedDiagramFontCss = async (
 }`
     )
   )
-  return rules.join("\n")
+  return rules
+    .flatMap((rule) => (rule.status === "fulfilled" ? [rule.value] : []))
+    .join("\n")
 }

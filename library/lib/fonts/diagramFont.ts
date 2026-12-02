@@ -1,4 +1,4 @@
-import { DIAGRAM_FONT_FAMILY, FONT_FAMILY } from "@/fontStack"
+import { DIAGRAM_FONT_FAMILY } from "@/fontStack"
 import { diagramFaceOf, unquote } from "./diagramFace"
 import { INTER_FACES, type InterFace } from "./interFaces"
 
@@ -114,9 +114,13 @@ export const requestDiagramFace = (font: string): Promise<void> | undefined => {
   return registration.settled ? undefined : registration.promise
 }
 
+// Only the diagram font: loading the whole stack would also fetch a host's own
+// `Inter`, which diagrams never use.
 const shorthandsFor = (styles: readonly FaceStyle[]) =>
   styles.flatMap((style) =>
-    [400, 700].map((weight) => `${style} ${weight} 16px ${FONT_FAMILY}`)
+    [400, 700].map(
+      (weight) => `${style} ${weight} 16px "${DIAGRAM_FONT_FAMILY}"`
+    )
   )
 
 /**

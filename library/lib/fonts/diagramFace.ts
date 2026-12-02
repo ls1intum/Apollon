@@ -6,6 +6,31 @@ export const unquote = (family: string): string =>
 
 export type DiagramFace = { style: "normal" | "italic"; weight: 400 | 700 }
 
+/** A canvas `font` shorthand: `[style] [weight]`, size, family list. */
+const SHORTHAND = /^\s*(.*?)\s*(\d*\.?\d+(?:px|pt|em|rem|%)(?:\/\S+)?)\s+(.+)$/
+
+/**
+ * `font`, a shorthand leading with the diagram font, split into the same
+ * shorthand naming only the diagram font, and the families after it. Asking
+ * `FontFaceSet.check` or `load` about the first leaves the host's own faces
+ * (a host `Inter`, say) out: whether one of those loaded or failed says nothing
+ * about the faces Apollon measures with. `undefined` when `font` doesn't lead
+ * with the diagram font.
+ */
+export const splitDiagramFont = (
+  font: string
+): { diagramOnly: string; fallbacks: string[] } | undefined => {
+  const match = SHORTHAND.exec(font)
+  if (!match) return undefined
+  const [, prefix, size, families] = match
+  const [first, ...fallbacks] = families.split(",").map(unquote)
+  if (first !== DIAGRAM_FONT_FAMILY) return undefined
+  return {
+    diagramOnly: `${prefix ? `${prefix} ` : ""}${size} "${DIAGRAM_FONT_FAMILY}"`,
+    fallbacks,
+  }
+}
+
 /**
  * The face of the diagram font a canvas `font` shorthand
  * (`[style] [weight] size family`) draws with, or `undefined` when its first
@@ -13,10 +38,9 @@ export type DiagramFace = { style: "normal" | "italic"; weight: 400 | 700 }
  * the bundled 400 and 700 faces available.
  */
 export const diagramFaceOf = (font: string): DiagramFace | undefined => {
-  const match =
-    /^\s*(.*?)\s*\d*\.?\d+(?:px|pt|em|rem|%)(?:\/\S+)?\s+(.+)$/.exec(font)
+  const match = SHORTHAND.exec(font)
   if (!match) return undefined
-  const [, prefix, families] = match
+  const [, prefix, , families] = match
   if (unquote(families.split(",")[0]) !== DIAGRAM_FONT_FAMILY) return undefined
 
   const tokens = prefix.split(/\s+/)

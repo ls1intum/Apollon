@@ -804,10 +804,20 @@ export class ApollonEditor {
       // requests it — then await `ready` for any other pending faces. The italic
       // faces back abstract classes/methods and «include»/«extend». Best-effort
       // throughout (older browsers / jsdom may lack `document.fonts`).
-      await loadDiagramFonts(fontNeeds)
-      if (typeof document !== "undefined" && document.fonts?.ready) {
-        await document.fonts.ready.catch(() => {})
-      }
+      // A stalled face chunk or font request must not hold the export: after
+      // 5 s it goes ahead with whatever faces have loaded.
+      let fontTimeout: ReturnType<typeof setTimeout> | undefined
+      await Promise.race([
+        (async () => {
+          await loadDiagramFonts(fontNeeds)
+          if (typeof document !== "undefined" && document.fonts?.ready) {
+            await document.fonts.ready.catch(() => {})
+          }
+        })(),
+        new Promise<void>((resolve) => {
+          fontTimeout = setTimeout(resolve, 5000)
+        }),
+      ]).finally(() => clearTimeout(fontTimeout))
 
       // Let React Flow publish its measured handles before awaiting the exact
       // solve that consumes them.

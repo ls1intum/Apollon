@@ -172,4 +172,46 @@ test.describe("Diagram font on demand", () => {
     await expect.poll(() => nodeWidths(host)).toEqual(expected)
     await host.close()
   })
+
+  test("a host's own Inter that fails to load doesn't stop sizes being saved", async ({
+    page,
+  }) => {
+    // The host declares Inter, but its file never arrives. Diagrams measure
+    // with the bundled faces regardless, so the class's fitted width is saved.
+    await withoutDeclaredInter(page)
+    const hostRequests: string[] = []
+    await page.route("**/host-inter-*.woff2", (route) => {
+      hostRequests.push(route.request().url())
+      return route.abort("failed")
+    })
+    await page.addInitScript(() => {
+      document.addEventListener("DOMContentLoaded", () => {
+        const style = document.createElement("style")
+        style.textContent = [400, 700]
+          .map(
+            (weight) =>
+              `@font-face { font-family: "Inter"; font-weight: ${weight}; src: url("/host-inter-${weight}.woff2") format("woff2"); }`
+          )
+          .join("\n")
+        document.head.append(style)
+        // The host's interface uses its Inter, so the browser tries it.
+        void document.fonts.load('400 16px "Inter"').catch(() => undefined)
+      })
+    })
+    await openFixtureInLocalEditor(page, growingClass)
+    await waitForCanvasReady(page)
+    await expect.poll(() => hostRequests.length).toBeGreaterThan(0)
+
+    const savedClassWidth = () =>
+      page.evaluate((modelId) => {
+        const raw = localStorage.getItem("persistenceModelStore")
+        const nodes = (
+          raw
+            ? JSON.parse(raw).state.models?.[modelId]?.model?.nodes
+            : undefined
+        ) as { id: string; width?: number }[] | undefined
+        return nodes?.find((node) => node.id === "font-arrival-class")?.width
+      }, growingClass.id as string)
+    await expect.poll(savedClassWidth).toBe(550)
+  })
 })

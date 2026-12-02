@@ -124,6 +124,41 @@ describe("isMeasuredWithDiagramFont", () => {
     ).toBe(true)
   })
 
+  it("ignores a host's face of a fallback family that failed", async () => {
+    // Chromium's `check` is false for the whole stack once a face of any
+    // family in it failed, such as a host `Inter` it tried for a glyph.
+    fonts.declare("normal", "400", "loaded")
+    fonts.faces.push({
+      family: "Inter",
+      style: "normal",
+      weight: "400",
+      status: "error",
+    })
+    fonts.check.mockImplementation((font: string) => !/,\s*Inter\b/.test(font))
+    const { isMeasuredWithDiagramFont } = await importWithFonts()
+    expect(isMeasuredWithDiagramFont(REGULAR, "Student")).toBe(true)
+    expect(fonts.check).toHaveBeenCalledWith(
+      '400 16px "Apollon Inter"',
+      "Student"
+    )
+  })
+
+  it("waits while a face of a fallback family is still loading", async () => {
+    fonts.declare("normal", "400", "loaded")
+    fonts.complete = true
+    const host = {
+      family: "Inter",
+      style: "normal",
+      weight: "400",
+      status: "loading",
+    }
+    fonts.faces.push(host)
+    const { isMeasuredWithDiagramFont } = await importWithFonts()
+    expect(isMeasuredWithDiagramFont(REGULAR, "Student")).toBe(false)
+    host.status = "error"
+    expect(isMeasuredWithDiagramFont(REGULAR, "Student")).toBe(true)
+  })
+
   it("is false for a font that doesn't lead with the diagram font", async () => {
     fonts.declare("normal", "400", "loaded")
     fonts.complete = true
