@@ -1,5 +1,6 @@
 import { Hono } from "hono"
 import { randomBytes } from "node:crypto"
+import { z } from "zod"
 import type { Config } from "../config.js"
 import type { AppEnv } from "../http/env.js"
 import { k, type Redis } from "../redis.js"
@@ -8,9 +9,16 @@ import type { RelayHook } from "../http/app.js"
 import { Errors } from "../http/errors.js"
 import { validate } from "../http/middleware/validate.js"
 import { setOwnerCookie } from "../http/middleware/owner.js"
-import { createWriteToken } from "../http/middleware/access.js"
+import {
+  createWriteToken,
+  ownerDiagramWrite,
+} from "../http/middleware/access.js"
 import { logger } from "../logger.js"
 import { tryAutoVersion } from "../services/autoVersion.js"
+import {
+  readWriteGeneration,
+  resetWriteGeneration,
+} from "../services/writeGeneration.js"
 import { DiagramBody, DiagramIdParams, PutDiagramBody } from "./_schemas.js"
 
 interface Deps {
@@ -150,6 +158,7 @@ export function mountDiagramRoutes(
   relay?: RelayHook
 ): Hono<AppEnv> {
   const router = new Hono<AppEnv>()
+  const ownerWrite = ownerDiagramWrite(config)
 
   router.post(
     "/diagrams",
@@ -196,17 +205,23 @@ export function mountDiagramRoutes(
         params.diagramId
       )
       c.header("cache-control", "private, no-store")
-      const canWrite = c.get("canWrite")
+      // Returning the bearer unchanged prevents a request authorized before
+      // a concurrent reset from receiving a token for the new generation.
+      let writeToken = c.get("writeToken")
+      if (!writeToken && c.get("isOwner")) {
+        const generation = await readWriteGeneration(redis, params.diagramId)
+        if (generation === null) throw Errors.notFound("diagram not found")
+        writeToken = await createWriteToken(
+          params.diagramId,
+          config.OWNER_SECRET,
+          generation
+        )
+      }
       return c.json(
         {
           ...diagram,
-          canWrite,
-          ...(canWrite && {
-            writeToken: await createWriteToken(
-              params.diagramId,
-              config.OWNER_SECRET
-            ),
-          }),
+          canWrite: Boolean(writeToken),
+          ...(writeToken && { writeToken }),
         },
         200
       )
@@ -275,8 +290,31 @@ export function mountDiagramRoutes(
     )
   )
 
+  router.post(
+    "/diagrams/:diagramId/reset-links",
+    ownerWrite,
+    validate(
+      { params: DiagramIdParams, body: z.object({}) },
+      async (c, { params }) => {
+        const id = params.diagramId
+        const generation = await resetWriteGeneration(redis, id)
+        if (generation === null) throw Errors.notFound("diagram not found")
+        relay?.revokeWrites?.(id)
+        c.header("cache-control", "private, no-store")
+        return c.json({
+          writeToken: await createWriteToken(
+            id,
+            config.OWNER_SECRET,
+            generation
+          ),
+        })
+      }
+    )
+  )
+
   router.delete(
     "/diagrams/:diagramId",
+    ownerWrite,
     validate({ params: DiagramIdParams }, async (c, { params }) => {
       const deleted = await cascadeDeleteDiagram(redis, params.diagramId)
       relay?.publishControl(params.diagramId, { type: "DIAGRAM_DELETED" })
