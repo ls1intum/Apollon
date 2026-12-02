@@ -201,7 +201,7 @@ test.describe("Home page — diagram gallery", () => {
     // The count moved into the band's search island as a bare number alongside
     // the search field.
     const search = page.getByRole("searchbox", {
-      name: "Search diagrams by name",
+      name: "Search diagrams by name or type",
     })
     await expect(
       search.locator("xpath=ancestor::*[@aria-label='Search diagrams']")
@@ -210,7 +210,7 @@ test.describe("Home page — diagram gallery", () => {
 
   test("search filters cards by title", async ({ page }) => {
     await page
-      .getByRole("searchbox", { name: "Search diagrams by name" })
+      .getByRole("searchbox", { name: "Search diagrams by name or type" })
       .fill("Alpha")
     await expect(cards(page)).toHaveCount(1)
     await expect(cards(page).first()).toContainText("Alpha")
@@ -218,7 +218,7 @@ test.describe("Home page — diagram gallery", () => {
 
   test("clearing search restores all cards", async ({ page }) => {
     const search = page.getByRole("searchbox", {
-      name: "Search diagrams by name",
+      name: "Search diagrams by name or type",
     })
     await search.fill("Alpha")
     await expect(cards(page)).toHaveCount(1)
@@ -230,7 +230,7 @@ test.describe("Home page — diagram gallery", () => {
     page,
   }) => {
     await page
-      .getByRole("searchbox", { name: "Search diagrams by name" })
+      .getByRole("searchbox", { name: "Search diagrams by name or type" })
       .fill("zzz-no-match")
     await expect(
       page.getByText("No diagrams match your search and filters.")
@@ -291,6 +291,68 @@ test.describe("Home page — diagram gallery", () => {
     await page.getByRole("button", { name: "Show favorites only" }).click()
     await expect(cards(page)).toHaveCount(1)
   })
+})
+
+test("search matches diagram types across local and shared results", async ({
+  page,
+}) => {
+  const sharedAt = "2025-01-01T00:00:00.000Z"
+  await page.addInitScript(
+    (entries) =>
+      localStorage.setItem("sharedDiagramStore", JSON.stringify({ entries })),
+    [
+      { id: "shared-use-case", sharedAt },
+      { id: "expired-share", sharedAt },
+    ]
+  )
+  await page.route("**/api/diagrams/shared-use-case", (route) =>
+    route.fulfill({
+      json: {
+        id: "shared-use-case",
+        title: "Registration",
+        type: "UseCaseDiagram",
+        nodes: [],
+        edges: [],
+        assessments: {},
+        version: "4.0.0",
+        createdAt: sharedAt,
+        updatedAt: sharedAt,
+      },
+    })
+  )
+  await page.route("**/api/diagrams/expired-share", (route) =>
+    route.fulfill({ status: 404 })
+  )
+  await seedDiagrams(page, [
+    { id: "d1", title: "Onboarding", type: "UseCaseDiagram", favorite: true },
+    { id: "d2", title: "Inventory" },
+  ])
+  await expect(cards(page)).toHaveCount(4)
+
+  const search = page.getByRole("searchbox")
+  await page.keyboard.press("ControlOrMeta+k")
+  await expect(search).toBeFocused()
+  await search.fill("  uSe cAsE dIaGrAm  ")
+  await expect(cards(page)).toHaveCount(2)
+  await expect(cards(page).filter({ hasText: "Onboarding" })).toBeVisible()
+  await expect(cards(page).filter({ hasText: "Registration" })).toBeVisible()
+  await expect(
+    search.locator("xpath=ancestor::*[@aria-label='Search diagrams']")
+  ).toHaveText("2")
+
+  await search.fill("usecase")
+  await expect(cards(page)).toHaveCount(2)
+  await page.getByRole("button", { name: "Show favorites only" }).click()
+  await expect(cards(page)).toHaveCount(1)
+  await expect(cards(page).first()).toContainText("Onboarding")
+  await page.getByRole("button", { name: "Show all diagrams" }).click()
+
+  await search.fill("class diagram")
+  await expect(cards(page)).toHaveCount(1)
+  await expect(cards(page).first()).toContainText("Inventory")
+  await search.fill("expired diagram")
+  await expect(cards(page)).toHaveCount(1)
+  await expect(cards(page).first()).toContainText("Expired diagram")
 })
 
 // ---------------------------------------------------------------------------
@@ -469,7 +531,7 @@ test.describe("Home page — accessibility basics", () => {
   test("search input has an accessible label", async ({ page }) => {
     await seedDiagrams(page, [{ id: "a11y-1", title: "A11y Diagram" }])
     await expect(
-      page.getByRole("searchbox", { name: "Search diagrams by name" })
+      page.getByRole("searchbox", { name: "Search diagrams by name or type" })
     ).toBeVisible()
   })
 
