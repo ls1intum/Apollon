@@ -4,7 +4,13 @@
 // version history through the app again. ops/backups.md documents the
 // procedure this test exercises.
 import { execFile } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -15,6 +21,7 @@ import { loadConfig } from "../config.js"
 import { buildApp } from "../http/app.js"
 import { bootLoadFunction, createRedisClient, type Redis } from "../redis.js"
 import { drainAutoVersionInflight } from "../services/autoVersion.js"
+import { recordErasure } from "../services/erasureJournal.js"
 
 const run = promisify(execFile)
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url))
@@ -36,6 +43,7 @@ function productionValkeyImage(): string {
 
 let workDir: string
 let backupDir: string
+let erasureDir: string
 let override: string
 
 interface Result {
@@ -79,7 +87,11 @@ function compose(
   return sh(
     "docker",
     ["compose", "-p", PROJECT, "-f", file, "-f", override, ...args],
-    { APOLLON_DB_BACKUP_DIR: backupDir, ...env },
+    {
+      APOLLON_DB_BACKUP_DIR: backupDir,
+      APOLLON_ERASURE_DIR: erasureDir,
+      ...env,
+    },
     input
   )
 }
@@ -135,6 +147,7 @@ function appFor(redis: Redis) {
     config: loadConfig({
       ...process.env,
       OWNER_SECRET: "x".repeat(40),
+      ERASURE_JOURNAL_PATH: join(erasureDir, "journal"),
     } as NodeJS.ProcessEnv),
     redis,
     autoLogging: false,
@@ -155,6 +168,9 @@ beforeAll(async () => {
   // Not created here: Docker creates the bind source as root, the owner the
   // capability-less backup container needs (as on the VMs).
   backupDir = join(workDir, "backups")
+  erasureDir = join(workDir, "erasures")
+  mkdirSync(erasureDir)
+  writeFileSync(join(erasureDir, "journal"), "covered-since 1000000000\n")
   override = join(workDir, "compose.test.yml")
   // The deployed file publishes no port; the test reaches the db from the
   // host. It also replaces the external apollon-network with a network of its
@@ -252,7 +268,7 @@ function restoreRun(file: string, erased = "", extra: string[] = []) {
 }
 
 /** The documented single-diagram restore, through the running db-backup. */
-function restoreDiagram(file: string, id: string, erased: string) {
+function restoreDiagram(file: string, id: string, erased = "") {
   return compose(
     [
       "exec",
@@ -622,9 +638,9 @@ describe("db-backup service", () => {
       expect((await owner.delete(`/api/diagrams/${erased.id}`)).status).toBe(
         204
       )
+      await recordErasure(join(erasureDir, "journal"), dashId)
       await db.sendCommand(["DEL", ...dashKeys])
       await db.quit()
-      const erasedList = `${erased.id}\n${dashId}\n`
       const keysOf = async (id: string) => {
         const conn = await connectDb()
         try {
@@ -697,12 +713,35 @@ describe("db-backup service", () => {
         expect(refused.stdout).toMatch(/erased/)
       }
       expect(await volumeDigest(VOLUME())).toBe("")
-      const restored = await restoreRun(file, erasedList)
+      const journalPath = join(erasureDir, "journal")
+      const evidence = readFileSync(journalPath)
+      try {
+        rmSync(journalPath)
+        const missing = await restoreRun(file)
+        expect(missing.code).not.toBe(0)
+        expect(missing.stdout).toContain("journal missing")
+        writeFileSync(journalPath, "covered-since 9999999999\n")
+        const noCoverage = await restoreRun(file)
+        expect(noCoverage.code).not.toBe(0)
+        expect(noCoverage.stdout).toContain("does not cover the snapshot")
+        writeFileSync(journalPath, evidence.subarray(0, -1))
+        const truncated = await restoreRun(file)
+        expect(truncated.code).not.toBe(0)
+        expect(truncated.stdout).toContain("incomplete record")
+        expect(await volumeDigest(VOLUME())).toBe("")
+      } finally {
+        writeFileSync(journalPath, evidence)
+      }
+      const restored = await restoreRun(file)
       expect(restored.code, restored.stdout + restored.stderr).toBe(0)
       const done = events(restored.stdout).find(
         (e) => e.event === "restore.completed"
       )!
-      expect(done).toMatchObject({ erasedListed: 2, reErased: 2 })
+      expect(done).toMatchObject({
+        erasedListed: 2,
+        reErased: 2,
+        rotatedLinks: 1,
+      })
       expect(restored.stdout).not.toContain(erased.id)
       expect(restored.stdout).not.toContain(dashId)
       // No unfiltered copy stays in the volume: dump.rdb was rewritten.
@@ -746,13 +785,13 @@ describe("db-backup service", () => {
       )
       expect(none.code).not.toBe(0)
       for (const id of [erased.id, dashId]) {
-        const blocked = await restoreDiagram(file, id, erasedList)
+        const blocked = await restoreDiagram(file, id)
         expect(blocked.code).not.toBe(0)
         expect(blocked.stdout).toContain("must not be restored")
         expect(blocked.stdout).not.toContain(id)
         expect(await keysOf(id)).toBe(0)
       }
-      const back = await restoreDiagram(file, ordinary.id, erasedList)
+      const back = await restoreDiagram(file, ordinary.id)
       expect(back.code, back.stdout + back.stderr).toBe(0)
       await expectDiagram(ordinary.id, ordinary.vid, "Ordinary")
       expect(await state(erased.id, erased.vid)).toEqual(gone)

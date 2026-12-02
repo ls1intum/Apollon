@@ -11,6 +11,7 @@ import { setOwnerCookie } from "../http/middleware/owner.js"
 import { createWriteToken } from "../http/middleware/access.js"
 import { logger } from "../logger.js"
 import { tryAutoVersion } from "../services/autoVersion.js"
+import { recordErasure } from "../services/erasureJournal.js"
 import { DiagramBody, DiagramIdParams, PutDiagramBody } from "./_schemas.js"
 
 interface Deps {
@@ -278,6 +279,11 @@ export function mountDiagramRoutes(
   router.delete(
     "/diagrams/:diagramId",
     validate({ params: DiagramIdParams }, async (c, { params }) => {
+      // Record the intent durably first. Even a partially completed deletion
+      // must stay erased if a snapshot is restored after a container restart.
+      if (config.ERASURE_JOURNAL_PATH) {
+        await recordErasure(config.ERASURE_JOURNAL_PATH, params.diagramId)
+      }
       const deleted = await cascadeDeleteDiagram(redis, params.diagramId)
       relay?.publishControl(params.diagramId, { type: "DIAGRAM_DELETED" })
       logger.info(

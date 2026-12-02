@@ -120,9 +120,18 @@ If the library is missing, restart the server (boot-load is idempotent).
 
 For GDPR right-to-erasure on a single diagram:
 
+Record the erasure in the host journal before issuing a direct database
+deletion. Use the same ID in both commands. Stop if journal recording fails.
+
 ```bash
+ID='<id>'
+docker compose -f /opt/apollon/app/compose.app.yml exec -T server node --input-type=module -e '
+  import { recordErasure } from "./dist/src/services/erasureJournal.js"
+  await recordErasure(process.env.ERASURE_JOURNAL_PATH, process.argv[1])
+' "$ID"
+
 # Delete the entire family (HEAD + meta + versions + bodies).
-redis-cli --scan --pattern 'diagram:{<id>}*' | xargs -r redis-cli DEL
+redis-cli --scan --pattern "diagram:{$ID}*" | xargs -r redis-cli DEL
 ```
 
-The webapp's `DELETE /api/diagrams/:id` does this automatically.
+The webapp's `DELETE /api/diagrams/:id` records and deletes the diagram in the same order.

@@ -125,46 +125,41 @@ owned by another user.
 ## Erasures since the backup
 
 A backup still contains diagrams that were erased after it was made: deleted in
-the app, or erased on request. A restore must not bring them back. Both
-restore commands therefore refuse to run without the list of diagram ids
-erased since the backup's time (`--erased-ids -`, one id per line on stdin,
-empty input when there were none). The full restore erases the listed diagrams
-again inside its private server, before anything is written to the volume;
-the single-diagram restore refuses a listed id. Their output contains counts
-(`erasedListed`, `reErased`), never ids.
+the app, or erased on request. The app records erasure intent in a host-mounted
+journal before deleting data. Restores mount that journal read-only and refuse
+missing, incomplete, malformed or insufficiently old evidence. Full restore
+removes the recorded diagrams inside its private server before writing the new
+volume. Single-diagram restore refuses recorded IDs. Both report counts only.
+Restored diagrams receive fresh write-link generations. Owners can issue new
+write links after reopening. Public read links and owner cookies keep working.
 
-**Stop the app server before building the list, and keep it stopped until the
-restore has finished; do not handle erasure requests in that interval either.**
-Otherwise a diagram deleted after the list was built is missing from it and
-comes back. This applies to both restore paths. The stopped server's log stays
-readable.
+The service owner must establish coverage before using either restore command.
+The host directory is `APOLLON_ERASURE_DIR` (default
+`/opt/apollon/erasures`). Keep it separate from the database volume and backups.
+The directory stays under root control. The journal must be readable by the
+restore container and writable by the app's `node` user (GID 1000). Use a
+root-owned directory and journal, group 1000, with directory mode 0750 and
+journal mode 0660. Initialize its first line to
+`covered-since <UTC Unix seconds>` when continuous recording begins. Never
+reset that line to recover a missing history. Use a snapshot from after
+the recorded coverage start.
 
-Build the list from the two existing sources, for the time from the backup's
-timestamp (in its name, `apollon-db-<UTC timestamp>.rdb`) until now:
+**Stop the app server before restoring, and keep erasure requests paused until
+the restore finishes.** An operator erasure must be recorded before deleting
+any keys, just as an in-app erasure is. Verified additional IDs can be provided
+with `--erased-ids -`, one per line. Use empty input when there are none.
 
 ```bash
-BACKUP_TIME='2026-01-31T02:00:05Z'   # the chosen backup's timestamp
-ERASED=$(sudo mktemp)                # root-only, delete it afterwards
 APP="docker compose -f /opt/apollon/app/compose.app.yml"
-$APP stop server                     # no more deletions until the restore is done
-
-# 1. Deletions in the app: the server logs each one as "diagram.deleted".
-#    The log must reach back to BACKUP_TIME: its first line must be older.
-$APP logs --no-log-prefix --no-color server | head -n 1 | grep -o '"time":"[^"]*"'
-$APP logs --no-log-prefix --no-color --since "$BACKUP_TIME" server \
-  | grep '"event":"diagram.deleted"' \
-  | sed -E 's/.*"diagramId":"([A-Za-z0-9_-]+)".*/\1/' | sudo tee "$ERASED" >/dev/null
-
-# 2. Erasure requests answered since BACKUP_TIME (privacy contact, runbook
-#    "Clearing all version data"): append their ids, one per line.
-sudo sh -c "cat >> '$ERASED'"        # paste the ids, then Ctrl-D
+$APP stop server
+ERASED=/dev/null                     # or a root-only file of extra verified IDs
 ```
 
-**If either source is incomplete, do not restore and do not reopen the
-service.** That is the case when the server log does not reach back to the
-backup's time (it is lost when the server container is recreated, for example
-by an app deploy) or when it is unclear which erasure requests were answered.
-Decide with the service owner first.
+Keep the journal for at least as long as any usable snapshot, including
+snapshots retained after failed backups. The service owner and privacy contact
+must agree on access, retention and any compaction before operating it.
+If coverage or the operator records cannot be verified, keep the service
+closed and consult the service owner before restoring or reopening.
 
 Every restore is to be recorded (date, backup file, reason, `reErased`, who;
 no diagram ids). Where that record is kept has not been decided yet; until it
@@ -176,15 +171,14 @@ Use this when a single diagram was lost or damaged. It copies that diagram's
 keys (HEAD, metadata, version index and version bodies) from a backup into the
 running database and leaves everything else alone. It refuses a diagram on the
 erased list (above), one that is not in the backup, and one that still has keys
-in the database: to replace a damaged diagram, delete it first (runbook,
-"Clearing all version data").
+in the database. Erasure is permanent. For damaged data, use the service
+owner's recovery procedure before replacing existing keys.
 
 ```bash
 # The app server was stopped before the list was built (above).
 cd /opt/apollon/db
 sudo cat "$ERASED" | docker compose -f compose.db.yml exec -T db-backup \
   sh /tmp/apollon-backup restore-diagram apollon-db-<timestamp>.rdb '<diagram id>' --erased-ids -
-sudo rm -f "$ERASED"
 $APP start server
 ```
 
@@ -226,7 +220,6 @@ docker volume rm "$VOL"                # fails while any container still uses it
 sudo ls /srv/backups/apollon           # pick a backup
 sudo cat "$ERASED" | docker compose -f compose.db.yml --profile restore run --rm -T \
   db-restore apollon-db-<timestamp>.rdb --erased-ids -   # the list from "Erasures since the backup"
-sudo rm -f "$ERASED"
 docker compose -f compose.db.yml up -d
 docker compose -f /opt/apollon/app/compose.app.yml start server
 ```
@@ -266,7 +259,8 @@ docker compose -f compose.db.yml stop db && docker compose -f compose.db.yml rm 
 docker volume rm "$VOL"
 docker compose -f compose.db.yml create db       # recreates the empty volume
 docker run --rm -v "${VOL}_pre_restore_$TS":/from:ro -v "$VOL":/to --entrypoint sh "$IMAGE" -c 'cp -a /from/. /to/'
-docker compose -f compose.db.yml up -d
+docker compose -f compose.db.yml up -d --wait db db-backup
+docker compose -f compose.db.yml exec -T db-backup sh /tmp/apollon-backup rotate-rollback-links
 ```
 
 > Do **not** restore by copying a backup to `/data/dump.rdb` and starting the
