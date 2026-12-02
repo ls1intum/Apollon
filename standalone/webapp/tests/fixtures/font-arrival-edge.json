@@ -1,0 +1,59 @@
+{
+  "id": "e2e-font-arrival-edge-00000000-0000-4000-8000-000000000002",
+  "version": "4.0.0",
+  "title": "Font arrival (edge label)",
+  "type": "DeploymentDiagram",
+  "nodes": [
+    {
+      "id": "font-arrival-source",
+      "type": "deploymentNode",
+      "position": {
+        "x": 80,
+        "y": 560
+      },
+      "width": 160,
+      "height": 80,
+      "measured": {
+        "width": 160,
+        "height": 80
+      },
+      "data": {
+        "name": "Web server",
+        "stereotype": "device"
+      }
+    },
+    {
+      "id": "font-arrival-target",
+      "type": "deploymentNode",
+      "position": {
+        "x": 500,
+        "y": 760
+      },
+      "width": 160,
+      "height": 80,
+      "measured": {
+        "width": 160,
+        "height": 80
+      },
+      "data": {
+        "name": "Database",
+        "stereotype": "device"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "font-arrival-edge",
+      "source": "font-arrival-source",
+      "target": "font-arrival-target",
+      "type": "DeploymentAssociation",
+      "sourceHandle": "right",
+      "targetHandle": "top",
+      "data": {
+        "label": "replicates enrolment records every night",
+        "points": []
+      }
+    }
+  ],
+  "assessments": {}
+}
