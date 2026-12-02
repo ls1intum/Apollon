@@ -6,7 +6,7 @@ import {
   pointsToSvgPath,
   getPortsForElement,
 } from "@/edges/Connection"
-import { EDGES } from "@/constants"
+import { EDGES, INTERFACE } from "@/constants"
 
 // ---------------------------------------------------------------------------
 // computeOverlap
@@ -158,6 +158,59 @@ describe("tryFindStraightPath", () => {
   // -------------------------------------------------------------------------
   // Endpoint-coordinate alignment rejection – the core fix for diagonal edges
   // -------------------------------------------------------------------------
+  it.each([
+    {
+      source: makeNode(0, 90, 40, 20, Position.Right),
+      target: makeNode(160, 80, 40, 40, Position.Left),
+      a: { x: 40, y: 100 },
+      b: { x: 160, y: 100 },
+    },
+    {
+      source: makeNode(90, 0, 20, 40, Position.Bottom),
+      target: makeNode(80, 160, 40, 40, Position.Top),
+      a: { x: 100, y: 40 },
+      b: { x: 100, y: 160 },
+    },
+  ])(
+    "connects exactly aligned real ports on unequal thin nodes ($a → $b)",
+    ({ source, target, a, b }) => {
+      expect(
+        tryFindStraightPath(source, target, padding, {
+          sourceX: a.x,
+          sourceY: a.y,
+          targetX: b.x,
+          targetY: b.y,
+        })
+      ).toEqual([a, b])
+      expect(
+        tryFindStraightPath(target, source, padding, {
+          sourceX: b.x,
+          sourceY: b.y,
+          targetX: a.x,
+          targetY: a.y,
+        })
+      ).toEqual([b, a])
+    }
+  )
+
+  it("rejects a backwards straight path when a required-interface marker fills the gap", () => {
+    const source = makeNode(0, 0, 100, 100, Position.Bottom)
+    const target = makeNode(35, 102, 30, 30, Position.Top)
+    expect(
+      tryFindStraightPath(
+        source,
+        target,
+        EDGES.MARKER_PADDING + INTERFACE.SOCKET_GAP,
+        {
+          sourceX: 50,
+          sourceY: 100,
+          targetX: 50,
+          targetY: target.position.y - INTERFACE.SOCKET_GAP,
+        }
+      )
+    ).toBeNull()
+  })
+
   describe("endpoint-coordinate alignment rejection", () => {
     describe("Right → Left with misaligned Y handles", () => {
       it("returns null when handle Y-coords differ by more than 1px", () => {
