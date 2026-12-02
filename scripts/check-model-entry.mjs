@@ -52,6 +52,9 @@ const modelEntry = await import(pathToFileURL(modelPath).href)
 if (typeof modelEntry.importDiagram !== "function") {
   throw new Error("@tumaet/apollon/model does not export importDiagram")
 }
+if (modelEntry.UMLDiagramType?.ClassDiagram !== "ClassDiagram") {
+  throw new Error("@tumaet/apollon/model does not export UMLDiagramType")
+}
 
 console.log(
   `Verified DOM-free @tumaet/apollon/model graph (${visited.size} modules)`
