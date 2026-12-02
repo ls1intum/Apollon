@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react"
-import { loadDiagramFonts } from "@/fonts/diagramFont"
+import { diagramFontFaces, loadDiagramFace } from "@/fonts/diagramFont"
 import { diagramFontNeeds } from "@/fonts/diagramFontNeeds"
 
 type ElementLike = { type?: string; data?: unknown }
@@ -18,6 +18,8 @@ export const useDiagramFonts = (
     [nodes, edges]
   )
   useEffect(() => {
-    void loadDiagramFonts({ italic })
+    for (const face of diagramFontFaces(italic)) {
+      void loadDiagramFace(face).catch(() => undefined)
+    }
   }, [italic])
 }

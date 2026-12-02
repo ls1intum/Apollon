@@ -1,5 +1,3 @@
-import type { DiagramFontNeeds } from "./diagramFont"
-
 /** Edge types whose «include» / «extend» keyword renders in italic. */
 const ITALIC_LABEL_EDGE_TYPES = new Set(["UseCaseInclude", "UseCaseExtend"])
 
@@ -23,7 +21,7 @@ const hasAbstract = (value: unknown): boolean => {
 export const diagramFontNeeds = (
   nodes: readonly ElementLike[],
   edges: readonly ElementLike[]
-): DiagramFontNeeds => ({
+) => ({
   italic:
     nodes.some((node) => hasAbstract(node.data)) ||
     edges.some(

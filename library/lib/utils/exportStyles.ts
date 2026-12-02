@@ -1,6 +1,17 @@
 import baseCss from "@xyflow/react/dist/base.css?inline"
 import componentsCss from "../../../packages/ui/dist/components.css?inline"
 import appCss from "@/styles/app.css?inline"
+import {
+  diagramFaceOf,
+  hasDiagramGlyph,
+  type DiagramFace,
+} from "@/fonts/diagramFace"
+import { FONT_FAMILY } from "@/fontStack"
+import {
+  DIAGRAM_ELEMENT_SELECTOR,
+  shouldRenderElement,
+  type ExportFilterOptions,
+} from "./exportUtils"
 
 /**
  * Layout CSS the off-screen export mount needs to be self-contained, so a
@@ -36,3 +47,33 @@ import appCss from "@/styles/app.css?inline"
  * bundle.
  */
 export const EXPORT_LAYOUT_CSS = `${baseCss}\n${componentsCss}\n${appCss}`
+
+/**
+ * Inspect the actual SVG labels, including spans whose weight or slant differs
+ * from the surrounding text. The export gives these labels the diagram font.
+ * Reading the rendered labels also picks up generated text, such as stereotypes.
+ */
+export const renderedDiagramFaces = (
+  container: HTMLElement,
+  options?: ExportFilterOptions
+): DiagramFace[] => {
+  const faces = new Map<string, DiagramFace>()
+  for (const label of container.querySelectorAll(
+    ".react-flow__viewport text"
+  )) {
+    if (!shouldRenderElement(label.closest(DIAGRAM_ELEMENT_SELECTOR), options))
+      continue
+    const text = document.createTreeWalker(label, NodeFilter.SHOW_TEXT)
+    while (text.nextNode()) {
+      if (!hasDiagramGlyph(text.currentNode.textContent ?? "")) continue
+      const { fontStyle, fontWeight } = getComputedStyle(
+        text.currentNode.parentElement!
+      )
+      const face = diagramFaceOf(
+        `${fontStyle} ${fontWeight} 16px ${FONT_FAMILY}`
+      )!
+      faces.set(`${face.style}/${face.weight}`, face)
+    }
+  }
+  return [...faces.values()]
+}

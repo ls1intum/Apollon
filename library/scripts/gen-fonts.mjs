@@ -52,6 +52,42 @@ const RANGES = [
   [0x2026, 0x2026], // horizontal ellipsis … (overflow truncation marker)
 ]
 
+// Holes in those ranges in the pinned Inter cmap, common to all four faces.
+// CSS Font Loading matches declared ranges, so use the actual glyph coverage
+// when deciding whether text needs a face at all.
+const MISSING_GLYPHS = new Set(
+  charsOfRanges([
+    [0x00ad, 0x00ad],
+    [0x0149, 0x0149],
+    [0x01c4, 0x01c4],
+    [0x0305, 0x0305],
+    [0x030b, 0x030b],
+    [0x030d, 0x030e],
+    [0x0310, 0x0312],
+    [0x0314, 0x0314],
+    [0x0316, 0x031a],
+    [0x031c, 0x0322],
+    [0x0324, 0x0325],
+    [0x0329, 0x032b],
+    [0x032d, 0x0336],
+    [0x0339, 0x0341],
+    [0x0344, 0x0345],
+    [0x0370, 0x0373],
+    [0x0377, 0x0379],
+    [0x0380, 0x0383],
+    [0x038b, 0x038b],
+    [0x038d, 0x038d],
+    [0x03a2, 0x03a2],
+    [0x03d8, 0x03db],
+    [0x03de, 0x03ef],
+    [0x03f7, 0x03f8],
+    [0x03fb, 0x03fb],
+    [0x047a, 0x047f],
+    [0x049e, 0x049f],
+    [0x1e9c, 0x1e9c],
+  ])
+)
+
 // The faces: italic backs abstract classes and methods. Real faces, not a
 // synthetic slant, so canvas measureText, the editor, resvg and jsPDF agree.
 const FACES = [
@@ -81,13 +117,24 @@ const WOFF2_FEATURES = [
   "tnum",
 ]
 
-const charsOf = (ranges) => {
-  let chars = ""
+function* charsOfRanges(ranges) {
   for (const [a, b] of ranges) {
-    for (let c = a; c <= b; c++) chars += String.fromCodePoint(c)
+    for (let c = a; c <= b; c++) yield c
   }
-  return chars
 }
+
+const subsetText = String.fromCodePoint(...charsOfRanges(RANGES))
+const coveredRanges = []
+for (const cp of charsOfRanges(RANGES)) {
+  if (MISSING_GLYPHS.has(cp)) continue
+  const last = coveredRanges.at(-1)
+  if (last && last[1] === cp - 1) last[1] = cp
+  else coveredRanges.push([cp, cp])
+}
+const escape = (cp) => `\\u${cp.toString(16).padStart(4, "0")}`
+const glyphClass = coveredRanges
+  .map(([a, b]) => (a === b ? escape(a) : `${escape(a)}-${escape(b)}`))
+  .join("")
 
 const woff2Name = (face) => `inter-${face.weight}-${face.style}.woff2`
 
@@ -100,7 +147,7 @@ for (const face of FACES) {
 // jsPDF VFS, neither of which reads woff2): one file per face, every group, all
 // features, so exported PNG/PDF glyphs are identical to what the editor draws.
 for (const face of FACES) {
-  const ttf = await subsetFont(sources.get(face), charsOf(RANGES), {
+  const ttf = await subsetFont(sources.get(face), subsetText, {
     targetFormat: "truetype",
   })
   await writeFile(resolve(OUT_DIR, `${face.source}.ttf`), ttf)
@@ -109,7 +156,7 @@ for (const face of FACES) {
 }
 
 for (const face of FACES) {
-  const woff2 = await subsetFont(sources.get(face), charsOf(RANGES), {
+  const woff2 = await subsetFont(sources.get(face), subsetText, {
     targetFormat: "woff2",
     keepFeatures: WOFF2_FEATURES,
   })
@@ -141,6 +188,12 @@ ${FACES.map(
 `
 
 const ts = `// ${GENERATED}
+
+// Unicode codepoints present in every bundled face.
+export const DIAGRAM_GLYPHS =
+  // Match combining marks individually as well as base characters.
+  // eslint-disable-next-line no-misleading-character-class
+  /[${glyphClass}]/
 
 export type InterFace = {
   style: "normal" | "italic"

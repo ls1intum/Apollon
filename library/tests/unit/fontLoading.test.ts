@@ -19,18 +19,7 @@ class FakeFontFaceSet extends EventTarget {
     return this.faces[Symbol.iterator]()
   }
   faces: Face[] = []
-  /** What `check` answers: whether nothing the text needs is still loading. */
-  complete = false
-  check = vi.fn((font: string, text?: string) => {
-    void font
-    void text
-    return this.complete
-  })
-  load = vi.fn((font: string, text?: string) => {
-    void font
-    void text
-    return Promise.resolve([])
-  })
+  load = vi.fn((_font: string) => Promise.resolve(this.faces))
 
   declare(style = "normal", weight = "400", status = "unloaded") {
     const face = { family: '"Apollon Inter"', style, weight, status }
@@ -41,7 +30,6 @@ class FakeFontFaceSet extends EventTarget {
   /** Every declared face finishes, as `status` says. */
   finish(status: "loaded" | "error") {
     for (const face of this.faces) face.status = status
-    this.complete = status === "loaded"
     this.dispatchEvent(
       new Event(status === "loaded" ? "loadingdone" : "loadingerror")
     )
@@ -57,6 +45,7 @@ async function importWithFonts() {
     configurable: true,
     get: () => fonts,
   })
+  vi.stubGlobal("FontFace", class {})
   return {
     ...(await import("@/utils/fontLoading")),
     ...(await import("@/utils/svgTextLayout")),
@@ -70,6 +59,7 @@ beforeEach(() => {
 
 afterEach(() => {
   delete (document as { fonts?: unknown }).fonts
+  vi.unstubAllGlobals()
 })
 
 describe("isMeasuredWithDiagramFont", () => {
@@ -99,14 +89,12 @@ describe("isMeasuredWithDiagramFont", () => {
   it("stays false when the page declares no diagram font at all", async () => {
     // `FontFaceSet.check` is true when no face matches: the fallback is all
     // there is, but its widths depend on the system, so they don't count.
-    fonts.complete = true
     const { isMeasuredWithDiagramFont } = await importWithFonts()
     expect(isMeasuredWithDiagramFont(REGULAR, "Student")).toBe(false)
   })
 
   it("needs the face of the measured style and weight", async () => {
     fonts.declare("normal", "400", "loaded")
-    fonts.complete = true
     const { isMeasuredWithDiagramFont } = await importWithFonts()
     expect(isMeasuredWithDiagramFont(REGULAR, "Student")).toBe(true)
     expect(isMeasuredWithDiagramFont(ITALIC, "Student")).toBe(false)
@@ -117,67 +105,42 @@ describe("isMeasuredWithDiagramFont", () => {
 
   it("accepts a face whose weight range covers the measured weight", async () => {
     fonts.declare("normal", "100 900", "loaded")
-    fonts.complete = true
     const { isMeasuredWithDiagramFont } = await importWithFonts()
     expect(
       isMeasuredWithDiagramFont(`600 12px ${FONT_FAMILY}`, "Student")
     ).toBe(true)
   })
 
-  it("ignores a host's face of a fallback family that failed", async () => {
-    // Chromium's `check` is false for the whole stack once a face of any
-    // family in it failed, such as a host `Inter` it tried for a glyph.
+  it("counts widths while unrelated host fonts are loading or failed", async () => {
     fonts.declare("normal", "400", "loaded")
-    fonts.faces.push({
-      family: "Inter",
-      style: "normal",
-      weight: "400",
-      status: "error",
-    })
-    fonts.check.mockImplementation((font: string) => !/,\s*Inter\b/.test(font))
-    const { isMeasuredWithDiagramFont } = await importWithFonts()
-    expect(isMeasuredWithDiagramFont(REGULAR, "Student")).toBe(true)
-    expect(fonts.check).toHaveBeenCalledWith(
-      '400 16px "Apollon Inter"',
-      "Student"
+    fonts.faces.push(
+      { family: "Inter", style: "normal", weight: "400", status: "loading" },
+      { family: "inter", style: "normal", weight: "700", status: "error" }
     )
-  })
-
-  it("waits while a face of a fallback family is still loading", async () => {
-    fonts.declare("normal", "400", "loaded")
-    fonts.complete = true
-    const host = {
-      family: "Inter",
-      style: "normal",
-      weight: "400",
-      status: "loading",
-    }
-    fonts.faces.push(host)
     const { isMeasuredWithDiagramFont } = await importWithFonts()
-    expect(isMeasuredWithDiagramFont(REGULAR, "Student")).toBe(false)
-    host.status = "error"
     expect(isMeasuredWithDiagramFont(REGULAR, "Student")).toBe(true)
   })
 
   it("is false for a font that doesn't lead with the diagram font", async () => {
     fonts.declare("normal", "400", "loaded")
-    fonts.complete = true
     const { isMeasuredWithDiagramFont } = await importWithFonts()
     expect(isMeasuredWithDiagramFont("400 16px Arial", "Student")).toBe(false)
   })
 })
 
 describe("requestFont", () => {
-  it("asks the browser for each font and text once, failed or not", async () => {
+  it("asks the browser for each owned face once", async () => {
+    fonts.declare()
+    fonts.declare("italic", "400")
     const { requestFont } = await importWithFonts()
     requestFont(REGULAR, "Student")
     requestFont(REGULAR, "Student")
     fonts.finish("error")
     requestFont(REGULAR, "Student")
     expect(fonts.load).toHaveBeenCalledTimes(1)
-    expect(fonts.load).toHaveBeenCalledWith(REGULAR, "Student")
+    expect(fonts.load).toHaveBeenCalledWith('normal 400 16px "Apollon Inter"')
 
-    requestFont(REGULAR, "Course")
+    requestFont(ITALIC, "Student")
     expect(fonts.load).toHaveBeenCalledTimes(2)
   })
 })
@@ -254,7 +217,7 @@ describe("useLabelWidth", () => {
     // The setup's canvas mock measures 8px per character.
     expect(result.current.maxWidth).toBe("+ enroll(course: Course)".length * 8)
     expect(result.current.measuredWithDiagramFont).toBe(false)
-    expect(fonts.load).toHaveBeenCalledWith(ITALIC, "+ enroll(course: Course)")
+    expect(fonts.load).toHaveBeenCalledWith('italic 400 16px "Apollon Inter"')
 
     act(() => fonts.finish("loaded"))
     expect(result.current.measuredWithDiagramFont).toBe(true)

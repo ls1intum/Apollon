@@ -17,16 +17,19 @@ const svgFontStyles = `
 
 type SvgExportMode = "web" | "compat"
 
-type ExportFilterOptions = {
+export type ExportFilterOptions = {
   include?: string[]
   exclude?: string[]
   svgMode?: SvgExportMode
 }
 
-function shouldRenderElement(
-  elementId: string | null,
+export const DIAGRAM_ELEMENT_SELECTOR = ".react-flow__node, .react-flow__edge"
+
+export function shouldRenderElement(
+  element: Element | null,
   options?: ExportFilterOptions
 ): boolean {
+  const elementId = element?.getAttribute("data-id") || element?.id
   if (!elementId) {
     return true
   }
@@ -50,14 +53,11 @@ export function filterRenderedElements(
     return
   }
 
-  container
-    .querySelectorAll(".react-flow__node, .react-flow__edge")
-    .forEach((element) => {
-      const elementId = element.getAttribute("data-id") || element.id || null
-      if (!shouldRenderElement(elementId, options)) {
-        element.remove()
-      }
-    })
+  container.querySelectorAll(DIAGRAM_ELEMENT_SELECTOR).forEach((element) => {
+    if (!shouldRenderElement(element, options)) {
+      element.remove()
+    }
+  })
 }
 
 export const getSVG = (

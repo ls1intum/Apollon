@@ -3,19 +3,35 @@ import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { join } from "node:path"
 
-// The heavy editor App can't mount in this jsdom unit env (it pulls the full
-// component tree), so stub it out: exportModelAsSvg's concern under test is the
-// off-screen mount's STYLE lifecycle — inject the layout CSS so a headless
-// consumer needs no stylesheet, then remove it on EVERY exit path. The
-// stub never signals React Flow init, so the export takes its timeout -> reject
-// path, which is exactly the non-success teardown the leak fix has to cover.
-vi.mock("@/App", () => ({ AppWithProvider: () => null }))
+// Replace the React Flow mount with the minimum SVG surface the exporter reads.
+const appStub = vi.hoisted(() => ({ markup: "" }))
+vi.mock("@/App", async () => {
+  const { createElement, useEffect } = await import("react")
+  return {
+    AppWithProvider: ({
+      onReactFlowInit,
+    }: {
+      onReactFlowInit: (instance: object) => void
+    }) => {
+      useEffect(() => {
+        if (appStub.markup) {
+          onReactFlowInit({ screenToFlowPosition: (point: object) => point })
+        }
+      }, [onReactFlowInit])
+      return createElement("div", {
+        className: "react-flow__viewport",
+        dangerouslySetInnerHTML: { __html: appStub.markup },
+      })
+    },
+  }
+})
 
-// Sentinel for the injected layout CSS. Vitest returns "" for `?inline` CSS, so
-// the real EXPORT_LAYOUT_CSS is empty here — mocking it lets the test prove
-// exportModelAsSvg actually injects it.
+// The real inline CSS is empty in Vitest. Keep the actual font discovery.
 const LAYOUT_SENTINEL = "/* export-layout-sentinel */ .react-flow__node {}"
-vi.mock("@/utils/exportStyles", () => ({ EXPORT_LAYOUT_CSS: LAYOUT_SENTINEL }))
+vi.mock("@/utils/exportStyles", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/exportStyles")>()),
+  EXPORT_LAYOUT_CSS: LAYOUT_SENTINEL,
+}))
 
 import { ApollonEditor } from "@/apollon-editor"
 import { importDiagram } from "@/utils/versionConverter"
@@ -36,8 +52,56 @@ const model = importDiagram(
 )
 
 describe("self-contained headless export", () => {
-  afterEach(() =>
+  afterEach(() => {
     document.head.querySelectorAll(STYLE).forEach((el) => el.remove())
+    delete (document as { fonts?: unknown }).fonts
+    appStub.markup = ""
+    vi.unstubAllGlobals()
+  })
+
+  it.each([{ include: ["plain"] }, { exclude: ["abstract"] }])(
+    "exports the selected content when the omitted face fails (%o)",
+    async (filter) => {
+      appStub.markup = `
+        <div class="react-flow__node" data-id="plain">
+          <svg width="100" height="50"><text style="font-weight: 400">Plain Student</text></svg>
+        </div>
+        <div class="react-flow__node" data-id="abstract">
+          <svg width="100" height="50"><text style="font-style: italic">Abstract Student</text></svg>
+        </div>`
+      const regular = {
+        family: "Apollon Inter",
+        style: "normal",
+        weight: "400",
+        status: "loaded",
+      }
+      const italic = { ...regular, style: "italic", status: "error" }
+      const fonts = Object.assign([regular, italic], {
+        load: async () => {
+          throw new Error("Italic face unavailable")
+        },
+      })
+      Object.defineProperty(document, "fonts", {
+        configurable: true,
+        value: fonts,
+      })
+      vi.stubGlobal("FontFace", class {})
+      vi.stubGlobal(
+        "fetch",
+        async (url: string) =>
+          new Response(readFileSync(join(import.meta.dirname, "../..", url)))
+      )
+
+      const { svg } = await ApollonEditor.exportModelAsSvg(
+        { ...model, edges: [] },
+        { ...filter, svgMode: "compat" }
+      )
+
+      expect(svg).toContain("Plain Student")
+      expect(svg).not.toContain("Abstract Student")
+      expect(svg.match(/@font-face/g)).toHaveLength(1)
+      expect(svg).not.toContain("font-style: italic")
+    }
   )
 
   it("injects the export CSS into <head> during export and removes it on exit", async () => {

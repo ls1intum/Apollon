@@ -2,7 +2,11 @@ import { test, expect, type Page } from "@playwright/test"
 import * as fs from "node:fs"
 import * as path from "node:path"
 import { fileURLToPath } from "node:url"
-import { openFixtureInLocalEditor, waitForCanvasReady } from "../helpers/canvas"
+import {
+  injectFixtureIntoLocalStorage,
+  openFixtureInLocalEditor,
+  waitForCanvasReady,
+} from "../helpers/canvas"
 
 /**
  * A host that loads the font-free `editor.css` declares none of the editor's
@@ -214,4 +218,186 @@ test.describe("Diagram font on demand", () => {
       }, growingClass.id as string)
     await expect.poll(savedClassWidth).toBe(550)
   })
+})
+
+test.describe("Export font readiness", () => {
+  async function chooseExport(page: Page, name: string) {
+    await page.getByRole("button", { name: "File" }).click()
+    await page.getByRole("menuitem", { name }).click()
+  }
+
+  test("a failed required face reports why each download cannot proceed", async ({
+    page,
+  }) => {
+    await page.route(/\/inter-700-italic[^/]*\.woff2$/, (route) =>
+      route.abort("failed")
+    )
+    await openFixtureInLocalEditor(page, growingClass)
+    const downloads: string[] = []
+    page.on("download", (download) =>
+      downloads.push(download.suggestedFilename())
+    )
+
+    const failure = page.getByText("The diagram font could not be loaded.", {
+      exact: false,
+    })
+    for (const [index, format] of [
+      "As SVG",
+      "As PNG (White Background)",
+      "As PDF",
+      "As PPTX (Presentation)",
+    ].entries()) {
+      await chooseExport(page, format)
+      if (format.includes("PPTX")) {
+        await page.getByRole("button", { name: "Export", exact: true }).click()
+      }
+      await expect(failure.nth(index)).toBeVisible()
+    }
+    expect(downloads).toEqual([])
+  })
+
+  for (const extension of ["woff2", "js"]) {
+    test(`a stalled required ${extension} request fails compat export within the bound`, async ({
+      page,
+    }) => {
+      let release!: () => void
+      const stalled = new Promise<void>((resolve) => (release = resolve))
+      const faceRequest = new RegExp(`/inter-700-italic[^/]*\\.${extension}$`)
+      await page.route(faceRequest, async (route) => {
+        await stalled
+        await route.abort()
+      })
+      const downloads: string[] = []
+      page.on("download", (download) =>
+        downloads.push(download.suggestedFilename())
+      )
+      try {
+        const requested = page.waitForRequest(faceRequest)
+        await openFixtureInLocalEditor(page, growingClass)
+        await chooseExport(page, "As SVG")
+        await requested
+        await expect(
+          page.getByText("The diagram font took too long to load.", {
+            exact: false,
+          })
+        ).toBeVisible({ timeout: 6500 })
+        expect(downloads).toEqual([])
+      } finally {
+        release()
+      }
+    })
+  }
+
+  test("a stalled face is harmless when the diagram only uses glyph fallback", async ({
+    page,
+  }) => {
+    const fixture = structuredClone(growingClass) as typeof growingClass & {
+      nodes: {
+        data: {
+          name: string
+          isAbstract: boolean
+          attributes: unknown[]
+          methods: unknown[]
+        }
+      }[]
+    }
+    const label = "學".repeat(30)
+    fixture.nodes = [fixture.nodes[0]]
+    fixture.nodes[0].data = {
+      name: label,
+      isAbstract: false,
+      attributes: [],
+      methods: [],
+    }
+    const fontUrl = /\/inter-\d+-[^/]*\.woff2$/
+    let release!: () => void
+    const stalled = new Promise<void>((resolve) => (release = resolve))
+    await page.route(fontUrl, async (route) => {
+      await stalled
+      await route.abort()
+    })
+
+    try {
+      const requested = page.waitForRequest(fontUrl)
+      await injectFixtureIntoLocalStorage(page, fixture)
+      await page.goto(`/local/${fixture.id as string}`, {
+        waitUntil: "domcontentloaded",
+      })
+      await requested
+      await page.locator(".react-flow__node").first().waitFor()
+      const downloadPromise = page.waitForEvent("download", { timeout: 4000 })
+      await chooseExport(page, "As SVG")
+      const download = await downloadPromise
+      const svg = fs.readFileSync((await download.path())!, "utf8")
+      expect(svg).toContain(label)
+      expect(svg).not.toContain("data-apollon-fonts")
+      await expect
+        .poll(() =>
+          page.evaluate((modelId) => {
+            const raw = localStorage.getItem("persistenceModelStore")
+            return raw
+              ? JSON.parse(raw).state.models?.[modelId]?.model?.nodes[0]?.width
+              : undefined
+          }, fixture.id as string)
+        )
+        .toBeGreaterThan(160)
+    } finally {
+      release()
+    }
+  })
+
+  for (const family of ["Inter", "inter"]) {
+    test(`glyph fallback can be saved and exported while host ${family} is loading`, async ({
+      page,
+    }) => {
+      const fixture = structuredClone(growingClass) as typeof growingClass & {
+        nodes: { data: { name: string } }[]
+      }
+      fixture.nodes[0].data.name += " 學"
+      const hostUrl = "**/host-inter-pending.woff2"
+      let release!: () => void
+      const stalled = new Promise<void>((resolve) => (release = resolve))
+      await page.route(hostUrl, async (route) => {
+        await stalled
+        await route.abort()
+      })
+      await page.addInitScript((family) => {
+        const face = new FontFace(family, 'url("/host-inter-pending.woff2")', {
+          unicodeRange: "U+5B78",
+        })
+        document.fonts.add(face)
+        void face.load().catch(() => undefined)
+      }, family)
+
+      try {
+        const hostRequest = page.waitForRequest(hostUrl)
+        await injectFixtureIntoLocalStorage(page, fixture)
+        await page.goto(`/local/${fixture.id as string}`, {
+          waitUntil: "domcontentloaded",
+        })
+        await hostRequest
+        await page.locator(".react-flow__node").first().waitFor()
+        const downloadPromise = page.waitForEvent("download", { timeout: 4000 })
+        await chooseExport(page, "As SVG")
+        const download = await downloadPromise
+        expect(fs.readFileSync((await download.path())!, "utf8")).toContain(
+          "學"
+        )
+        await expect
+          .poll(() =>
+            page.evaluate((modelId) => {
+              const raw = localStorage.getItem("persistenceModelStore")
+              return raw
+                ? JSON.parse(raw).state.models?.[modelId]?.model?.nodes[0]
+                    ?.width
+                : undefined
+            }, fixture.id as string)
+          )
+          .toBeGreaterThan(160)
+        expect(await page.evaluate(() => document.fonts.status)).toBe("loading")
+      } finally {
+        release()
+      }
+    })
+  }
 })

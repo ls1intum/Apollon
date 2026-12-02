@@ -77,7 +77,11 @@ import {
 import * as Y from "yjs"
 import { StoreApi } from "zustand"
 import * as Apollon from "./typings"
-import { loadDiagramFonts } from "./fonts/diagramFont"
+import {
+  diagramFontFaces,
+  fontFaceSet,
+  prepareDiagramFonts,
+} from "./fonts/diagramFont"
 import { diagramFontNeeds } from "./fonts/diagramFontNeeds"
 import { getAssessmentElementCenter } from "./utils/assessmentFocus"
 
@@ -699,15 +703,14 @@ export class ApollonEditor {
     // be discarded before it applies. Removed in the `finally` below. Inert
     // under jsdom (no layout engine), so the server export stays byte-stable.
     let exportStyleEl: HTMLStyleElement | undefined
-    const fontNeeds = diagramFontNeeds(model.nodes ?? [], model.edges ?? [])
-    try {
-      const { EXPORT_LAYOUT_CSS } = await import("./utils/exportStyles")
+    const exportLayout = await import("./utils/exportStyles").catch(
+      () => undefined
+    )
+    if (exportLayout) {
       exportStyleEl = document.createElement("style")
       exportStyleEl.setAttribute("data-apollon-export-styles", "")
-      exportStyleEl.textContent = EXPORT_LAYOUT_CSS
+      exportStyleEl.textContent = exportLayout.EXPORT_LAYOUT_CSS
       document.head.appendChild(exportStyleEl)
-    } catch {
-      // Best-effort: missing CSS only degrades fidelity, never aborts export.
     }
 
     const ydoc = new Y.Doc()
@@ -796,54 +799,48 @@ export class ApollonEditor {
         throw new Error("React Flow instance not initialized")
       }
 
-      // Wait for webfonts to load before we measure: canvas text measurement
-      // (used by the wrap layout) otherwise falls back to the generic-family
-      // metrics and the exported SVG's wrap decisions would drift from the
-      // on-screen render. Load each Inter face the diagram's text uses —
-      // `document.fonts.ready` alone would not wait for a face until a glyph
-      // requests it — then await `ready` for any other pending faces. The italic
-      // faces back abstract classes/methods and «include»/«extend». Best-effort
-      // throughout (older browsers / jsdom may lack `document.fonts`).
-      // A stalled face chunk or font request must not hold the export: after
-      // 5 s it goes ahead with whatever faces have loaded.
-      let fontTimeout: ReturnType<typeof setTimeout> | undefined
-      await Promise.race([
-        (async () => {
-          await loadDiagramFonts(fontNeeds)
-          if (typeof document !== "undefined" && document.fonts?.ready) {
-            await document.fonts.ready.catch(() => {})
-          }
-        })(),
+      const nextPaint = () =>
         new Promise<void>((resolve) => {
-          fontTimeout = setTimeout(resolve, 5000)
-        }),
-      ]).finally(() => clearTimeout(fontTimeout))
-
-      // Let React Flow publish its measured handles before awaiting the exact
-      // solve that consumes them.
-      await new Promise<void>((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-      })
-
-      if (model.edges.length > 0) {
-        await Promise.race([
-          edgeGeometryStore.getState().waitForSettled(routingGeneration),
-          new Promise<never>((_, reject) => {
-            setTimeout(
-              () =>
-                reject(new Error("Edge geometry did not settle before export")),
-              3000
-            )
-          }),
-        ])
-        // waitForSettled resolves when the store accepts the routes, but React
-        // Flow paints the edge paths into the DOM one commit later (edges sync
-        // through a passive effect). Flush a frame before measuring bounds, or a
-        // route that bows outside the node-rect union gets clipped on export.
-        await new Promise<void>((resolve) => {
           requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
         })
+      const waitForRoutes = async (afterGeneration?: number) => {
+        if (model.edges.length === 0) return
+        let routeTimeout: ReturnType<typeof setTimeout> | undefined
+        try {
+          await Promise.race([
+            edgeGeometryStore.getState().waitForSettled(afterGeneration),
+            new Promise<never>((_, reject) => {
+              routeTimeout = setTimeout(
+                () =>
+                  reject(
+                    new Error("Edge geometry did not settle before export")
+                  ),
+                3000
+              )
+            }),
+          ])
+          // The accepted routes reach the DOM in a subsequent React commit.
+          await nextPaint()
+        } finally {
+          clearTimeout(routeTimeout)
+        }
       }
+
+      // Let the first render reveal its labels, including routed edge labels.
+      await nextPaint()
+      await waitForRoutes(routingGeneration)
+      const faces =
+        fontFaceSet() && exportLayout
+          ? exportLayout.renderedDiagramFaces(container, options)
+          : diagramFontFaces(diagramFontNeeds(model.nodes, model.edges).italic)
+      const fontFaceCss = await prepareDiagramFonts(
+        faces,
+        options?.svgMode === "compat"
+      )
+      // A face arriving invalidates the provisional measurements. Give React
+      // Flow time to publish the final sizes and any routes that depend on them.
+      await nextPaint()
+      await waitForRoutes()
 
       filterRenderedElements(container, options)
 
@@ -855,21 +852,6 @@ export class ApollonEditor {
         y: bounds.y - margin,
         width: bounds.width + margin * 2,
         height: bounds.height + margin * 2,
-      }
-
-      // Compat exports embed the Inter faces the diagram uses as base64
-      // @font-face, so the file renders in Inter wherever it is opened.
-      let fontFaceCss: string | undefined
-      if (options?.svgMode === "compat") {
-        try {
-          const { embeddedDiagramFontCss } =
-            await import("./fonts/diagramFontEmbedding")
-          fontFaceCss = await embeddedDiagramFontCss(fontNeeds)
-        } catch {
-          // Best-effort: a failed font-chunk load must not abort the export
-          // (the SVG still names the Inter family).
-          fontFaceCss = undefined
-        }
       }
 
       const svgString = getSVG(container, clip, options, fontFaceCss)

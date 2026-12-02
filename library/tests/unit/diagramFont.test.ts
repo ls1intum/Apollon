@@ -15,9 +15,13 @@ class FakeFontFace {
     readonly source: string,
     readonly descriptors: FontFaceDescriptors
   ) {}
-  load() {
-    this.status = "loaded"
-    return Promise.resolve(this)
+
+  get style() {
+    return this.descriptors.style
+  }
+
+  get weight() {
+    return this.descriptors.weight
   }
 }
 
@@ -25,13 +29,19 @@ class FakeFontFaceSet extends EventTarget {
   [Symbol.iterator]() {
     return this.faces[Symbol.iterator]()
   }
-  faces: { family: string }[] = []
-  add = vi.fn((face: { family: string }) => {
+  faces: FakeFontFace[] = []
+  add = vi.fn((face: FakeFontFace) => {
     this.faces.push(face)
     return this
   })
-  load = vi.fn(() => Promise.resolve([]))
-  check = vi.fn(() => true)
+  load = vi.fn(async (font: string) => {
+    const matches = this.faces.filter(
+      ({ family, style, weight }) =>
+        font === `${style} ${weight} 16px "${family}"`
+    )
+    for (const face of matches) face.status = "loaded"
+    return matches
+  })
 }
 
 let fonts: FakeFontFaceSet
@@ -86,116 +96,77 @@ describe("diagramFaceOf", () => {
   })
 })
 
-describe("requestDiagramFace", () => {
-  it("registers the face a font draws with, once", async () => {
-    const { requestDiagramFace } = await importRegistry()
-
-    const pending = requestDiagramFace(`700 16px ${FONT_FAMILY}`)
-    expect(pending).toBeInstanceOf(Promise)
-    await pending
-    expect(added()).toEqual(["normal 700"])
-
-    // Loaded: nothing left to wait for, and nothing registered twice.
-    expect(requestDiagramFace(`700 16px ${FONT_FAMILY}`)).toBeUndefined()
-    expect(fonts.add).toHaveBeenCalledTimes(1)
-
-    await requestDiagramFace(`italic 400 16px ${FONT_FAMILY}`)
-    expect(added().sort()).toEqual(["italic 400", "normal 700"])
-  })
-
-  it("registers nothing when the editor's stylesheet declares the faces", async () => {
-    fonts.faces.push({ family: '"Apollon Inter"' })
-    const { requestDiagramFace } = await importRegistry()
-    expect(requestDiagramFace(`400 16px ${FONT_FAMILY}`)).toBeUndefined()
-    expect(fonts.add).not.toHaveBeenCalled()
-  })
-
-  it("ignores a host's own Inter and registers the bundled face", async () => {
-    fonts.faces.push({ family: "Inter" })
-    const { requestDiagramFace } = await importRegistry()
-    await requestDiagramFace(`400 16px ${FONT_FAMILY}`)
-    expect(added()).toEqual(["normal 400"])
-    expect((fonts.add.mock.calls[0][0] as unknown as FakeFontFace).family).toBe(
-      "Apollon Inter"
-    )
-  })
-
-  it("registers nothing for a font that isn't the diagram font", async () => {
-    const { requestDiagramFace } = await importRegistry()
-    expect(requestDiagramFace("400 16px Arial")).toBeUndefined()
-    expect(fonts.add).not.toHaveBeenCalled()
-  })
-})
-
-describe("loadDiagramFonts", () => {
-  it("loads regular and bold, and italic only when the diagram uses it", async () => {
-    const { loadDiagramFonts } = await importRegistry()
-
-    await loadDiagramFonts({ italic: false })
-    expect(added().sort()).toEqual(["normal 400", "normal 700"])
-
-    await loadDiagramFonts({ italic: true })
-    expect(added().sort()).toEqual([
-      "italic 400",
-      "italic 700",
-      "normal 400",
-      "normal 700",
+describe("loadDiagramFace", () => {
+  it("uses the same load for live text measurement and export", async () => {
+    const { loadDiagramFace, diagramFontFaces, prepareDiagramFonts } =
+      await importRegistry()
+    const bold = { weight: 700, style: "normal" } as const
+    const loading = loadDiagramFace(bold)
+    await Promise.all([
+      loading,
+      prepareDiagramFonts(diagramFontFaces(false), false),
     ])
+    expect(added().sort()).toEqual(["normal 400", "normal 700"])
+    expect(fonts.load).toHaveBeenCalledTimes(2)
   })
 
-  it("still asks the browser to load the faces the stylesheet declares", async () => {
-    fonts.faces.push({ family: "Apollon Inter" })
-    const { loadDiagramFonts } = await importRegistry()
-    await loadDiagramFonts({ italic: false })
+  it("loads faces declared by the stylesheet and ignores host faces", async () => {
+    const host = new FakeFontFace("inter", "", {
+      style: "normal",
+      weight: "400",
+    })
+    const declared = new FakeFontFace("Apollon Inter", "", {
+      style: "normal",
+      weight: "400",
+    })
+    fonts.faces.push(host, declared)
+    const { loadDiagramFace } = await importRegistry()
+    await loadDiagramFace({ style: "normal", weight: 400 })
     expect(fonts.add).not.toHaveBeenCalled()
-    expect(fonts.load).toHaveBeenCalledWith('normal 400 16px "Apollon Inter"')
-  })
-
-  it("never asks the browser for a host's own Inter", async () => {
-    const { loadDiagramFonts } = await importRegistry()
-    await loadDiagramFonts({ italic: true })
-    expect(fonts.load).toHaveBeenCalledTimes(4)
-    for (const [font] of fonts.load.mock.calls as unknown as [string][])
-      expect(font).toMatch(/16px "Apollon Inter"$/)
+    expect(declared.status).toBe("loaded")
+    expect(host.status).toBe("unloaded")
   })
 })
 
-describe("embeddedDiagramFontCss", () => {
-  it("embeds just the faces the diagram uses, as data URLs", async () => {
-    // Vitest resolves `?url` to a path under the library root; serve it from
-    // disk, as a host's server would.
+describe("prepareDiagramFonts", () => {
+  it("embeds regular and bold, and italic only where needed", async () => {
+    // Serve the emitted asset URL as a host would.
     vi.stubGlobal("fetch", async (url: string) => {
       return new Response(readFileSync(join(import.meta.dirname, "../..", url)))
     })
-    await importRegistry()
-    const { embeddedDiagramFontCss } =
-      await import("@/fonts/diagramFontEmbedding")
-    const css = await embeddedDiagramFontCss({ italic: false })
+    const { diagramFontFaces, prepareDiagramFonts } = await importRegistry()
+    const css = await prepareDiagramFonts(diagramFontFaces(false), true)
 
-    expect(css.match(/@font-face/g)).toHaveLength(2)
+    expect(css?.match(/@font-face/g)).toHaveLength(2)
     expect(css).toContain("font-weight: 400")
     expect(css).toContain("font-weight: 700")
     expect(css).not.toContain("font-style: italic")
     expect(
-      css.match(/url\(data:font\/woff2;base64,[A-Za-z0-9+/=]+\)/g)
+      css?.match(/url\(data:font\/woff2;base64,[A-Za-z0-9+/=]+\)/g)
     ).toHaveLength(2)
 
-    const withItalic = await embeddedDiagramFontCss({ italic: true })
-    expect(withItalic.match(/@font-face/g)).toHaveLength(4)
+    const withItalic = await prepareDiagramFonts(diagramFontFaces(true), true)
+    expect(withItalic?.match(/@font-face/g)).toHaveLength(4)
   })
 
-  it("still embeds the faces that loaded when one fails", async () => {
+  it("reports failure when the font set returns no required face", async () => {
+    fonts.load.mockResolvedValue([])
+    const { diagramFontFaces, prepareDiagramFonts } = await importRegistry()
+    await expect(
+      prepareDiagramFonts(diagramFontFaces(false), false)
+    ).rejects.toThrow("The diagram font could not be loaded")
+  })
+
+  it("rejects rather than embedding a partial set of faces", async () => {
     vi.stubGlobal("fetch", async (url: string) =>
       url.includes("700-italic")
         ? new Response(null, { status: 503 })
         : new Response(readFileSync(join(import.meta.dirname, "../..", url)))
     )
-    await importRegistry()
-    const { embeddedDiagramFontCss } =
-      await import("@/fonts/diagramFontEmbedding")
-    const css = await embeddedDiagramFontCss({ italic: true })
-    expect(css.match(/@font-face/g)).toHaveLength(3)
-    expect(css).not.toMatch(/font-style: italic;\s*font-weight: 700/)
+    const { diagramFontFaces, prepareDiagramFonts } = await importRegistry()
+    await expect(
+      prepareDiagramFonts(diagramFontFaces(true), true)
+    ).rejects.toThrow("The diagram font could not be loaded")
   })
 })
 

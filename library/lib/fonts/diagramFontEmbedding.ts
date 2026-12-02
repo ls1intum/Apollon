@@ -1,14 +1,5 @@
 import { DIAGRAM_FONT_FAMILY } from "@/fontStack"
-import { INTER_FACES, type InterFace } from "./interFaces"
-import type { DiagramFontNeeds } from "./diagramFont"
-
-// Only standalone SVG exports embed the font, so this lives apart from the
-// registry and loads with the export.
-
-type FaceStyle = InterFace["style"]
-
-const facesFor = (styles: readonly FaceStyle[]): InterFace[] =>
-  INTER_FACES.filter((face) => styles.includes(face.style))
+import type { InterFace } from "./interFaces"
 
 const toBase64 = (bytes: Uint8Array): string => {
   let binary = ""
@@ -20,8 +11,7 @@ const toBase64 = (bytes: Uint8Array): string => {
 }
 
 /** The face's file as a `data:` URL, fetching it when the build emitted a file. */
-const dataUrlOf = async (face: InterFace): Promise<string> => {
-  const { default: url } = await face.load()
+const dataUrlOf = async (url: string): Promise<string> => {
   if (url.startsWith("data:")) return url
   const response = await fetch(url)
   if (!response.ok) throw new Error(`Failed to load font ${url}`)
@@ -34,22 +24,19 @@ const dataUrlOf = async (face: InterFace): Promise<string> => {
  * standalone SVG renders in Inter wherever it is opened.
  */
 export const embeddedDiagramFontCss = async (
-  needs: DiagramFontNeeds
+  faces: readonly InterFace[],
+  sourceOf: (face: InterFace) => Promise<string>
 ): Promise<string> => {
-  const styles: FaceStyle[] = needs.italic ? ["normal", "italic"] : ["normal"]
-  // A face that fails to load is left out; the others are still embedded.
-  const rules = await Promise.allSettled(
-    facesFor(styles).map(
+  const rules = await Promise.all(
+    faces.map(
       async (face) => `@font-face {
   font-family: "${DIAGRAM_FONT_FAMILY}";
   font-style: ${face.style};
   font-weight: ${face.weight};
   font-display: swap;
-  src: url(${await dataUrlOf(face)}) format("woff2");
+  src: url(${await dataUrlOf(await sourceOf(face))}) format("woff2");
 }`
     )
   )
-  return rules
-    .flatMap((rule) => (rule.status === "fulfilled" ? [rule.value] : []))
-    .join("\n")
+  return rules.join("\n")
 }
