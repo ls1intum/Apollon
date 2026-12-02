@@ -64,6 +64,7 @@ const sourceOf = (entry: InterFace): Promise<string> => {
   if (!source) {
     source = entry.load().then(({ default: url }) => url)
     sources.set(entry, source)
+    void source.catch(() => sources.delete(entry))
   }
   return source
 }
@@ -78,15 +79,18 @@ const coversWeight = (descriptor: string, weight: number): boolean => {
 }
 
 const findFace = (fonts: FontFaceSet, entry: DiagramFace) => {
+  let match: FontFace | undefined
   for (const face of fonts) {
     if (
       unquote(face.family) === DIAGRAM_FONT_FAMILY &&
       face.style === entry.style &&
       coversWeight(face.weight, entry.weight)
     )
-      return face
+      // Programmatically registered faces follow stylesheet faces in the set.
+      // A replacement for a failed CSS face must be the one we measure with.
+      match = face
   }
-  return undefined
+  return match
 }
 
 /** A pure read for measurements made during render. */
@@ -118,7 +122,8 @@ export const loadDiagramFace = (entry: DiagramFace): Promise<void> => {
 
   const load = (async () => {
     let face = findFace(fonts, entry)
-    if (!face) {
+    if (!face || face.status === "error") {
+      const failedFace = face
       const url = await sourceOf(descriptor)
       face = new FontFace(
         DIAGRAM_FONT_FAMILY,
@@ -129,6 +134,14 @@ export const loadDiagramFace = (entry: DiagramFace): Promise<void> => {
           display: "swap",
         }
       )
+      if (failedFace) {
+        // A FontFace in the error state cannot be loaded again, and CSS faces
+        // cannot be removed. Load just the replacement before registering it.
+        await face.load()
+        fonts.delete(failedFace)
+        fonts.add(face)
+        return
+      }
       fonts.add(face)
     }
     if (face.status === "loaded") return
@@ -141,7 +154,10 @@ export const loadDiagramFace = (entry: DiagramFace): Promise<void> => {
     }
   })()
   entries.set(descriptor, load)
-  void load.then(notifyFontLoad, notifyFontLoad)
+  void load.then(notifyFontLoad, () => {
+    entries.delete(descriptor)
+    notifyFontLoad()
+  })
   return load
 }
 
@@ -185,7 +201,7 @@ export const prepareDiagramFonts = async (
   } catch (error) {
     if (error instanceof DiagramFontError) throw error
     throw new DiagramFontError(
-      "The diagram font could not be loaded. Reload the page and try again.",
+      "The diagram font could not be loaded. Please try again.",
       error
     )
   } finally {

@@ -23,7 +23,7 @@ import {
   viewChild,
 } from "@angular/core"
 import { ApollonEditor, type UMLModel } from "@tumaet/apollon"
-import "@tumaet/apollon/editor.css"
+import "@tumaet/apollon/style.css"
 
 @Component({
   selector: "app-diagram-editor",

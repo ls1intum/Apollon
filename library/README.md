@@ -53,7 +53,7 @@ npm install @tumaet/apollon react react-dom @xyflow/react yjs y-protocols
 
 ```ts
 import { ApollonEditor } from "@tumaet/apollon"
-import "@tumaet/apollon/editor.css"
+import "@tumaet/apollon/style.css"
 ```
 
 Apollon ships **one** build with every runtime dependency left external — the React family (`react`, `react-dom`, `@xyflow/react`), the CRDT singletons (`yjs`, `y-protocols`), and Apollon's own UI deps (`@base-ui/react`, `lucide-react`, `@dnd-kit`, `zustand`, `@chenglou/pretext`), which arrive transitively when you install the package. Your bundler resolves and de-duplicates each one against your app's `node_modules`, and your bundle analyzer / SBOM tooling sees them as the real packages they are — never a copy inlined invisibly into one chunk. This works from any framework with a bundler (Angular, Vue, Svelte, React).
@@ -84,7 +84,7 @@ Import the `<Apollon>` component, hooks, and provider from the same entry: `impo
 
 ```ts
 import { ApollonEditor, UMLDiagramType } from "@tumaet/apollon"
-import "@tumaet/apollon/editor.css"
+import "@tumaet/apollon/style.css"
 
 const container = document.getElementById("apollon")
 if (!container) throw new Error("#apollon container missing")
@@ -114,7 +114,7 @@ Render the `<Apollon>` component from `@tumaet/apollon`. It owns the editor's li
 ```tsx
 import { Apollon } from "@tumaet/apollon"
 import type { UMLModel } from "@tumaet/apollon"
-import "@tumaet/apollon/editor.css"
+import "@tumaet/apollon/style.css"
 
 export function DiagramEditor({ initialModel }: { initialModel?: UMLModel }) {
   return (
@@ -147,7 +147,7 @@ import {
   viewChild,
 } from "@angular/core"
 import { ApollonEditor, type UMLModel } from "@tumaet/apollon"
-import "@tumaet/apollon/editor.css"
+import "@tumaet/apollon/style.css"
 
 @Component({
   selector: "app-diagram-editor",

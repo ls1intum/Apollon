@@ -30,8 +30,8 @@ You provide the DOM one of two ways.
 | Reference        | the standalone server (below)         | [recipe below](#render-in-a-real-browser-playwright--puppeteer) |
 
 If you already run Playwright/Puppeteer, the browser path is the least code: the
-export injects the layout CSS and loads the Inter faces it needs itself, so
-**you do not import a stylesheet or wait on fonts** — see
+export injects the layout CSS and the Inter font it needs itself, so **you do
+not import `style.css` or wait on fonts** — see
 [below](#render-in-a-real-browser-playwright--puppeteer). The jsdom path avoids
 shipping a browser but needs the setup in the next sections.
 
@@ -177,10 +177,10 @@ The `compat` SVG is self-contained. To rasterise:
 
 When you want pixel-exact parity with the editor — or you already drive a
 browser — this is the simplest path. The export is **self-contained**:
-`exportModelAsSvg` injects the layout CSS into its off-screen mount, loads the
-bundled Inter faces the diagram's text uses, and waits for them before
-measuring. You do **not** import `@tumaet/apollon/editor.css`, pre-seed handles,
-or `await document.fonts.ready` yourself.
+`exportModelAsSvg` injects the layout CSS and the bundled Inter `@font-face` it
+needs into its off-screen mount and waits for the font before measuring. You do
+**not** import `@tumaet/apollon/style.css`, pre-seed handles, or
+`await document.fonts.ready` yourself.
 
 ```js
 import { chromium } from "playwright"

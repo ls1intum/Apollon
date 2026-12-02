@@ -47,7 +47,7 @@ Import the `<Apollon>` component from `@tumaet/apollon` (see
 
 ```tsx
 import { Apollon } from "@tumaet/apollon"
-import "@tumaet/apollon/editor.css"
+import "@tumaet/apollon/style.css"
 
 export function Diagram() {
   return <Apollon style={{ height: 600 }} />
@@ -70,7 +70,7 @@ directly. Give it a sized container:
 
 ```ts
 import { ApollonEditor } from "@tumaet/apollon"
-import "@tumaet/apollon/editor.css"
+import "@tumaet/apollon/style.css"
 
 const container = document.getElementById("apollon")
 if (!container) throw new Error("#apollon container missing")
@@ -79,7 +79,7 @@ const editor = new ApollonEditor(container)
 ```
 
 The stylesheet import is mandatory in both paths — without
-`@tumaet/apollon/editor.css` the editor mounts unstyled. The constructor throws
+`@tumaet/apollon/style.css` the editor mounts unstyled. The constructor throws
 if `container` is not an `HTMLElement`.
 
 ## What you should see

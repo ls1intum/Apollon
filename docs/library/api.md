@@ -12,7 +12,7 @@ never touches React.
 
 ```ts no-check
 import { ApollonEditor, UMLDiagramType } from "@tumaet/apollon"
-import "@tumaet/apollon/editor.css"
+import "@tumaet/apollon/style.css"
 
 const editor = new ApollonEditor(container, {
   type: UMLDiagramType.ClassDiagram,
@@ -34,7 +34,7 @@ the full integration story (hooks, provider, ref, controlled-model overlay).
 
 ```tsx
 import { Apollon } from "@tumaet/apollon"
-import "@tumaet/apollon/editor.css"
+import "@tumaet/apollon/style.css"
 ;<Apollon style={{ height: 600 }} />
 ```
 

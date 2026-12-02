@@ -257,6 +257,27 @@ test.describe("Export font readiness", () => {
   })
 
   for (const extension of ["woff2", "js"]) {
+    test(`retries a failed required ${extension} without reloading the editor`, async ({
+      page,
+    }) => {
+      const fontUrl = new RegExp(`/inter-700-italic[^/]*\\.${extension}$`)
+      await page.route(fontUrl, (route) => route.abort("failed"))
+      await openFixtureInLocalEditor(page, growingClass)
+      await chooseExport(page, "As SVG")
+      await expect(
+        page.getByText("The diagram font could not be loaded.", {
+          exact: false,
+        })
+      ).toBeVisible()
+
+      await page.unroute(fontUrl)
+      const download = page.waitForEvent("download")
+      await chooseExport(page, "As SVG")
+      expect(await (await download).failure()).toBeNull()
+    })
+  }
+
+  for (const extension of ["woff2", "js"]) {
     test(`a stalled required ${extension} request fails compat export within the bound`, async ({
       page,
     }) => {

@@ -15,12 +15,12 @@ from React, Angular, a VS Code webview, or plain HTML, and an un-themed embed
 renders correctly out of the box.
 
 ```ts
-import "@tumaet/apollon/editor.css" // the editor stylesheet (ships the defaults)
+import "@tumaet/apollon/style.css" // the editor stylesheet (ships the defaults)
 ```
 
 :::info `--apollon-*` is THE public theming contract
 Those are the only variable names guaranteed stable across releases. The library
-is Tailwind-free and ships its own self-contained `editor.css`, so **do not**
+is Tailwind-free and ships its own self-contained `style.css`, so **do not**
 reach for shadcn's unprefixed token names — `--color-*`, `--radius-*`, and the
 webapp's `--home-*` variables are **internal** implementation details that are
 not exposed by the published bundle and may change at any time. Theme
@@ -345,7 +345,7 @@ corners — driven from the host's own dark-mode state.
 
 ```tsx
 import { Apollon, createApollonTheme } from "@tumaet/apollon"
-import "@tumaet/apollon/editor.css"
+import "@tumaet/apollon/style.css"
 
 const light = createApollonTheme({
   primary: "#7c3aed", // brand violet
@@ -395,7 +395,7 @@ new ApollonEditor(el, { dataTheme: "dark" })
 
 ## Gotchas
 
-- **Set the stylesheet.** Themes only re-color what `@tumaet/apollon/editor.css`
+- **Set the stylesheet.** Themes only re-color what `@tumaet/apollon/style.css`
   draws. If you forget the import, there is nothing to theme.
 - **Override contrasting pairs together.** Changing `background` without
   `foreground` (or vice versa) can break WCAG AA. The two also drive the
