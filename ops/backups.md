@@ -69,7 +69,7 @@ The TUM privacy statement (served by the webapp) describes these backups; the
 backups themselves start with the database deploy. Before enabling this on
 any environment with user data, the service owner records who can authorize
 and run restores. The service owner and privacy contact approve journal access,
-retention, any compaction procedure, the restore record location and retention,
+the journal review and removal procedure, the restore record location and retention,
 and the matching privacy statement and DSMS entries. Obtain this approval
 before merging a change that can put the public text live through an automatic
 app deployment.
@@ -82,9 +82,11 @@ app deployment.
 3. Verify that `db-backup` is `(healthy)`, `status.json` says `ok`, and
    `sha256sum -c` passes for the newest file (see Operating it). Record the
    first usable snapshot taken with uninterrupted journal coverage.
-4. Deploy the app with the journal mount and matching privacy text. Verify
-   that the app identity can open the journal and the restore services mount it
-   read-only before resuming erasures.
+4. Set `ERASURE_JOURNAL_PATH=/erasures/journal` for the app and deploy it with
+   the matching privacy text. The app refuses to start if a configured journal
+   is missing, unwritable, unmarked or incomplete. Verify that app and database
+   compose deployments resolve `APOLLON_ERASURE_DIR` to the same host directory
+   and that restore services mount it read-only before resuming erasures.
 
 Changing `APOLLON_DB_BACKUP_RETENTION_DAYS` changes what the privacy statement
 and the DSMS record say: update them first. Before the admins start the
@@ -153,9 +155,21 @@ The directory stays under root control. The journal must be readable by the
 restore container and writable by the app's `node` user (GID 1000). Use a
 root-owned directory and journal, group 1000, with directory mode 0750 and
 journal mode 0660. Initialize its first line to
-`covered-since <UTC Unix seconds>` when continuous recording begins. Never
-reset that line to recover a missing history. Use a snapshot from after
-the recorded coverage start.
+`covered-since <UTC Unix seconds>` when continuous recording begins. Use a
+snapshot from strictly after the recorded coverage start.
+
+An application image from before journal recording, or an app started with
+`ERASURE_JOURNAL_PATH` unset, cannot record erasures. After rollout, keep the
+API, relay and operator erasures stopped throughout any period with such an image. If service
+ran without recording or you cannot verify complete coverage, stop erasures,
+record the gap with the service owner, and withdraw every recovery copy taken
+at or before the gap ended, including rollback copies. Preserve the journal and
+advance its coverage start to the resumption of verified recording while the
+app and operator erasures are paused. A fresh verified snapshot taken strictly
+after that time is required before restoration can resume. Never backdate the
+start marker or substitute an unverified journal. If the file is incomplete
+or lost, do not edit it in place to make restore pass. Follow the same
+coverage-gap procedure if the missing record cannot be verified independently.
 
 **Stop the app server before restoring, and keep erasure requests paused until
 the restore finishes.** An operator erasure must be recorded before deleting
@@ -168,12 +182,14 @@ $APP stop server
 ERASED=/dev/null                     # or a root-only file of extra verified IDs
 ```
 
-Keep the journal for at least as long as any usable snapshot, including
-snapshots kept after failed backups and recovery copies such as rollback
-volumes. Keep the journal under restricted access and outside routine
-operational logs. Only compact it after the service owner and privacy contact
-approve a procedure that preserves continuous coverage for every snapshot
-still eligible for restore.
+Keep an erasure record until all eligible recovery copies that could contain
+the erased data have been retired, including older copies kept after failed
+backups and temporary rollback volumes. The authorized operator removes the
+record at the next approved retention review after verifying that condition.
+Before rollout, document the review interval and a removal procedure that
+preserves continuous coverage for every eligible copy. Backup file age alone
+cannot prove that a copy lacks an erased diagram. Keep the journal under
+restricted access and outside routine operational logs.
 If coverage or the operator records cannot be verified, keep the service
 closed and consult the service owner before restoring or reopening.
 
@@ -277,9 +293,17 @@ docker compose -f compose.db.yml stop db && docker compose -f compose.db.yml rm 
 docker volume rm "$VOL"
 docker compose -f compose.db.yml create db       # recreates the empty volume
 docker run --rm -v "${VOL}_pre_restore_$TS":/from:ro -v "$VOL":/to --entrypoint sh "$IMAGE" -c 'cp -a /from/. /to/'
+docker compose -f compose.db.yml up -d --wait db
+sudo cat "$ERASED" | docker compose -f compose.db.yml run --rm --no-deps -T \
+  db-backup prepare-rollback "$TS" --erased-ids -
+docker compose -f compose.db.yml restart db
 docker compose -f compose.db.yml up -d --wait db db-backup
-docker compose -f compose.db.yml exec -T db-backup sh /tmp/apollon-backup rotate-rollback-links
 ```
+
+Keep the app stopped unless `rollback.prepared` succeeded and verification
+after the database restart confirms that no journaled diagrams are back. The
+rollback step requires evidence covering the temporary volume's timestamp,
+reapplies erasures and refreshes write-link generations just like full restore.
 
 > Do **not** restore by copying a backup to `/data/dump.rdb` and starting the
 > database normally. With `--appendonly yes` and no AOF files, Valkey ignores

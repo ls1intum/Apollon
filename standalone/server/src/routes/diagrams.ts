@@ -289,7 +289,6 @@ export function mountDiagramRoutes(
       logger.info(
         {
           event: "diagram.deleted",
-          diagramId: params.diagramId,
           deletedKeys: deleted,
         },
         "diagram deleted"

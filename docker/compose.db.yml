@@ -79,8 +79,10 @@ services:
         #                 rebuild an EMPTY data volume from a backup (the database must be stopped)
         #   restore-diagram FILE ID --erased-ids -
         #                 copy one diagram from a backup into the running database
-        # Both read the ids of diagrams erased since the backup was made from stdin (one
-        # per line, empty input for none) and refuse to run without them.
+        #   prepare-rollback TIMESTAMP --erased-ids -
+        #                 apply erasure evidence to a rollback volume before reopening
+        # Recovery commands require the host journal. Stdin provides additional verified
+        # erased IDs (one per line, empty input for none).
         set -eu
         umask 077
 
@@ -174,6 +176,14 @@ services:
         }
         # Every sandbox command fails on an error reply (-e).
         sb() { valkey-cli -e -s "$$WORK/s.sock" "$$@"; }
+        live_db() { valkey-cli -e -h "$$VALKEY_HOST" -p "$$VALKEY_PORT" "$$@"; }
+
+        clear_erasure_files() {
+          if [ -n "$${ERASURE_WORK:-}" ]; then
+            rm -f "$$ERASURE_WORK/recorded" "$$ERASURE_WORK/ids"
+            rmdir "$$ERASURE_WORK"
+          fi
+        }
 
         # A supplied list may add verified IDs, but it does not prove coverage.
         # Include every retained journal ID to avoid same-second races and clock
@@ -189,7 +199,9 @@ services:
           [ "$${2:-}" = --erased-ids ] && [ "$${3:-}" = - ] ||
             die "$$action" "--erased-ids - is required for supplemental IDs (empty input for none)"
           [ ! -t 0 ] || die "$$action" "--erased-ids -: pipe the list on stdin"
-          raw=$$(mktemp); recorded=$$(mktemp); ERASED=$$(mktemp)
+          ERASURE_WORK=$$(mktemp -d)
+          trap 'clear_erasure_files' EXIT
+          recorded="$$ERASURE_WORK/recorded"; ERASED="$$ERASURE_WORK/ids"
           [ -s "$$ERASURE_JOURNAL" ] && [ -r "$$ERASURE_JOURNAL" ] ||
             die "$$action" "erasure journal missing or unreadable"
           [ "$$(tail -c 1 "$$ERASURE_JOURNAL" | od -An -tu1 | tr -d '[:space:]')" = 10 ] ||
@@ -203,14 +215,24 @@ services:
             { print $$2 }
           ' "$$ERASURE_JOURNAL" >"$$recorded" ||
             die "$$action" "erasure journal malformed or does not cover the snapshot"
-          tr -d '\r' >"$$raw" || die "$$action" "reading supplemental IDs failed"
-          # Every non-empty line must be a diagram id (validated on the whole file, so
-          # a bad line fails the command instead of a subshell).
-          if grep -v '^$$' "$$raw" | grep -v -q "$$ID_RE"; then
-            die "$$action" "the erased list contains a line that is not a diagram id"
-          fi
-          grep -h -v '^$$' "$$recorded" "$$raw" | sort -u >"$$ERASED" || true
-          ERASED_COUNT=$$(grep -c . "$$ERASED" || true)
+          awk '
+            { sub(/\r$$/, "") }
+            /^$$/ { next }
+            $$0 !~ /^[A-Za-z0-9_-]+$$/ || length($$0) > 64 { exit 1 }
+            { print }
+          ' >>"$$recorded" || die "$$action" "the erased list contains a line that is not a diagram id or cannot be read"
+          sort -u "$$recorded" >"$$ERASED" || die "$$action" "cannot prepare the erased list"
+          ERASED_COUNT=$$(wc -l <"$$ERASED")
+        }
+
+        reerase_diagrams() { # SUBCOMMAND DATABASE_CLIENT
+          re_erased=0
+          while IFS= read -r erased_id; do
+            n=$$("$$2" EVAL "$$KEYS_LUA" 0 "diagram:{$$erased_id}*" del) || die "$$1" "re-erasing a diagram failed"
+            [ "$$n" -eq 0 ] || re_erased=$$((re_erased + 1))
+            left=$$("$$2" EVAL "$$KEYS_LUA" 0 "diagram:{$$erased_id}*" count) || die "$$1" "checking a re-erased diagram failed"
+            [ "$$left" -eq 0 ] || die "$$1" "a re-erased diagram still has keys"
+          done <"$$ERASED"
         }
         info_field() { sb INFO persistence | tr -d '\r' | sed -n "s/^$$1://p"; }
         libraries() { # prints the sorted function library names; fails on an error reply
@@ -386,6 +408,7 @@ services:
           # so a half-restored volume is never left behind.
           done_ok=0
           trap 'sandbox_stop NOSAVE || true
+                clear_erasure_files
                 if [ "$$done_ok" != 1 ]; then find "$$DATA_DIR" -mindepth 1 -maxdepth 1 ! -name "$$LOCK_NAME" -exec rm -rf {} +; fi
                 rm -f "$$DATA_DIR/$$LOCK_NAME"' EXIT
           trap 'exit 1' INT TERM
@@ -404,13 +427,7 @@ services:
             die restore "loaded $${loaded:-?}+$${expired:-?} keys, the backup has $$expected"
           # Erase again, before anything is persisted or reopened, every diagram that
           # was erased after the backup was made.
-          re_erased=0
-          while IFS= read -r id; do
-            n=$$(sb EVAL "$$KEYS_LUA" 0 "diagram:{$$id}*" del) || die restore "re-erasing a diagram failed"
-            [ "$$n" -eq 0 ] || re_erased=$$((re_erased + 1))
-            left=$$(sb EVAL "$$KEYS_LUA" 0 "diagram:{$$id}*" count) || die restore "checking a re-erased diagram failed"
-            [ "$$left" -eq 0 ] || die restore "a re-erased diagram still has keys"
-          done <"$$ERASED"
+          reerase_diagrams restore sb
           seed=$$(link_seed) || die restore "cannot generate write-link seed"
           rotated=$$(sb EVAL "$$ROTATE_LINKS_LUA" 0 "$$seed" "") ||
             die restore "rotating restored write links failed"
@@ -480,7 +497,7 @@ services:
           live=$$(valkey-cli -e -h "$$VALKEY_HOST" -p "$$VALKEY_PORT" EVAL "$$KEYS_LUA" 0 "diagram:{$$id}*" count) ||
             die restore-diagram "cannot reach the database at $$VALKEY_HOST:$$VALKEY_PORT"
           [ "$$live" -eq 0 ] || die restore-diagram "the diagram still has $$live keys in the database; it is not replaced"
-          trap 'sandbox_stop NOSAVE || true' EXIT
+          trap 'sandbox_stop NOSAVE || true; clear_erasure_files' EXIT
           sandbox_start "$$(dirname "$$src")" --dbfilename "$$(basename "$$src")" --appendonly no --save "" ||
             die restore-diagram "the backup does not load"
           seed=$$(link_seed) || die restore-diagram "cannot generate write-link seed"
@@ -495,11 +512,16 @@ services:
           log restore-diagram.completed "\"file\":\"$$(basename "$$src")\",\"keys\":$$copied,\"erasedListed\":$$ERASED_COUNT"
         }
 
-        rotate_rollback_links() {
+        prepare_rollback() {
+          stamp=$${1:?usage: prepare-rollback TIMESTAMP --erased-ids -}
+          shift
+          read_erased rollback "$$PREFIX$$stamp.rdb" "$$@"
+          reerase_diagrams rollback live_db
           seed=$$(link_seed) || die rollback "cannot generate write-link seed"
-          count=$$(valkey-cli -e -h "$$VALKEY_HOST" -p "$$VALKEY_PORT" EVAL "$$ROTATE_LINKS_LUA" 0 "$$seed" "") ||
+          count=$$(live_db EVAL "$$ROTATE_LINKS_LUA" 0 "$$seed" "") ||
             die rollback "rotating restored write links failed"
-          log rollback.links-rotated "\"rotatedLinks\":$$count"
+          live_db SAVE >/dev/null || die rollback "writing the re-erased dump.rdb failed"
+          log rollback.prepared "\"erasedListed\":$$ERASED_COUNT,\"reErased\":$$re_erased,\"rotatedLinks\":$$count"
         }
 
         cmd=$${1:-}
@@ -510,8 +532,8 @@ services:
           check) check ;;
           restore) restore "$$@" ;;
           restore-diagram) restore_diagram "$$@" ;;
-          rotate-rollback-links) rotate_rollback_links ;;
-          *) echo "usage: apollon-backup daemon|run|check|restore FILE --erased-ids -|restore-diagram FILE ID --erased-ids -" >&2; exit 64 ;;
+          prepare-rollback) prepare_rollback "$$@" ;;
+          *) echo "usage: apollon-backup daemon|run|check|restore FILE --erased-ids -|restore-diagram FILE ID --erased-ids -|prepare-rollback TIMESTAMP --erased-ids -" >&2; exit 64 ;;
         esac
     volumes:
       - ${APOLLON_DB_BACKUP_DIR:-/srv/backups/apollon}:/backups

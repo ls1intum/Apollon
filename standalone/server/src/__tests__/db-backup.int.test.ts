@@ -639,7 +639,34 @@ describe("db-backup service", () => {
         204
       )
       await recordErasure(join(erasureDir, "journal"), dashId)
-      await db.sendCommand(["DEL", ...dashKeys])
+      // Simulate a rollback volume with an interrupted erasure: the
+      // journal has the intent but the diagram family is still present.
+      const prepareRollback = (timestamp: string) =>
+        compose([
+          "run",
+          "--rm",
+          "--no-deps",
+          "-T",
+          "db-backup",
+          "prepare-rollback",
+          timestamp,
+          "--erased-ids",
+          "-",
+        ])
+      const uncovered = await prepareRollback("20010101T000000Z")
+      expect(uncovered.code).not.toBe(0)
+      expect(uncovered.stdout).toContain("does not cover the snapshot")
+      expect(await db.exists(dashKeys[0]!)).toBe(1)
+      const prepared = await prepareRollback(
+        file.replace(/^apollon-db-/, "").replace(/\.rdb$/, "")
+      )
+      expect(prepared.code, prepared.stdout + prepared.stderr).toBe(0)
+      expect(events(prepared.stdout)).toContainEqual(
+        expect.objectContaining({ event: "rollback.prepared", reErased: 1 })
+      )
+      expect(prepared.stdout).not.toContain(dashId)
+      expect(await db.exists(dashKeys[0]!)).toBe(0)
+      expect(await db.exists(dashKeys[3]!)).toBe(0)
       await db.quit()
       const keysOf = async (id: string) => {
         const conn = await connectDb()

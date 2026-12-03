@@ -76,7 +76,8 @@ services:
       - REDIS_URL=redis://db:6379
       - OWNER_SECRET=${OWNER_SECRET:?OWNER_SECRET must be set}
       - CORS_ORIGIN=${CORS_ORIGIN:-capacitor://localhost,ionic://localhost}
-      - ERASURE_JOURNAL_PATH=/erasures/journal
+      # Set to /erasures/journal after establishing coverage (ops/backups.md).
+      - ERASURE_JOURNAL_PATH
     volumes:
       - "${APOLLON_ERASURE_DIR:-/opt/apollon/erasures}:/erasures"
     networks:

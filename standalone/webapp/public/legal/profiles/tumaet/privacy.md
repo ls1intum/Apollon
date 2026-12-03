@@ -111,23 +111,26 @@ Your data is processed by TUM and TUM's operational units only. Apollon does not
 
 ## 5. Retention
 
-| What                                                              | How long                                                                                              | Where                                               |
-| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| Shared diagrams                                                   | About 120 days without being opened, embedded, or edited                                              | TUM database (Germany)                              |
-| Daily database backups (contain shared diagrams)                  | Deleted once older than 14 days, each time a new backup succeeds; kept until then if backing up fails | TUM server (Germany)                                |
-| Diagram erasure journal (diagram ID and time)                     | Retained at least until backups that could contain the erased diagram are ineligible for restore      | Restricted storage on the same TUM server (Germany) |
-| WebSocket session and live-collaboration data                     | While you are connected; dropped on disconnect                                                        | Server memory only                                  |
-| Request metadata (IP address, user-agent)                         | Visible to the server only for the duration of an HTTP request; not persistently stored               | TUM server (transient)                              |
-| Operational events about the service (no personal data by design) | Size-bounded ring buffer (~250 MB per container)                                                      | TUM-operated server                                 |
-| Theme preference and locally drafted diagrams                     | Until you delete them, clear browser/app storage, or uninstall the app                                | Your own device                                     |
-| Optional collaboration display name                               | Until you close the browser tab or app session                                                        | Your own device (and server memory while connected) |
+| What                                                           | How long                                                                                                                  | Where                                               |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| Shared diagrams                                                | About 120 days without being opened, embedded, or edited                                                                  | TUM database (Germany)                              |
+| Daily database backups, when enabled (contain shared diagrams) | Deleted once older than 14 days, each time a new backup succeeds; kept until then if backing up fails                     | TUM server (Germany)                                |
+| Temporary recovery copies                                      | Until the recovery is verified or closed by the service owner                                                             | Restricted storage on the same TUM server (Germany) |
+| Diagram erasure journal (diagram ID and time)                  | Removed at the next retention review after all eligible recovery copies that could contain the erased diagram are retired | Restricted storage on the same TUM server (Germany) |
+| WebSocket session and live-collaboration data                  | While you are connected; dropped on disconnect                                                                            | Server memory only                                  |
+| Request metadata (IP address, user-agent)                      | Visible to the server only for the duration of an HTTP request; not persistently stored                                   | TUM server (transient)                              |
+| Operational events about the service                           | Size-bounded ring buffer (~250 MB per container)                                                                          | TUM-operated server                                 |
+| Theme preference and locally drafted diagrams                  | Until you delete them, clear browser/app storage, or uninstall the app                                                    | Your own device                                     |
+| Optional collaboration display name                            | Until you close the browser tab or app session                                                                            | Your own device (and server memory while connected) |
 
-The database of shared diagrams is backed up once a day so it can be restored after a failure. A backup is a copy of the database at that moment, so a diagram that expires or is deleted can remain in the backups made before that. Backups are deleted once they are older than 14 days, each time a new backup has been made successfully; if backing up fails, the existing backups are kept until it succeeds again. Backups are only accessible to the TUM staff operating the service and are used only to restore the service. Source code (Git) and container images (GHCR) are backed up as part of the development lifecycle and contain no user data.
+Where daily backups are enabled, a copy of the shared-diagram database is made once a day for recovery. A diagram that expires or is deleted can remain in an earlier backup. Backups are deleted once they are older than 14 days, each time a new backup has been made successfully. If backing up fails, the existing backups are kept until it succeeds again. Backups are only accessible to the TUM staff operating the service and are used only to restore the service. Source code (Git) and container images (GHCR) are backed up as part of the development lifecycle and contain no user data.
 
-When you or authorized TUM staff erase a diagram, the service records its ID and
-the time in a restricted journal. Authorized TUM staff use this evidence during recovery so that a
-restored backup does not bring back erased diagrams. A restore requires complete
-erasure evidence and approval from the service owner or their designated delegate.
+For recovery, the service records the ID and time of a whole-diagram erasure
+in a restricted journal. Authorized TUM staff use this evidence to keep erased
+diagrams out of restored data. Deleting a single saved version of a retained
+diagram removes the live version. An earlier backup can still contain that
+version and recovery can restore it. A restore requires complete erasure
+evidence and approval from the service owner or their designated delegate.
 
 ## 6. Your rights
 

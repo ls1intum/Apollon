@@ -112,12 +112,13 @@ before the copy goes live. The copy must stay in the EU.
 :::tip Paste-ready — DSMS "Custom Erasure Time"
 
 ```
-- Diagram content (Valkey database): 120 days from the last access (opening, embedding, or editing the diagram), enforced by a native database TTL that is extended on each access.
+- Diagram content (Valkey database): about 120 days after the last open, embed or edit, enforced by a database TTL. Read-based extension is rate-limited to once a day.
 - Live-collaboration data (display name, cursor, selection): held only while the user is connected; dropped from server memory on disconnect.
 - IP address and user-agent: visible to the server only for the duration of an HTTP request; not persistently stored.
 - Daily database backups (contain diagram content): deleted once older than 14 days, each time a new backup succeeds; a deleted or expired diagram can remain in backups made before that. While backing up fails, existing backups are kept until it succeeds again (the failure is visible to the operators as an unhealthy backup service).
-- Erasure evidence: retained through the lifetime of the oldest copy eligible for restore, including copies kept during failed backups. The service owner and privacy contact approve any compaction and the retention of the restricted restore records.
-- Operational events about the service (no personal data by design): size-bounded ring buffer, ~250 MB per container.
+- Temporary rollback copies: retained through verification or closure of the recovery by the service owner.
+- Erasure evidence: removed at the next approved retention review after all eligible recovery copies that could contain the erased data are retired. This includes backups kept after failed runs and temporary rollback copies. The service owner and privacy contact approve the review interval, removal procedure and retention of restricted restore records.
+- Operational events about the service: size-bounded ring buffer, ~250 MB per container. Routine HTTP access logs use route templates and omit raw headers. Diagnostic events can contain diagram identifiers.
 ```
 
 :::
@@ -127,7 +128,7 @@ before the copy goes live. The copy must stay in the EU.
 :::tip Paste-ready — DSMS "Reasoning for the erasure time"
 
 ```
-Diagram data is retained for 120 days from the last access (opening, embedding, or editing the diagram) to support editing across teaching iterations and stable embeds in course materials. Each access resets the window; after 120 days of inactivity, deletion is performed automatically by the database engine. Operational events about the service are kept free of personal data by data minimisation at source (Art. 5(1)(c) + Art. 25 GDPR); a time-based retention period under Art. 5(1)(e) GDPR is therefore not required.
+Diagram data is retained for about 120 days after the last open, embed or edit to support editing across teaching iterations and stable embeds in course materials. Read-based extension is rate-limited to once a day. The database automatically deletes inactive diagrams. Routine access logs omit request and response headers and record the route template, response status, duration and request ID. The responsible privacy contact approves retention for restricted restore records and any diagnostic entries that can contain diagram IDs.
 ```
 
 :::
