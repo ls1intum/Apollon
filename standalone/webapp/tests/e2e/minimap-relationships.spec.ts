@@ -150,8 +150,8 @@ test("the minimap includes relationships outside the canvas viewport", async ({
 
   const canvasPaths = page.locator(".react-flow__edge-path")
   await expect.poll(() => canvasPaths.count()).toBeLessThan(large.edges.length)
-  const routes = await paths.evaluateAll((elements) =>
-    elements.map((element) => {
+  const routes = await page.evaluate(() =>
+    [...document.querySelectorAll(".apollon-minimap-edge")].map((element) => {
       const id = element.getAttribute("data-edge-id")!
       return {
         id,
