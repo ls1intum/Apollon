@@ -57,10 +57,9 @@ export type MeasuredLabel = { text: string; font: string }
  * Width of the widest label, and whether it was measured with the diagram font
  * (see `isMeasuredWithDiagramFont`). A node may draw itself at least
  * `maxWidth` wide either way, but may save a size derived from it only when
- * `measuredWithDiagramFont` is true: a width measured with a font still
- * loading, a failed one or a fallback would put the browser's and operating
- * system's metrics into a diagram everyone shares. Asks for the faces the
- * labels need while they are missing.
+ * `measuredWithDiagramFont` is true. Text that uses an owned face waits for
+ * that face. Glyphs outside its coverage can use their normal fallback. Asks
+ * for required faces while they are missing.
  */
 export const useLabelWidth = (
   labels: readonly MeasuredLabel[]

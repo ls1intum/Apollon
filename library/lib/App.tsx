@@ -25,8 +25,9 @@ import "@xyflow/react/dist/style.css"
 // app.css so app.css stays `@import`-free for the verbatim headless-export
 // inline (see exportStyles.ts / exportSelfContained.test.ts).
 import "../../packages/ui/dist/components.css"
-// Register the bundled Inter @font-face at module load, so the face exists
-// before diagram <text> elements (which request the Inter family) first paint.
+// Global Inter @font-face rules. They end up in the published `style.css` (and
+// serve the standalone web app's interface); `editor.css` ships without them,
+// and the editor then loads the faces a diagram uses itself (useDiagramFonts).
 import "@/styles/fonts.css"
 import "@/styles/app.css"
 import {
@@ -48,6 +49,7 @@ import {
 } from "./hooks"
 import { diagramNodeTypes } from "./nodes"
 import { useDiagramModifiable } from "./hooks/useDiagramModifiable"
+import { useDiagramFonts } from "./hooks/useDiagramFonts"
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts"
 import { useKeyboardScope } from "./hooks/useKeyboardScope"
 import { useMultiSelectionMode } from "./hooks/useMultiSelectionMode"
@@ -120,6 +122,7 @@ function App({
   )
 
   const isDiagramModifiable = useDiagramModifiable()
+  useDiagramFonts(nodes, edges)
 
   // The reserved-room rect, published as CSS custom properties for fitView and
   // unmanaged React Flow panels that still opt into top/bottom offsets.

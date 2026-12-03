@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import PptxGenJS from "pptxgenjs"
 import JSZip from "jszip"
+import { FONT_FAMILY } from "@tumaet/apollon"
 import {
   computeSlideViewport,
   renderSvgToSlide,
@@ -27,6 +28,8 @@ const CLIP = { x: 0, y: 0, width: 400, height: 200 }
 async function buildPptx(opts: {
   slideCanvas?: { width: number; height: number }
   fit?: "shrink" | "fill" | "actual"
+  svg?: string
+  fontFace?: string
 }): Promise<{ slideXml: string; slideWidth: number; slideHeight: number }> {
   const pres = new PptxGenJS()
   const viewport = computeSlideViewport(CLIP, opts.slideCanvas, opts.fit)
@@ -37,9 +40,9 @@ async function buildPptx(opts: {
   })
   pres.layout = "FLOW_TEST"
   const slide = pres.addSlide()
-  renderSvgToSlide(FIXTURE_SVG, CLIP, pres, slide, {
+  renderSvgToSlide(opts.svg ?? FIXTURE_SVG, CLIP, pres, slide, {
     background: "FFFFFF",
-    fontFace: "Inter",
+    fontFace: opts.fontFace ?? "Inter",
     viewport,
   })
   const bytes = (await pres.write({ outputType: "arraybuffer" })) as ArrayBuffer
@@ -91,8 +94,40 @@ describe("svgToPptx — flow", () => {
     expect(slideXml).toContain("<a:custGeom>")
   })
 
-  it("emits the chosen font face into the OOXML", async () => {
-    const { slideXml } = await buildPptx({})
-    expect(slideXml).toContain('typeface="Inter"')
+  it("measures Inter text with the diagram font and writes Inter to the slide", async () => {
+    const measuredFonts: string[] = []
+    const canvas = {
+      font: "",
+      measureText() {
+        measuredFonts.push(this.font)
+        return { width: 75 }
+      },
+    }
+    const getContext = vi
+      .spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue(canvas as unknown as CanvasRenderingContext2D)
+    try {
+      const { slideXml } = await buildPptx({ fontFace: "Inter" })
+      expect(measuredFonts).toEqual([
+        `normal 700 14px ${FONT_FAMILY}`,
+        `normal 400 11px ${FONT_FAMILY}`,
+      ])
+      expect(slideXml).toContain('typeface="Inter"')
+      expect(slideXml).not.toContain("Apollon Inter")
+    } finally {
+      getContext.mockRestore()
+    }
+  })
+
+  it("applies the chosen font to text in the editor's own font stack", async () => {
+    // Exported SVG text names the editor's font stack, which leads with its
+    // browser-only "Apollon Inter". A slide must name the chosen font instead.
+    const svg = FIXTURE_SVG.replaceAll(
+      'font-family="Inter"',
+      `font-family='${FONT_FAMILY}'`
+    )
+    const { slideXml } = await buildPptx({ svg, fontFace: "Arial" })
+    expect(slideXml).toContain('typeface="Arial"')
+    expect(slideXml).not.toContain("Apollon Inter")
   })
 })
