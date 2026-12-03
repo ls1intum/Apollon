@@ -1,11 +1,26 @@
-import { useMemo, useState, type CSSProperties } from "react"
 import {
-  MiniMap,
-  MiniMapNodeProps,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react"
+import {
   Panel,
   useStore,
+  useStoreApi,
   type PanelPosition,
+  type ReactFlowState,
 } from "@xyflow/react"
+import {
+  getBoundsOfRects,
+  getInternalNodesBounds,
+  nodeHasDimensions,
+  XYMinimap,
+} from "@xyflow/system"
+import { useShallow } from "zustand/shallow"
 import {
   ArrowDownLeft,
   ArrowDownRight,
@@ -13,8 +28,13 @@ import {
   ArrowUpRight,
   Map,
 } from "lucide-react"
-import { useReactiveNode } from "@/hooks/useReactiveElement"
+import { pointsToSvgPath } from "@/edges/Connection"
 import { useLabels } from "@/i18n/useLabels"
+import { useEdgeGeometryStore } from "@/store/context"
+import {
+  registryRouteBounds,
+  type GeometryRect,
+} from "@/utils/geometry/edgeGeometrySubscriptions"
 import {
   ClassSVG,
   PackageSVG,
@@ -114,6 +134,9 @@ const COLLAPSE_ARROW: Partial<Record<PanelPosition, typeof ArrowDownRight>> = {
 // behaviour (tldraw/Figma hide or collapse the minimap on narrow viewports). The
 // collapsed toggle is tiny and never collides.
 const MINIMAP_EXPAND_MIN_WIDTH = 640
+const MAP_WIDTH = 200
+const MAP_HEIGHT = 150
+const MAP_PADDING = 6
 
 export const CustomMiniMap = ({
   position = "bottom-right",
@@ -165,22 +188,17 @@ export const CustomMiniMap = ({
     )
   }
 
-  // Expanded: the MiniMap renders as its own glass card (a React Flow Panel), and
+  // Expanded: the minimap renders as its own glass card (a React Flow Panel), and
   // the collapse arrow is a SIBLING Panel at the same corner that is IDENTICAL to
   // the collapsed open button (same glass panel + .apollon-chrome-iconbtn) — so
-  // toggling reads as one control and the cursor never moves. Rendering the
-  // MiniMap normally (not nested) keeps its sizing intact; a tight offsetScale
-  // avoids a fat empty margin around the diagram.
+  // toggling reads as one control and the cursor never moves.
   const map = (
-    <MiniMap
+    <ExpandedMiniMap
       zoomable={zoomable}
       pannable={pannable}
       position={position}
       ariaLabel={t.miniMap}
-      nodeComponent={MiniMapNode}
-      offsetScale={6}
-      bgColor="transparent"
-      className={`apollon-minimap${managed ? " apollon-mm" : ""}`}
+      managed={managed}
     />
   )
   const collapse = (
@@ -213,11 +231,186 @@ export const CustomMiniMap = ({
   )
 }
 
-function MiniMapNode({ id, x, y }: MiniMapNodeProps) {
-  // Subscribe so the minimap preview tracks node data/size changes; an
-  // imperative getNode() read goes stale once the compiler memoizes this.
-  const nodeInfo = useReactiveNode(id)
-  if (!nodeInfo) return null
+function selectMapBounds({
+  transform,
+  width,
+  height,
+  nodeLookup,
+}: ReactFlowState) {
+  const [tx, ty, zoom] = transform
+  const viewportX = -tx / zoom
+  const viewportY = -ty / zoom
+  const viewportWidth = width / zoom
+  const viewportHeight = height / zoom
+  const viewport = {
+    x: viewportX,
+    y: viewportY,
+    width: viewportWidth,
+    height: viewportHeight,
+  }
+  const bounds = nodeLookup.size
+    ? getBoundsOfRects(
+        getInternalNodesBounds(nodeLookup, { filter: (node) => !node.hidden }),
+        viewport
+      )
+    : viewport
+  return { ...bounds, viewportX, viewportY, viewportWidth, viewportHeight }
+}
+
+function ExpandedMiniMap({
+  position,
+  pannable,
+  zoomable,
+  managed,
+  ariaLabel,
+}: Required<CustomMiniMapProps> & { ariaLabel: string }) {
+  const titleId = useId()
+  const svgRef = useRef<SVGSVGElement>(null)
+  const store = useStoreApi()
+  const { panZoom, translateExtent, width, height } = useStore(
+    useShallow((s) => ({
+      panZoom: s.panZoom,
+      translateExtent: s.translateExtent,
+      width: s.width,
+      height: s.height,
+    }))
+  )
+  const canvasBounds = useStore(useShallow(selectMapBounds))
+  const edgeIds = useStore(
+    useShallow(({ edges, nodeLookup }) =>
+      edges.flatMap(({ id, hidden, source, target }) => {
+        const from = nodeLookup.get(source)
+        const to = nodeLookup.get(target)
+        return !hidden && from && !from.hidden && to && !to.hidden ? [id] : []
+      })
+    )
+  )
+  const edgeBounds = useEdgeGeometryStore(
+    useShallow(({ previewById, geometryById }) =>
+      edgeIds.reduce<GeometryRect | null>((bounds, id) => {
+        const points = previewById[id] ?? geometryById[id]
+        if (!points || points.length < 2) return bounds
+        const route = registryRouteBounds(points)
+        return bounds ? getBoundsOfRects(bounds, route) : route
+      }, null)
+    )
+  )
+  const bounds = edgeBounds
+    ? getBoundsOfRects(canvasBounds, edgeBounds)
+    : canvasBounds
+  const scale = Math.max(bounds.width / MAP_WIDTH, bounds.height / MAP_HEIGHT)
+  const padding = MAP_PADDING * scale
+  const viewWidth = MAP_WIDTH * scale
+  const viewHeight = MAP_HEIGHT * scale
+  const x = bounds.x - (viewWidth - bounds.width) / 2 - padding
+  const y = bounds.y - (viewHeight - bounds.height) / 2 - padding
+  const mapWidth = viewWidth + 2 * padding
+  const mapHeight = viewHeight + 2 * padding
+  const scaleRef = useRef(scale)
+  useLayoutEffect(() => {
+    scaleRef.current = scale
+  }, [scale])
+
+  // React Flow 12's MiniMap exposes a node slot only. Use its interaction
+  // controller with one SVG so the nodes, routes and mask share a viewBox.
+  useEffect(() => {
+    if (!svgRef.current || !panZoom) return
+    const minimap = XYMinimap({
+      domNode: svgRef.current,
+      panZoom,
+      getTransform: () => store.getState().transform,
+      getViewScale: () => scaleRef.current,
+    })
+    minimap.update({ translateExtent, width, height, pannable, zoomable })
+    return () => minimap.destroy()
+  }, [store, panZoom, translateExtent, width, height, pannable, zoomable])
+
+  const { viewportX, viewportY, viewportWidth, viewportHeight } = canvasBounds
+  return (
+    <Panel
+      position={position}
+      className={`react-flow__minimap apollon-minimap${managed ? " apollon-mm" : ""}`}
+      style={
+        {
+          "--xy-minimap-background-color-props": "transparent",
+        } as CSSProperties
+      }
+      data-testid="rf__minimap"
+    >
+      <svg
+        ref={svgRef}
+        width={MAP_WIDTH}
+        height={MAP_HEIGHT}
+        viewBox={`${x} ${y} ${mapWidth} ${mapHeight}`}
+        className="react-flow__minimap-svg"
+        role="img"
+        aria-labelledby={titleId}
+      >
+        <title id={titleId}>{ariaLabel}</title>
+        <MiniMapNodes />
+        <MiniMapEdges ids={edgeIds} />
+        <path
+          className="react-flow__minimap-mask"
+          d={`M${x - padding},${y - padding}h${mapWidth + 2 * padding}v${mapHeight + 2 * padding}h${-mapWidth - 2 * padding}z
+             M${viewportX},${viewportY}h${viewportWidth}v${viewportHeight}h${-viewportWidth}z`}
+          fillRule="evenodd"
+          pointerEvents="none"
+        />
+      </svg>
+    </Panel>
+  )
+}
+
+function MiniMapNodes() {
+  const ids = useStore(useShallow((s) => s.nodes.map(({ id }) => id)))
+  return ids.map((id) => <MiniMapNode key={id} id={id} />)
+}
+
+function MiniMapEdges({ ids }: { ids: readonly string[] }) {
+  // Relationships must also be visible inside filled containers such as packages.
+  return (
+    <g
+      fill="none"
+      stroke="var(--xy-edge-stroke, #000)"
+      pointerEvents="none"
+      aria-hidden="true"
+    >
+      {ids.map((id) => (
+        <MiniMapEdge key={id} id={id} />
+      ))}
+    </g>
+  )
+}
+
+function MiniMapEdge({ id }: { id: string }) {
+  const points = useEdgeGeometryStore(
+    (s) => s.previewById[id] ?? s.geometryById[id]
+  )
+  if (!points || points.length < 2) return null
+
+  return (
+    <path
+      className="apollon-minimap-edge"
+      data-edge-id={id}
+      d={pointsToSvgPath(points)}
+      vectorEffect="non-scaling-stroke"
+    />
+  )
+}
+
+function MiniMapNode({ id }: { id: string }) {
+  const { nodeInfo, x, y } = useStore(
+    useShallow((s) => {
+      const node = s.nodeLookup.get(id)
+      const position = node?.internals.positionAbsolute
+      return {
+        nodeInfo: node?.internals.userNode,
+        x: position?.x,
+        y: position?.y,
+      }
+    })
+  )
+  if (!nodeInfo || nodeInfo.hidden || !nodeHasDimensions(nodeInfo)) return null
 
   switch (nodeInfo.type as DiagramNodeType) {
     case "class":

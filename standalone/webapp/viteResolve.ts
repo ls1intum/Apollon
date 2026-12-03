@@ -1,6 +1,6 @@
-import fs from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import type { Plugin } from "vite"
 
 // Cross-package source resolution shared by the Storybook vitest config
 // (vitest.config.storybook.ts). vite.config.ts keeps its OWN inline copy of this
@@ -16,40 +16,28 @@ const here =
 // Resolve the editor library and design system from source so Storybook gets
 // real HMR + Fast Refresh on their components.
 export const apollonAliases = [
-  { find: "@", replacement: resolve(here, "src") },
   { find: "assets", replacement: resolve(here, "assets") },
   { find: "@tumaet/apollon", replacement: resolve(here, "../../library/lib") },
   { find: "@tumaet/ui", replacement: resolve(here, "../../packages/ui/src") },
 ]
 
-// The editor library uses a `@/` alias -> library/lib, which collides with the
-// webapp's own `@/` -> src. Rewrite `@/…` imports in library files to an absolute
-// library/lib path. Only files that actually import `@/…` are intercepted, so
-// every other library file keeps Vite's native source maps.
-export const apollonAliasResolver = {
+const libraryRoot = `${resolve(here, "../../library").replace(/\\/g, "/")}/`
+const libRoot = resolve(here, "../../library/lib")
+const webappRoot = resolve(here, "src")
+
+// Match the webapp resolver so static imports and lazy assets both resolve
+// relative to the workspace that imports them.
+export const apollonAliasResolver: Plugin = {
   name: "apollon-alias-resolver",
-  enforce: "pre" as const,
-  async load(id: string) {
-    const libraryRoot = resolve(here, "../../library").replace(/\\/g, "/")
-    if (!id.replace(/\\/g, "/").includes(libraryRoot)) return null
-    let original: string
-    try {
-      original = await fs.promises.readFile(id, "utf-8")
-    } catch {
-      return null
-    }
-    if (!original.includes("@/")) return null
-    const libRoot = resolve(here, "../../library/lib").replace(/\\/g, "/")
-    const code = original
-      .replace(
-        /from\s+["']@\/([^"']+)["']/g,
-        (_m, p) => `from "${resolve(libRoot, p).replace(/\\/g, "/")}"`
-      )
-      .replace(
-        /import\s+["']@\/([^"']+)["']/g,
-        (_m, p) => `import "${resolve(libRoot, p).replace(/\\/g, "/")}"`
-      )
-    if (code === original) return null
-    return { code, map: null }
+  enforce: "pre",
+  async resolveId(source, importer) {
+    if (!source.startsWith("@/")) return null
+    const root =
+      importer?.replace(/\\/g, "/").startsWith(libraryRoot) === true
+        ? libRoot
+        : webappRoot
+    return this.resolve(resolve(root, source.slice(2)), importer, {
+      skipSelf: true,
+    })
   },
 }

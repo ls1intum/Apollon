@@ -33,12 +33,6 @@ type Story = StoryObj<typeof meta>
 const ANIMAL_NODE_ID = "550e8400-e29b-41d4-a716-446655440001"
 const DEPENDENCY_EDGE_ID = "edge-dependency-imovable-vehicle"
 
-// The inline-style signature the assessment-selection wrapper paints onto a
-// selected/hovered element (its border + color-mix fill both reference this
-// CSS custom property). cssstyle preserves `var()` values verbatim, so this is
-// a deterministic substring to assert against.
-const SELECTION_STYLE_TOKEN = "apollon-highlight"
-
 // ── Highlight view (interactive-element picker) ──────────────────────────────
 /** The highlight picker the playground's Highlight toggle opens — click elements to mark them. */
 export const HighlightPicker: Story = {
@@ -86,12 +80,9 @@ export const SelectionSingle: Story = {
   ),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await expect(canvas.getByText("Account")).toBeInTheDocument()
-    const el = canvasElement.querySelector(
-      '[data-apollon-element-id="class-1"]'
-    )
-    expect(el).not.toBeNull()
-    expect(el?.getAttribute("style") ?? "").toContain(SELECTION_STYLE_TOKEN)
+    const account = await canvas.findByText("Account")
+    const wrapper = account.closest('[data-apollon-element-id="class-1"]')
+    await expect(wrapper).toHaveClass("apollon-highlight--selected")
   },
 }
 
@@ -128,13 +119,14 @@ export const SelectionNested: Story = {
   ),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await expect(canvas.getByText("Account")).toBeInTheDocument()
+    await canvas.findByText("Account")
     for (const id of ["class-1", "a1", "m1"]) {
-      const el = canvasElement.querySelector(
+      const wrapper = canvasElement.querySelector(
         `[data-apollon-element-id="${id}"]`
       )
-      expect(el, `wrapper for ${id}`).not.toBeNull()
-      expect(el?.getAttribute("style") ?? "").toContain(SELECTION_STYLE_TOKEN)
+      await expect(wrapper, `wrapper for ${id}`).toHaveClass(
+        "apollon-highlight--selected"
+      )
     }
   },
 }
@@ -162,20 +154,20 @@ export const SelectionHover: Story = {
   ),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await expect(canvas.getByText("Color")).toBeInTheDocument()
-    const el = canvasElement.querySelector(
-      '[data-apollon-element-id="hover-1"]'
-    )
-    expect(el).not.toBeNull()
-    // Idle: no selection styling yet.
-    expect(el?.getAttribute("style") ?? "").not.toContain(SELECTION_STYLE_TOKEN)
-    await userEvent.hover(el as Element)
+    const color = await canvas.findByText("Color")
+    const wrapper = color.closest('[data-apollon-element-id="hover-1"]')
+    await expect(wrapper).toHaveClass("apollon-highlight")
+    await expect(wrapper).not.toHaveClass("apollon-highlight--highlighted")
+
+    await userEvent.hover(color)
     await waitFor(() =>
-      expect(
-        canvasElement
-          .querySelector('[data-apollon-element-id="hover-1"]')
-          ?.getAttribute("style") ?? ""
-      ).toContain(SELECTION_STYLE_TOKEN)
+      expect(wrapper).toHaveClass("apollon-highlight--highlighted")
+    )
+    await expect(wrapper).not.toHaveClass("apollon-highlight--selected")
+
+    await userEvent.unhover(color)
+    await waitFor(() =>
+      expect(wrapper).not.toHaveClass("apollon-highlight--highlighted")
     )
   },
 }

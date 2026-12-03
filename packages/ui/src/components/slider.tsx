@@ -26,6 +26,7 @@ function Slider({
           : [min, max],
     [value, defaultValue, min, max]
   )
+  const label = props["aria-label"]
 
   return (
     <SliderPrimitive.Root
@@ -54,6 +55,12 @@ function Slider({
           <SliderPrimitive.Thumb
             data-slot="slider-thumb"
             key={index}
+            index={index}
+            getAriaLabel={
+              label
+                ? () => (values.length === 1 ? label : `${label} ${index + 1}`)
+                : undefined
+            }
             className="border-primary bg-background ring-ring/50 block size-4 shrink-0 rounded-full border shadow-sm transition-[color,box-shadow] hover:ring-4 focus-visible:ring-4 focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50"
           />
         ))}

@@ -686,6 +686,7 @@ export class ApollonEditor {
     container.style.pointerEvents = "none"
     container.style.visibility = "hidden"
     container.setAttribute("aria-hidden", "true")
+    container.inert = true
 
     document.body.appendChild(container)
 
