@@ -197,6 +197,9 @@ const expectStableFirstPaint = async (
 test("initial and replacement routes never paint provisional geometry", async ({
   page,
 }) => {
+  // Keep the entire fixture visible for the filmstrip without changing the
+  // viewport or the performance budget of the interaction test below.
+  await page.setViewportSize({ width: 1920, height: 1080 })
   const initialSelector = `#react-flow-library-${String(fixture.id)}`
   const expectedEdgeCount = (fixture.edges as unknown[]).length
   await page.addInitScript(

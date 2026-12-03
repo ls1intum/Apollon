@@ -46,7 +46,11 @@ import {
   snapPoint,
 } from "@/utils/geometry/freeWaypoints"
 import { getStraightMidSegment } from "@/utils/geometry/edgeLabelLayout"
-import { useEdgeLineJumps, buildEdgePath } from "./useEdgeLineJumps"
+import {
+  useEdgeLineJumps,
+  buildEdgePath,
+  trimOverlayEndpoints,
+} from "./useEdgeLineJumps"
 import {
   useDiagramStore,
   useEdgeGeometryStore,
@@ -72,30 +76,6 @@ export interface StraightPathEdgeData {
 const EMPTY_POINTS: IPoint[] = []
 
 type EndpointType = "source" | "target"
-
-/** Keep the selectable ribbon clear of node connection handles. Endpoint-specific
- * reconnect targets start just outside this same gap; without it an existing edge
- * ending on a handle steals pointer-down and turns "new connection" into "select
- * edge", especially on occupied use-case handles. */
-const trimOverlayEndpoints = (points: IPoint[], trimPx = 10): IPoint[] => {
-  if (points.length < 2) return points
-  const trimmed = points.map((point) => ({ ...point }))
-  const moveToward = (from: IPoint, to: IPoint, maximum: number): IPoint => {
-    const dx = to.x - from.x
-    const dy = to.y - from.y
-    const length = Math.sqrt(dx * dx + dy * dy)
-    if (length === 0) return from
-    const amount = Math.min(maximum, Math.max(0, length / 3))
-    return {
-      x: from.x + (dx / length) * amount,
-      y: from.y + (dy / length) * amount,
-    }
-  }
-  trimmed[0] = moveToward(points[0], points[1], trimPx)
-  const last = points.length - 1
-  trimmed[last] = moveToward(points[last], points[last - 1], trimPx)
-  return trimmed
-}
 
 type StraightEndpointDragCommit = {
   endpoint: EndpointType

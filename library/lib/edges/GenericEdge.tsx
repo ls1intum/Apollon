@@ -167,9 +167,7 @@ export const getEndpointHitTargetRect = (
   // edge direction so the target follows the line instead of an orthogonal side.
   outwardDir?: IPoint,
   run: number = Number.POSITIVE_INFINITY,
-  /** Leave the node connection handle itself unobstructed. Straight-edge endpoint
-   * reconnect targets are intentionally large, but must begin just beyond the
-   * node border so starting a NEW connection wins at their shared endpoint. */
+  /** Leave the node connection handle unobstructed where the route allows it. */
   nodeGap = 0
 ) => {
   const direction = outwardDir
@@ -178,18 +176,24 @@ export const getEndpointHitTargetRect = (
   // Keep the square inside this endpoint's half so the two hit targets meet at the
   // midpoint instead of overlapping. Floored so a very short edge still gets two
   // reachable targets rather than zero-sized ones.
+  const minHitSize = EDGES.MIN_ENDPOINT_HIT_TARGET_PX * screenScale
   const hitSize = Math.max(
     Math.min(hitTargetSize * screenScale, run),
-    EDGES.MIN_ENDPOINT_HIT_TARGET_PX * screenScale
+    minHitSize
   )
   const hitOffset = hitSize / 2
-  const centreOffset = hitOffset + nodeGap
+  // Keep the grab centre on step routes while clearing the node port and
+  // retaining the full target width across the route.
+  const inset = outwardDir ? 0 : Math.min(nodeGap, (hitSize - minHitSize) / 2)
+  const xInset = direction.x ? inset : 0
+  const yInset = direction.y ? inset : 0
+  const centreOffset = hitOffset + (outwardDir ? nodeGap : 0)
 
   return {
-    x: point.x + direction.x * centreOffset - hitOffset,
-    y: point.y + direction.y * centreOffset - hitOffset,
-    width: hitSize,
-    height: hitSize,
+    x: point.x + direction.x * centreOffset - hitOffset + xInset,
+    y: point.y + direction.y * centreOffset - hitOffset + yInset,
+    width: hitSize - 2 * xInset,
+    height: hitSize - 2 * yInset,
     radius: hitOffset,
   }
 }
@@ -338,6 +342,7 @@ export const EdgeEndpointMarkers = ({
     getEndpointRun(targetPoint, sourcePoint, targetDir),
     nearestHandleReach(bendHandles, targetPoint, targetDir, screenScale)
   )
+  const connectionHandleClearance = onEndpointPointerDown ? 10 * screenScale : 0
   const sourceHitTarget = getEndpointHitTargetRect(
     sourcePoint,
     sourcePosition,
@@ -345,7 +350,7 @@ export const EdgeEndpointMarkers = ({
     onEndpointPointerDown ? FREEFORM_ENDPOINT_HIT_TARGET_SIZE : undefined,
     sourceOutward,
     sourceRun,
-    straight && onEndpointPointerDown ? 10 * screenScale : 0
+    connectionHandleClearance
   )
   const targetHitTarget = getEndpointHitTargetRect(
     targetPoint,
@@ -354,7 +359,7 @@ export const EdgeEndpointMarkers = ({
     onEndpointPointerDown ? FREEFORM_ENDPOINT_HIT_TARGET_SIZE : undefined,
     targetOutward,
     targetRun,
-    straight && onEndpointPointerDown ? 10 * screenScale : 0
+    connectionHandleClearance
   )
   const className = [
     "edge-endpoint-handle",
