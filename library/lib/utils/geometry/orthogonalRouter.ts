@@ -1367,23 +1367,22 @@ export const routeAroundObstaclesBetweenCandidates = (
     // leaves a full clearance outside the furthest lane for collision and
     // proximity checks, and adds a bounded number of coordinates per side.
     const farthestLaneOffset = EDGE_ROUTING_CORRIDOR_PAD_PX - idealClearance
+    const stripWidth = farthestLaneOffset - idealClearance
     if (outerLow < low) {
       const start = Math.floor((outerLow - idealClearance) / grid) * grid
-      for (
-        let lane = start;
-        lane >= outerLow - farthestLaneOffset;
-        lane -= grid
-      )
+      for (let offset = 0; offset <= stripWidth; offset += grid) {
+        const lane = start - offset
+        if (lane < outerLow - farthestLaneOffset) break
         lanes.push(lane)
+      }
     }
     if (outerHigh > high) {
       const start = Math.ceil((outerHigh + idealClearance) / grid) * grid
-      for (
-        let lane = start;
-        lane <= outerHigh + farthestLaneOffset;
-        lane += grid
-      )
+      for (let offset = 0; offset <= stripWidth; offset += grid) {
+        const lane = start + offset
+        if (lane > outerHigh + farthestLaneOffset) break
         lanes.push(lane)
+      }
     }
     return lanes
   }

@@ -163,6 +163,31 @@ describe("obstacle-aware routing", () => {
     expect(Math.max(...route!.map(({ x }) => x))).toBeLessThan(550)
   })
 
+  it("finishes perimeter routing at large finite imported coordinates", () => {
+    const y = 1e17
+    expect(() =>
+      routeAroundObstacles(
+        { x: 50, y },
+        { x: 450, y },
+        Position.Top,
+        Position.Top,
+        [
+          {
+            id: "outer",
+            x: 125,
+            y: y - 256,
+            width: 250,
+            height: 128,
+            soft: false,
+            outer: "escape",
+          },
+        ],
+        30,
+        30
+      )
+    ).not.toThrow()
+  })
+
   it("routes around a node standing between the two endpoints", () => {
     const nodes = [node("a", 0, 0), node("b", 400, 0), node("mid", 180, -20)]
     const obstacles = getEdgeObstacles(nodes, "a", "b", source, target)
