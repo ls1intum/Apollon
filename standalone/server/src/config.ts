@@ -9,6 +9,7 @@ const ConfigSchema = z.object({
   WS_PORT: intEnv(4444),
   CORS_ORIGIN: z.string().optional(),
   REDIS_URL: z.string().default("redis://localhost:6379"),
+  ERASURE_JOURNAL_PATH: z.string().min(1).optional(),
   // 32 bytes ≈ 256 bits — the minimum modern guidance for HMAC-SHA256 keys.
   OWNER_SECRET: z.string().min(32).default("development-only-replace-in-prod"),
   MAX_VERSIONS_PER_DIAGRAM: intEnv(50),

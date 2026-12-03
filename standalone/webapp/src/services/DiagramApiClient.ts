@@ -7,6 +7,7 @@ import {
 import {
   discardSharedDiagramWriteToken,
   getSharedDiagramWriteToken,
+  removeConfirmedWriteTokenFromUrl,
   storeSharedDiagramWriteToken,
 } from "@/utils/sharedDiagramStorage"
 import type {
@@ -37,21 +38,24 @@ interface RequestOpts {
   signal?: AbortSignal
   /** When true, sends/receives credentials (cookies). Default: true. */
   credentials?: RequestCredentials
+  /** This action relies on the owner cookie. A cached bearer may be stale. */
+  ownerOnly?: boolean
 }
 
 async function request<T>(
   path: string,
   opts: RequestOpts = {}
-): Promise<{ data: T; res: Response }> {
+): Promise<{ data: T; sentWriteToken?: string }> {
   const url = `${serverURL}${path}`
   const headers: Record<string, string> = {
     Accept: "application/json",
     ...opts.headers,
   }
   const diagramId = /^\/api\/diagrams\/([^/?#]+)/.exec(path)?.[1]
-  const writeToken = diagramId
-    ? getSharedDiagramWriteToken(diagramId)
-    : undefined
+  const writeToken =
+    diagramId && !opts.ownerOnly
+      ? getSharedDiagramWriteToken(diagramId)
+      : undefined
   if (writeToken) headers.Authorization = `Bearer ${writeToken}`
   if (opts.body !== undefined && !(opts.body instanceof FormData)) {
     headers["Content-Type"] = "application/json"
@@ -70,7 +74,7 @@ async function request<T>(
   })
 
   if (res.status === 204) {
-    return { data: undefined as unknown as T, res }
+    return { data: undefined as unknown as T }
   }
 
   let parsed: unknown = undefined
@@ -95,7 +99,7 @@ async function request<T>(
     throw new ApiError(res.status, body.error, body.message, body)
   }
 
-  return { data: parsed as T, res }
+  return { data: parsed as T, sentWriteToken: writeToken }
 }
 
 export const DiagramApiClient = {
@@ -103,11 +107,16 @@ export const DiagramApiClient = {
     diagramId: string,
     opts: { signal?: AbortSignal } = {}
   ): Promise<Diagram> {
-    const { data } = await request<Diagram>(`/api/diagrams/${diagramId}`, {
-      signal: opts.signal,
-    })
+    const { data, sentWriteToken } = await request<Diagram>(
+      `/api/diagrams/${diagramId}`,
+      { signal: opts.signal }
+    )
     const { writeToken, ...diagram } = data
-    if (writeToken) storeSharedDiagramWriteToken(diagramId, writeToken)
+    if (writeToken && !opts.signal?.aborted) {
+      storeSharedDiagramWriteToken(diagramId, writeToken)
+      if (sentWriteToken === writeToken)
+        removeConfirmedWriteTokenFromUrl(diagramId, writeToken)
+    }
     return diagram
   },
 
@@ -140,7 +149,10 @@ export const DiagramApiClient = {
   },
 
   async deleteDiagram(diagramId: string): Promise<void> {
-    await request<void>(`/api/diagrams/${diagramId}`, { method: "DELETE" })
+    await request<void>(`/api/diagrams/${diagramId}`, {
+      method: "DELETE",
+      ownerOnly: true,
+    })
   },
 
   async fetchStoredDiagram(

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import request from "supertest"
-import { buildApp } from "../http/app.js"
+import { buildApp, type RelayHook } from "../http/app.js"
 import { loadConfig } from "../config.js"
 import { getRedis } from "./setup.js"
 import { createHmac } from "node:crypto"
@@ -17,15 +17,17 @@ const diagram = {
 }
 
 let app: ReturnType<typeof buildApp>
-let publishControl: ReturnType<typeof vi.fn>
+const publishControl = vi.fn<RelayHook["publishControl"]>()
+const revokeWrites = vi.fn<(diagramId: string) => void>()
 
 beforeEach(async () => {
-  publishControl = vi.fn()
+  publishControl.mockClear()
+  revokeWrites.mockClear()
   app = buildApp({
     config: loadConfig(),
     redis: await getRedis(),
     autoLogging: false,
-    relay: { publishControl },
+    relay: { publishControl, revokeWrites },
   })
 })
 
@@ -217,6 +219,124 @@ describe("diagram write access", () => {
       .set("Content-Type", "text/plain")
       .send(JSON.stringify(diagram))
     expect(simple.status).toBe(403)
+  })
+
+  it("requires the owner cookie and its origin and JSON policies for diagram deletion and link reset", async () => {
+    const owner = request.agent(app)
+    const created = await owner.post("/api/diagrams").send(diagram)
+    const path = `/api/diagrams/${created.body.id}`
+    const auth = { Authorization: `Bearer ${created.body.writeToken}` }
+    const writer = request(app)
+
+    expect((await writer.delete(path).set(auth)).status).toBe(403)
+    expect(
+      (await writer.post(`${path}/reset-links`).set(auth).send({})).status
+    ).toBe(403)
+    const untrusted = { ...auth, Origin: "https://other.example" }
+    expect((await owner.delete(path).set(untrusted)).status).toBe(403)
+    expect(
+      (await owner.post(`${path}/reset-links`).set(untrusted).send({})).status
+    ).toBe(403)
+    expect(
+      (
+        await owner
+          .post(`${path}/reset-links`)
+          .set(auth)
+          .type("text/plain")
+          .send("{}")
+      ).status
+    ).toBe(403)
+    expect(revokeWrites).not.toHaveBeenCalled()
+    expect((await writer.get(path).set(auth)).body.canWrite).toBe(true)
+    expect((await owner.delete(path).set(auth)).status).toBe(204)
+  })
+
+  it("resets old links without revoking readers or restoring access with a diagram version", async () => {
+    const owner = request.agent(app)
+    const created = await owner.post("/api/diagrams").send(diagram)
+    const id = created.body.id as string
+    const path = `/api/diagrams/${id}`
+    const version = await owner
+      .post(`${path}/versions`)
+      .send({ body: { ...diagram, id } })
+    expect(version.status).toBe(201)
+    const legacy = await sign(
+      { aud: "apollon-write-v1", sub: id },
+      loadConfig().OWNER_SECRET,
+      "HS256"
+    )
+    const writer = request(app)
+    const authFor = (token: string) => ({ Authorization: `Bearer ${token}` })
+    expect((await writer.get(path).set(authFor(legacy))).body.writeToken).toBe(
+      legacy
+    )
+
+    const reset = await owner
+      .post(`${path}/reset-links`)
+      .set(authFor(created.body.writeToken))
+      .send({})
+    expect(reset.status).toBe(200)
+    expect(reset.headers["cache-control"]).toBe("private, no-store")
+    const newToken = reset.body.writeToken as string
+    expect(revokeWrites).toHaveBeenCalledExactlyOnceWith(id)
+    expect((await writer.get(path)).body).toMatchObject({
+      canWrite: false,
+      title: "Shared",
+    })
+    expect((await owner.get(path)).body.writeToken).toBe(newToken)
+    const edited = await writer
+      .put(path)
+      .set(authFor(newToken))
+      .send({ ...diagram, title: "New title" })
+    expect(edited.status).toBe(200)
+    const restored = await writer
+      .post(`${path}/versions/${version.body.id}/restore`)
+      .set(authFor(newToken))
+      .send({})
+    expect(restored.status).toBe(200)
+    expect((await writer.get(path).set(authFor(newToken))).body).toMatchObject({
+      canWrite: true,
+      title: "Shared",
+      writeToken: newToken,
+    })
+    for (const token of [legacy, created.body.writeToken]) {
+      const read = await writer.get(path).set(authFor(token))
+      expect(read.status).toBe(401)
+      expect(read.body).not.toHaveProperty("writeToken")
+      const write = await writer.put(path).set(authFor(token)).send(diagram)
+      expect(write.status).toBe(401)
+    }
+  })
+
+  it("does not renew the capability when a write link GET overlaps a reset", async () => {
+    const owner = request.agent(app)
+    const created = await owner.post("/api/diagrams").send(diagram)
+    const path = `/api/diagrams/${created.body.id}`
+    const token = created.body.writeToken as string
+    const redis = await getRedis()
+    const readHead = redis.json.get.bind(redis.json)
+    const headSpy = vi
+      .spyOn(redis.json, "get")
+      .mockImplementationOnce(async (...args) => {
+        expect((await owner.post(`${path}/reset-links`).send({})).status).toBe(
+          200
+        )
+        return readHead(...args)
+      })
+    try {
+      const writer = request(app)
+      const startedBeforeReset = await writer
+        .get(path)
+        .set("Authorization", `Bearer ${token}`)
+      expect(startedBeforeReset.status).toBe(200)
+      expect(startedBeforeReset.body.writeToken).toBe(token)
+      const afterReset = await writer
+        .get(path)
+        .set("Authorization", `Bearer ${startedBeforeReset.body.writeToken}`)
+      expect(afterReset.status).toBe(401)
+    } finally {
+      headSpy.mockRestore()
+    }
   })
 
   it.each(

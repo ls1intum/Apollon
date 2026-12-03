@@ -4,6 +4,7 @@ import { createServer } from "node:net"
 import { startRelayServer } from "../ws.js"
 import type { ControlEvent, Envelope } from "../types.js"
 import { createWriteToken } from "../http/middleware/access.js"
+import { LEGACY_WRITE_GENERATION } from "../services/writeGeneration.js"
 
 const secret = "test-secret-test-secret-test-secret"
 
@@ -29,7 +30,7 @@ let harness: Harness | undefined
 async function startHarness(
   options: {
     maxSocketsPerRoom?: number
-    diagramExists?: (id: string) => Promise<boolean>
+    readWriteGeneration?: (id: string) => Promise<string | null>
   } = {}
 ): Promise<Harness> {
   const port = await getFreePort()
@@ -37,7 +38,8 @@ async function startHarness(
     port,
     host: "127.0.0.1",
     ownerSecret: secret,
-    diagramExists: options.diagramExists ?? (async () => true),
+    readWriteGeneration:
+      options.readWriteGeneration ?? (async () => LEGACY_WRITE_GENERATION),
     maxSocketsPerRoom: options.maxSocketsPerRoom,
   })
   return { port, relay }
@@ -46,9 +48,12 @@ async function startHarness(
 async function connect(
   port: number,
   diagramId: string,
-  write = true
+  write = true,
+  generation = LEGACY_WRITE_GENERATION
 ): Promise<WebSocket> {
-  const token = write ? await createWriteToken(diagramId, secret) : undefined
+  const token = write
+    ? await createWriteToken(diagramId, secret, generation)
+    : undefined
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(
       `ws://127.0.0.1:${port}?diagramId=${encodeURIComponent(diagramId)}`
@@ -89,10 +94,10 @@ describe("WebSocket relay", () => {
       release = resolve
     })
     harness = await startHarness({
-      diagramExists: async () => {
+      readWriteGeneration: async () => {
         entered()
         await gate
-        return true
+        return LEGACY_WRITE_GENERATION
       },
     })
     vi.useFakeTimers({ toFake: ["setTimeout"] })
@@ -113,9 +118,9 @@ describe("WebSocket relay", () => {
   it("uses a retryable close when storage fails, then accepts a reconnect", async () => {
     let calls = 0
     harness = await startHarness({
-      diagramExists: async () => {
+      readWriteGeneration: async () => {
         if (calls++ === 0) throw new Error("Redis unavailable")
-        return true
+        return LEGACY_WRITE_GENERATION
       },
     })
     const first = new WebSocket(`ws://127.0.0.1:${harness.port}?diagramId=d1`)
@@ -186,12 +191,12 @@ describe("WebSocket relay", () => {
       entered = resolve
     })
     harness = await startHarness({
-      diagramExists: async () => {
+      readWriteGeneration: async () => {
         if (checking) {
           entered()
           await gate
         }
-        return true
+        return LEGACY_WRITE_GENERATION
       },
     })
     const writer = await connect(harness.port, "d1")
@@ -216,7 +221,7 @@ describe("WebSocket relay", () => {
   })
 
   it("rejects foreign browser origins and missing diagrams", async () => {
-    harness = await startHarness({ diagramExists: async () => false })
+    harness = await startHarness({ readWriteGeneration: async () => null })
     const foreign = new WebSocket(
       `ws://127.0.0.1:${harness.port}?diagramId=d1`,
       {
@@ -232,6 +237,67 @@ describe("WebSocket relay", () => {
       await new Promise<number>((resolve) => missing.once("close", resolve))
     ).toBe(1008)
     expect(harness.relay.roomCount()).toBe(0)
+  })
+
+  it("disconnects current and pending writers after reset, and keeps readers connected", async () => {
+    let generation = LEGACY_WRITE_GENERATION
+    let stall = false
+    let entered!: () => void
+    let release!: () => void
+    const checking = new Promise<void>((resolve) => {
+      entered = resolve
+    })
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    harness = await startHarness({
+      readWriteGeneration: async () => {
+        const current = generation
+        if (stall) {
+          entered()
+          await gate
+        }
+        return current
+      },
+    })
+    const { port, relay } = harness
+    const reader = await connect(port, "d1", false)
+    const writer = await connect(port, "d1")
+    const token = await createWriteToken("d1", secret)
+    const pending = new WebSocket(`ws://127.0.0.1:${port}?diagramId=d1`)
+    pending.once("open", () =>
+      pending.send(JSON.stringify({ kind: "access", token }))
+    )
+    stall = true
+    await checking
+    const pendingMessages = vi.fn()
+    pending.on("message", pendingMessages)
+    const writerClosed = new Promise<number>((resolve) =>
+      writer.once("close", resolve)
+    )
+    const pendingClosed = new Promise<number>((resolve) =>
+      pending.once("close", resolve)
+    )
+    stall = false
+    generation = "1234567890abcdef1234567890abcdef"
+    relay.revokeWrites("d1")
+    release()
+    expect(await Promise.all([writerClosed, pendingClosed])).toEqual([
+      1008, 1008,
+    ])
+    expect(pendingMessages).not.toHaveBeenCalled()
+
+    const revoked = new WebSocket(`ws://127.0.0.1:${port}?diagramId=d1`)
+    revoked.once("open", () =>
+      revoked.send(JSON.stringify({ kind: "access", token }))
+    )
+    expect(
+      await new Promise<number>((resolve) => revoked.once("close", resolve))
+    ).toBe(1008)
+    const currentWriter = await connect(port, "d1", true, generation)
+    const delivered = nextMessage(reader)
+    currentWriter.send("updated-diagram")
+    expect(await delivered).toBe("updated-diagram")
   })
 
   it("rejects connections with invalid diagramId characters", async () => {
