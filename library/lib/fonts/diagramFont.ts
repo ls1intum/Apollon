@@ -69,7 +69,9 @@ const sourceOf = (entry: InterFace): Promise<string> => {
   return source
 }
 
-const loadings = new WeakMap<FontFaceSet, Map<InterFace, Promise<void>>>()
+type FaceLoad = { promise: Promise<void>; failed: boolean }
+
+const loadings = new WeakMap<FontFaceSet, Map<InterFace, FaceLoad>>()
 
 const coversWeight = (descriptor: string, weight: number): boolean => {
   const named = (value: string) =>
@@ -105,7 +107,10 @@ export const isDiagramFaceReady = (entry: DiagramFace): boolean => {
  * Only query the owned family: fallback glyphs and host fonts have no bearing
  * on its readiness.
  */
-export const loadDiagramFace = (entry: DiagramFace): Promise<void> => {
+export const loadDiagramFace = (
+  entry: DiagramFace,
+  retryFailed = false
+): Promise<void> => {
   const fonts = fontFaceSet()
   const descriptor = INTER_FACES.find(
     (face) => face.style === entry.style && face.weight === entry.weight
@@ -117,11 +122,16 @@ export const loadDiagramFace = (entry: DiagramFace): Promise<void> => {
     entries = new Map()
     loadings.set(fonts, entries)
   }
-  const pending = entries.get(descriptor)
-  if (pending) return pending
+  const cached = entries.get(descriptor)
+  // Measurement effects can run again when a face fails. Keep their attempt
+  // cached and let the next export retry a failed face explicitly.
+  if (cached && (!cached.failed || !retryFailed)) return cached.promise
 
   const load = (async () => {
     let face = findFace(fonts, entry)
+    if (face?.status === "error" && !retryFailed) {
+      throw new Error("Missing required Apollon Inter face")
+    }
     if (!face || face.status === "error") {
       const failedFace = face
       const url = await sourceOf(descriptor)
@@ -153,9 +163,10 @@ export const loadDiagramFace = (entry: DiagramFace): Promise<void> => {
       throw new Error("Missing required Apollon Inter face")
     }
   })()
-  entries.set(descriptor, load)
+  const attempt = { promise: load, failed: false }
+  entries.set(descriptor, attempt)
   void load.then(notifyFontLoad, () => {
-    entries.delete(descriptor)
+    attempt.failed = true
     notifyFontLoad()
   })
   return load
@@ -179,7 +190,7 @@ export const prepareDiagramFonts = async (
   try {
     return await Promise.race([
       (async () => {
-        await Promise.all(entries.map(loadDiagramFace))
+        await Promise.all(entries.map((entry) => loadDiagramFace(entry, true)))
         if (embed) {
           const { embeddedDiagramFontCss } =
             await import("./diagramFontEmbedding")

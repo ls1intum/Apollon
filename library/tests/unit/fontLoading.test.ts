@@ -130,12 +130,15 @@ describe("isMeasuredWithDiagramFont", () => {
 
 describe("requestFont", () => {
   it("asks the browser for each owned face once", async () => {
-    fonts.declare()
+    const regular = fonts.declare()
     fonts.declare("italic", "400")
     const { requestFont } = await importWithFonts()
+    const { loadDiagramFace } = await import("@/fonts/diagramFont")
     requestFont(REGULAR, "Student")
     requestFont(REGULAR, "Student")
-    fonts.finish("error")
+    const loading = loadDiagramFace({ style: "normal", weight: 400 })
+    regular.status = "error"
+    await expect(loading).rejects.toThrow("Missing required Apollon Inter face")
     requestFont(REGULAR, "Student")
     expect(fonts.load).toHaveBeenCalledTimes(1)
     expect(fonts.load).toHaveBeenCalledWith('normal 400 16px "Apollon Inter"')
