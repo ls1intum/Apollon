@@ -140,27 +140,38 @@ test("the minimap includes relationships outside the canvas viewport", async ({
   ) as UMLModel
   await openFixtureInLocalEditor(page, large)
   await waitForCanvasReady(page)
+  const zoomIn = page.getByRole("button", { name: "Zoom in", exact: true })
+  for (let count = 0; count < 3; count++) await zoomIn.click()
+  await waitForCanvasReady(page)
   await page.getByRole("button", { name: "Show minimap" }).click()
   const map = page.getByRole("img", { name: "Mini map" })
   const paths = map.locator(".apollon-minimap-edge")
   await expect(paths).toHaveCount(large.edges.length)
 
-  const routes = await paths.evaluateAll((elements) =>
-    elements.map((element) => {
+  const routes = await paths.evaluateAll((elements) => {
+    const viewport = elements[0].closest(".react-flow")!.getBoundingClientRect()
+    return elements.map((element) => {
       const id = element.getAttribute("data-edge-id")!
       const canvas = document.getElementById(id)
+      const bounds = canvas?.getBoundingClientRect()
       return {
         id,
         path: element.getAttribute("d"),
         canvasPath: canvas?.getAttribute("d"),
+        outsideViewport:
+          bounds &&
+          (bounds.right < viewport.left ||
+            bounds.left > viewport.right ||
+            bounds.bottom < viewport.top ||
+            bounds.top > viewport.bottom),
       }
     })
-  )
+  })
   expect(new Set(routes.map(({ id }) => id))).toEqual(
     new Set(large.edges.map(({ id }) => id))
   )
-  const visible = routes.filter(({ canvasPath }) => canvasPath)
-  expect(visible.length).toBeGreaterThan(0)
-  expect(visible.length).toBeLessThan(large.edges.length)
-  for (const { path, canvasPath } of visible) expect(path).toBe(canvasPath)
+  const outside = routes.filter(({ outsideViewport }) => outsideViewport)
+  expect(outside.length).toBeGreaterThan(0)
+  expect(outside.length).toBeLessThan(large.edges.length)
+  for (const { path, canvasPath } of routes) expect(path).toBe(canvasPath)
 })
