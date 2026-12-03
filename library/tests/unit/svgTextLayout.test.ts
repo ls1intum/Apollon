@@ -6,6 +6,7 @@ import {
   toCanvasFont,
   wrapTextInRect,
 } from "@/utils/svgTextLayout"
+import { FONT_FAMILY } from "@/fontStack"
 
 // The jsdom canvas mock (see tests/setup.ts) reports width = text.length * 8,
 // which makes layout math predictable for these assertions.
@@ -13,7 +14,7 @@ import {
 describe("toCanvasFont", () => {
   it("produces a canvas font shorthand from a spec", () => {
     expect(toCanvasFont({ fontSize: 14 })).toBe(
-      "normal 400 14px Inter, system-ui, Avenir, Helvetica, Arial, sans-serif"
+      `normal 400 14px ${FONT_FAMILY}`
     )
   })
 

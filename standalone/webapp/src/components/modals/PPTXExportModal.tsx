@@ -163,7 +163,11 @@ export const PPTXExportModal = () => {
       closeModal()
     } catch (err) {
       log.error("PPTX export failed", err as Error)
-      toast.error("PPTX export failed. Please try again.")
+      toast.error(
+        (err as Error)?.name === "DiagramFontError"
+          ? (err as Error).message
+          : "PPTX export failed. Please try again."
+      )
     } finally {
       setSubmitting(false)
     }

@@ -3,6 +3,7 @@ import { resolve } from "node:path"
 import { describe, it, expect } from "vitest"
 import { computeAppliedScale, svgToPng } from "@/export/svgToPng"
 import { svgToPdf } from "@/export/svgToPdf"
+import { FONT_FAMILY } from "@/fontStack"
 import { preProcessSvgForPdf } from "@/export/preProcessSvgForPdf"
 import { RasterTooLargeError } from "@/export/exportErrors"
 
@@ -108,6 +109,17 @@ describe("preProcessSvgForPdf", () => {
     for (const text of Array.from(root.querySelectorAll("text"))) {
       expect(text.getAttribute("font-family")).toBe("Inter")
     }
+  })
+
+  it("collapses the editor's own family chain to a literal 'Inter' too", () => {
+    const root = preProcessSvgForPdf(
+      parse(
+        `<svg xmlns="http://www.w3.org/2000/svg"><text font-family='${FONT_FAMILY}'>x</text></svg>`
+      )
+    )
+    expect(root.querySelector("text")!.getAttribute("font-family")).toBe(
+      "Inter"
+    )
   })
 
   it("leaves a non-Inter-led font-family untouched", () => {

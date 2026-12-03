@@ -1,4 +1,4 @@
-import { DiagramEdgeType, UMLModel } from "@/typings"
+import type { DiagramEdgeType, UMLModel } from "@/typings"
 
 export type AssessmentViewData = {
   elementId: string

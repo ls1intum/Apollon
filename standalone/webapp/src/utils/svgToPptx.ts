@@ -15,6 +15,7 @@
  * rotation + scale + flip and applied to the shape's `rotate` property.
  */
 import type pptxgen from "pptxgenjs"
+import { FONT_FAMILY } from "@tumaet/apollon"
 import { parsePath, pathBBox, type PathSegment, type Pt } from "./svgPathParser"
 import type { DiagramFitOption } from "@/lib/pptxExportSettings"
 
@@ -406,6 +407,9 @@ function detectExportFontFace(override?: string): string {
 
 /** Apollon system-stack font tokens rewritten to the chosen export font. */
 const APOLLON_GENERIC_FONTS = new Set([
+  // The editor's own name for its bundled Inter (FONT_FAMILY's first family).
+  // It exists only in the browser, so a slide must name the export font.
+  "apollon inter",
   "inter",
   "system-ui",
   "-apple-system",
@@ -792,7 +796,13 @@ function makeCanvasMeasurer(): EmitContext["measureText"] {
   return (text, fontSize, bold, italic, fontFace) => {
     const weight = bold ? "700" : "400"
     const styleStr = italic ? "italic" : "normal"
-    ctx2d.font = `${styleStr} ${weight} ${fontSize}px ${fontFace || "Inter"}, system-ui, Arial, sans-serif`
+    const family = fontFace || "Inter"
+    // Measure with the browser's loaded copy while keeping Inter in the slide.
+    const stack =
+      family.toLowerCase() === "inter"
+        ? FONT_FAMILY
+        : `${family}, system-ui, Arial, sans-serif`
+    ctx2d.font = `${styleStr} ${weight} ${fontSize}px ${stack}`
     return ctx2d.measureText(text).width
   }
 }
