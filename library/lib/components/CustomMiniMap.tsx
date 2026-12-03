@@ -32,6 +32,10 @@ import { pointsToSvgPath } from "@/edges/Connection"
 import { useLabels } from "@/i18n/useLabels"
 import { useEdgeGeometryStore } from "@/store/context"
 import {
+  registryRouteBounds,
+  type GeometryRect,
+} from "@/utils/geometry/edgeGeometrySubscriptions"
+import {
   ClassSVG,
   PackageSVG,
   ActivitySVG,
@@ -271,7 +275,29 @@ function ExpandedMiniMap({
       height: s.height,
     }))
   )
-  const bounds = useStore(useShallow(selectMapBounds))
+  const canvasBounds = useStore(useShallow(selectMapBounds))
+  const edgeIds = useStore(
+    useShallow(({ edges, nodeLookup }) =>
+      edges.flatMap(({ id, hidden, source, target }) => {
+        const from = nodeLookup.get(source)
+        const to = nodeLookup.get(target)
+        return !hidden && from && !from.hidden && to && !to.hidden ? [id] : []
+      })
+    )
+  )
+  const edgeBounds = useEdgeGeometryStore(
+    useShallow(({ previewById, geometryById }) =>
+      edgeIds.reduce<GeometryRect | null>((bounds, id) => {
+        const points = previewById[id] ?? geometryById[id]
+        if (!points || points.length < 2) return bounds
+        const route = registryRouteBounds(points)
+        return bounds ? getBoundsOfRects(bounds, route) : route
+      }, null)
+    )
+  )
+  const bounds = edgeBounds
+    ? getBoundsOfRects(canvasBounds, edgeBounds)
+    : canvasBounds
   const scale = Math.max(bounds.width / MAP_WIDTH, bounds.height / MAP_HEIGHT)
   const padding = MAP_PADDING * scale
   const viewWidth = MAP_WIDTH * scale
@@ -299,7 +325,7 @@ function ExpandedMiniMap({
     return () => minimap.destroy()
   }, [store, panZoom, translateExtent, width, height, pannable, zoomable])
 
-  const { viewportX, viewportY, viewportWidth, viewportHeight } = bounds
+  const { viewportX, viewportY, viewportWidth, viewportHeight } = canvasBounds
   return (
     <Panel
       position={position}
@@ -322,7 +348,7 @@ function ExpandedMiniMap({
       >
         <title id={titleId}>{ariaLabel}</title>
         <MiniMapNodes />
-        <MiniMapEdges />
+        <MiniMapEdges ids={edgeIds} />
         <path
           className="react-flow__minimap-mask"
           d={`M${x - padding},${y - padding}h${mapWidth + 2 * padding}v${mapHeight + 2 * padding}h${-mapWidth - 2 * padding}z
@@ -340,16 +366,7 @@ function MiniMapNodes() {
   return ids.map((id) => <MiniMapNode key={id} id={id} />)
 }
 
-function MiniMapEdges() {
-  const ids = useStore(
-    useShallow(({ edges, nodeLookup }) =>
-      edges.flatMap(({ id, hidden, source, target }) => {
-        const from = nodeLookup.get(source)
-        const to = nodeLookup.get(target)
-        return !hidden && from && !from.hidden && to && !to.hidden ? [id] : []
-      })
-    )
-  )
+function MiniMapEdges({ ids }: { ids: readonly string[] }) {
   // Relationships must also be visible inside filled containers such as packages.
   return (
     <g

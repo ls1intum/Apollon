@@ -39,7 +39,7 @@ const mayIntersect = (a: GeometryRect, b: GeometryRect): boolean =>
 // segments once for every rendered edge.
 const registryBoundsCache = new WeakMap<IPoint[], GeometryRect>()
 
-const registryRouteBounds = (route: IPoint[]): GeometryRect => {
+export const registryRouteBounds = (route: IPoint[]): GeometryRect => {
   const cached = registryBoundsCache.get(route)
   if (cached) return cached
   const result = polylineBounds(route)

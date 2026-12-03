@@ -172,3 +172,53 @@ test("the minimap includes relationships outside the canvas viewport", async ({
   expect(plain.length).toBeGreaterThan(0)
   for (const { path, canvasPath } of plain) expect(path).toBe(canvasPath)
 })
+
+test("the minimap fits an authored route beyond the nodes and viewport", async ({
+  page,
+}) => {
+  const bendY = -1600
+  const routed: UMLModel = {
+    ...model,
+    version: "4.2.0",
+    edges: [
+      {
+        ...relationship,
+        data: {
+          ...relationship.data,
+          points: [
+            { x: 380, y: 420 },
+            { x: 450, y: 420 },
+            { x: 450, y: bendY },
+            { x: 570, y: bendY },
+            { x: 570, y: 445 },
+            { x: 640, y: 445 },
+          ],
+        },
+      },
+    ],
+  }
+  await openFixtureInLocalEditor(page, routed)
+  await waitForCanvasReady(page)
+  const viewportTop = await page.evaluate(() => {
+    const viewport = document.querySelector(".react-flow__viewport")!
+    const transform = new DOMMatrixReadOnly(
+      getComputedStyle(viewport).transform
+    )
+    return -transform.f / transform.d
+  })
+  expect(bendY).toBeLessThan(viewportTop)
+  expect(bendY).toBeLessThan(
+    Math.min(...model.nodes.map((node) => node.position.y))
+  )
+  const canvas = page.locator(
+    `.react-flow__edge[data-id="${relationship.id}"] .react-flow__edge-path`
+  )
+  await expect(canvas).toHaveAttribute("d", /-1600/)
+
+  await page.getByRole("button", { name: "Show minimap" }).click()
+  const map = page.getByRole("img", { name: "Mini map" })
+  const path = map.locator(".apollon-minimap-edge")
+  await expect(path).toHaveAttribute("d", (await canvas.getAttribute("d"))!)
+  const viewBox = (await map.getAttribute("viewBox"))!.split(" ").map(Number)
+  expect(viewBox[1]).toBeLessThan(bendY)
+})
