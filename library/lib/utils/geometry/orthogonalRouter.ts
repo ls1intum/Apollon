@@ -380,7 +380,7 @@ export const neighborsWithinReach = (
   neighborEdges: readonly IPoint[][]
 ): NeighborSegment[] => {
   const reach = 4 * CANVAS.SNAP_TO_GRID_PX + EDGES.NODE_CLEARANCE_PX
-  const laneObstacles = obstacles.filter((o) => !o.outer)
+  const laneObstacles = obstacles.filter((o) => o.outer !== "collision")
   const xs = [sourcePoint.x, ...targetPoints.map((p) => p.x)]
   const ys = [sourcePoint.y, ...targetPoints.map((p) => p.y)]
   const left = Math.min(...xs, ...laneObstacles.map((o) => o.x)) - reach
@@ -1307,18 +1307,30 @@ export const routeAroundObstaclesBetweenCandidates = (
   // lane derived from one costs cells quadratically for nothing. Callers
   // over-supply "nearby" because they cannot know the corridor before it is
   // built; `neighborsWithinReach` is the box, shared with the solver's route key.
-  const neighborSegments = neighborsWithinReach(
-    sourceInfos[0].point,
-    [
-      ...sourceInfos.slice(1).map((s) => s.point),
-      ...targetInfos.map((t) => t.point),
-    ],
-    obstacles,
-    neighborEdges
-  )
-  const neighborIndex = indexNeighbors(neighborSegments)
   const laneObstacles = obstacles.filter((o) => !o.outer)
   const escapeObstacles = obstacles.filter((o) => o.outer === "escape")
+  const candidatePoints = [
+    ...sourceInfos.slice(1).map((s) => s.point),
+    ...targetInfos.map((t) => t.point),
+  ]
+  const neighborSegments = neighborsWithinReach(
+    sourceInfos[0].point,
+    candidatePoints,
+    laneObstacles,
+    neighborEdges
+  )
+  // Price a perimeter lane against the routes that actually reach it, without
+  // turning every segment in the outer band into a lattice coordinate.
+  const neighborIndex = indexNeighbors(
+    escapeObstacles.length === 0
+      ? neighborSegments
+      : neighborsWithinReach(
+          sourceInfos[0].point,
+          candidatePoints,
+          obstacles,
+          neighborEdges
+        )
+  )
   // Turning lines. Endpoints and stub exits are kept exact (the route must reach
   // them); obstacle sides are snapped to the grid (what interior corners land on).
   // A margin ring beyond everything gives U-shaped detours somewhere to turn when
@@ -1344,10 +1356,16 @@ export const routeAroundObstaclesBetweenCandidates = (
       ...escapeObstacles.map((o) => o[axis] + o[size])
     )
     const lanes: number[] = []
-    if (outerLow < low)
-      lanes.push(Math.floor((outerLow - idealClearance) / grid) * grid)
-    if (outerHigh > high)
-      lanes.push(Math.ceil((outerHigh + idealClearance) / grid) * grid)
+    // Keep an alternative outside the crowding band when the usual clearance
+    // lane is already occupied. The full neighbor field prices both lanes.
+    if (outerLow < low) {
+      const lane = Math.floor((outerLow - idealClearance) / grid) * grid
+      lanes.push(lane, lane - crowdingClearance)
+    }
+    if (outerHigh > high) {
+      const lane = Math.ceil((outerHigh + idealClearance) / grid) * grid
+      lanes.push(lane, lane + crowdingClearance)
+    }
     return lanes
   }
   const exactXs = [

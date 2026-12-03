@@ -2,7 +2,10 @@ import { Position } from "@xyflow/react"
 import { describe, expect, it } from "vitest"
 import { routeOrthogonalPath, type ObstacleRect } from "@/utils/edgeUtils"
 import { getEdgeObstacles } from "@/utils/geometry/obstacles"
-import { routeAroundObstacles } from "@/utils/geometry/orthogonalRouter"
+import {
+  routeAroundObstacles,
+  routeConflictScore,
+} from "@/utils/geometry/orthogonalRouter"
 import type { IPoint } from "@/edges/Connection"
 
 const node = (
@@ -97,7 +100,7 @@ describe("obstacle-aware routing", () => {
       ).toBe(false)
   })
 
-  it("can escape outside the outer blockers when both sides of the corridor close", () => {
+  it("escapes a closed corridor without overlapping an existing perimeter edge", () => {
     const walls = [
       { ...node("wall", 125, -100), width: 250, height: 600 },
       { ...node("upper", 125, -200), width: 250, height: 110 },
@@ -109,6 +112,12 @@ describe("obstacle-aware routing", () => {
     const nodes = [node("a", 0, 0), node("b", 400, 0), ...walls]
     const start = { x: 50, y: 0 }
     const end = { x: 450, y: 0 }
+    const neighbors = [
+      [
+        { x: 75, y: -350 },
+        { x: 425, y: -350 },
+      ],
+    ]
     const route = routeAroundObstacles(
       start,
       end,
@@ -116,7 +125,8 @@ describe("obstacle-aware routing", () => {
       Position.Top,
       getEdgeObstacles(nodes, "a", "b", start, end),
       30,
-      30
+      30,
+      neighbors
     )
 
     expect(route).not.toBeNull()
@@ -127,6 +137,7 @@ describe("obstacle-aware routing", () => {
         crosses(route!, { ...body, ...body.position, soft: false }),
         body.id
       ).toBe(false)
+    expect(routeConflictScore(route!, neighbors).proximityPx).toBe(0)
   })
 
   it("routes around a local blocker even when a chain of bodies extends far away", () => {

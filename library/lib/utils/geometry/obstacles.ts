@@ -22,8 +22,8 @@ export type ObstacleRect = {
   width: number
   height: number
   soft: boolean
-  /** Outer bodies block travel. The first ring can supply a perimeter escape
-   * lane without generating individual turning lines or extending the neighbor field. */
+  /** Outer bodies block travel. The first ring can supply perimeter lanes
+   * without generating turning lines for each body or neighboring edge. */
   outer?: "escape" | "collision"
 }
 

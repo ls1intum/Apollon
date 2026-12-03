@@ -475,7 +475,7 @@ function collectNeighbors(
   let minY = Math.min(sy0, ty0)
   let maxY = Math.max(sy1, ty1)
   for (const obstacle of obstacles) {
-    if (obstacle.outer) continue
+    if (obstacle.outer === "collision") continue
     if (obstacle.x < minX) minX = obstacle.x
     if (obstacle.x + obstacle.width > maxX) maxX = obstacle.x + obstacle.width
     if (obstacle.y < minY) minY = obstacle.y
