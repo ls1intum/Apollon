@@ -1297,6 +1297,8 @@ export const routeAroundObstaclesBetweenCandidates = (
     targetCost[i] = target.cost
     hasForcedTarget ||= target.forceStubTurn
   }
+  const canPruneHeadings =
+    !hasForcedTarget && !sourceInfos.some((source) => source.forceStubTurn)
 
   // Only the neighbouring edges this route can reach: an edge outside the box its
   // endpoints and obstacles span can be neither crossed nor lain on, and every
@@ -2186,6 +2188,28 @@ export const routeAroundObstaclesBetweenCandidates = (
     }
 
     closed[current] = 1
+
+    if (
+      canPruneHeadings &&
+      sourceCellMask[cell] === 0 &&
+      targetCellMask[cell] === 0
+    ) {
+      // Prune an arrival if other headings can make all three legal departures
+      // more cheaply. For the straight departure, allow for the alternative's
+      // turn cost. Keep equal costs for the canonical route ordering.
+      const clockwise = gScore[cell * 4 + ((h + 1) & 3)]
+      const counterclockwise = gScore[cell * 4 + ((h + 3) & 3)]
+      const g = gScore[current]
+      const turnCost =
+        bendPenalty +
+        (cornerCrowding[cell] === 0 ? 0 : CROSSING_NEAR_CORNER_PENALTY)
+      if (
+        (clockwise + turnCost < g || counterclockwise + turnCost < g) &&
+        ((clockwise < g && counterclockwise < g) ||
+          gScore[cell * 4 + opposite(h)] < g)
+      )
+        continue
+    }
 
     // Counted here, not at the pop: a stale pop is a heap operation, not a search
     // step, and every state closes at most once — so this measures real work and
