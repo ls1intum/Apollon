@@ -215,11 +215,12 @@ WebSocket relay checks access before joining a room; readers cannot send
 document updates or transient edit geometry.
 
 Edit, collaboration, and give-feedback links carry the write capability in
-`#access=...`. Feedback mode changes the UI, not the write scope. Review links
-and version permalinks omit the capability; changing `view=` does not grant
-write access. The webapp sends capabilities in the HTTP Authorization header
-and the WebSocket access handshake, not in URL queries or persisted diagram
-models.
+`#access=...`. The capability gives the same write access in all three modes.
+Review links and version permalinks grant read access. The webapp sends
+capabilities in the HTTP Authorization header and the first WebSocket frame.
+After a successful diagram load it saves the
+confirmed capability locally and removes its fragment parameter from the
+current history entry.
 
 Readers do not apply peer Yjs updates. Their documents are seeded from HEAD on
 their own, and readers cannot send state, so peer updates would not supersede
@@ -229,21 +230,56 @@ with one request in flight and at most one trailing refresh.
 If the server rejects the write capability during a session, the editor
 becomes read-only and shows one message that stays until the user closes it.
 
-A capability remains valid while its diagram exists and the server signing
-key is unchanged. Anyone with a write link can pass it on. Delete the diagram
-to revoke its links; changing a link's view does not revoke an earlier grant.
-The server answers a request with an invalid capability with `401
-INVALID_CAPABILITY`, also on reads. The webapp then discards that capability
-and retries reads without it, so the diagram stays readable.
+Full diagram deletion and link reset require the v2 owner cookie issued at
+creation. The cookie origin policy applies even when the request also carries
+a bearer. Reset via `POST /api/diagrams/:id/reset-links` with the owner cookie
+and an `application/json` body of `{}`. The response contains the new
+`writeToken`. Send owner actions with the cookie alone to avoid a stale bearer.
+The single server process closes that diagram's active and pending write
+sockets before the reset response. Readers retain public access. A REST request
+already authorized before reset may finish using its original authorization.
 
-Links without a capability are read-only. Only the owner cookie that diagram
-creation issues proves the creator; the server ignores other owner cookies.
-Export or duplicate a read-only diagram and share the new copy to get write
-links. Rotating `OWNER_SECRET` invalidates both owner cookies and write
-capabilities; retain the key across normal deployments.
+The standalone webapp does not expose shared deletion or link reset controls.
+These are API operations. The 180-day owner cookie is issued only on creation,
+so diagrams without a valid v2 cookie have no self-service link reset.
+Requests to erase those diagrams follow the service's operator erasure process.
 
-`X-Owner-Match` still distinguishes creators from collaborators for destructive
-confirmation prompts. It is not a substitute for the server's write checks.
+The server returns `401 INVALID_CAPABILITY` when a token's signature or
+generation is invalid, including on reads. The webapp discards that capability
+and retries reads without it. The owner can reopen the diagram to recover
+editing access and share a new link. Anyone with a valid write link can pass
+it on. Rotating `OWNER_SECRET` invalidates both owner cookies and write
+capabilities for all diagrams.
+
+For split-host deployments, set `CORS_ORIGIN` to include the webapp's exact
+origin when it differs from the public WebSocket host. The relay compares the
+browser's Origin to the upgrade request's Host or the configured allowlist.
+The first-frame capability authorizes writing on the relay. Owner cookies
+provide no WebSocket authority.
+
+### Database restore contract
+
+The per-diagram generation lives in `diagram:{<id>}:meta` as
+`writeGeneration`, alongside HEAD metadata. A missing field and a legacy
+token without a `gen` claim both mean generation 0. Restoring a saved diagram
+version leaves the current generation in place.
+
+A database snapshot can contain a previous generation, including generation 0.
+Before opening a full restore or rollback to traffic, give each restored HEAD
+a fresh, cryptographically random 128-bit generation encoded as 32 lowercase
+hex characters. For a single-diagram restore, set the fresh generation in the
+staged metadata and make it visible before or atomically with HEAD. Stop the
+relay for the restore to clear any sockets that outlived the previous HEAD.
+Keep the metadata's absolute expiry aligned with HEAD. This policy invalidates
+pre-restore write links for restored diagrams while preserving owner cookies
+and public reads.
+
+Enable link reset only after the operators have verified that their database
+restore and rollback procedures refresh generations before reopening. A
+server image from before generation enforcement accepts the old links even
+against the current database, and grants collaborators the old deletion
+permission. Keep the write API and relay closed during an application rollback
+to such an image. Reopen with a generation-aware server.
 
 ## Library API additions
 

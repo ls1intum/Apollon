@@ -3,10 +3,11 @@ import "./env.js"
 import { loadConfig } from "./config.js"
 import { logger } from "./logger.js"
 import { buildApp } from "./http/app.js"
-import { bootLoadFunction, createRedisClient, k } from "./redis.js"
+import { bootLoadFunction, createRedisClient } from "./redis.js"
 import { startRelayServer } from "./ws.js"
 import { parseAllowedOrigins } from "./http/middleware/cors.js"
 import { checkErasureJournal } from "./services/erasureJournal.js"
+import { readWriteGeneration } from "./services/writeGeneration.js"
 
 async function main() {
   const config = loadConfig()
@@ -36,7 +37,7 @@ async function main() {
     port: config.WS_PORT,
     host: config.HOST,
     ownerSecret: config.OWNER_SECRET,
-    diagramExists: async (id) => (await redis.exists(k.diagram(id))) === 1,
+    readWriteGeneration: (id) => readWriteGeneration(redis, id),
     allowedOrigins: parseAllowedOrigins(config),
   })
 

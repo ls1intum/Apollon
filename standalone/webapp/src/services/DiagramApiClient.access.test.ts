@@ -31,6 +31,14 @@ const authorizationOf = (call: unknown[]) =>
   (call[1] as RequestInit & { headers: Record<string, string> }).headers
     .Authorization
 
+function pendingResponse() {
+  let resolve!: (response: Response) => void
+  const promise = new Promise<Response>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
+
 beforeEach(() => localStorage.clear())
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -52,9 +60,45 @@ it("stores a received write capability outside the model and scopes request auth
   const diagram = await DiagramApiClient.fetchDiagram("abc")
   expect(authorizationOf(fetch.mock.calls[0]!)).toBe("Bearer header.writer.sig")
   expect(diagram).not.toHaveProperty("writeToken")
+  expect(location.hash).toBe("")
   history.replaceState(null, "", "/")
   expect(getSharedDiagramWriteToken("abc")).toBe("header.writer.sig")
   expect(getSharedDiagramWriteToken("other")).toBeUndefined()
+})
+
+it("removes the confirmed fragment after the diagram loads and preserves the rest of the URL and history state", async () => {
+  const { promise, resolve } = pendingResponse()
+  vi.stubGlobal("fetch", vi.fn().mockReturnValue(promise))
+  const state = { key: "history-key", from: "/editor" }
+  const path = "/shared/abc?view=COLLABORATE&version=v1&from=gallery"
+  history.replaceState(
+    state,
+    "",
+    `${path}#focus=A%20B&access=header.confirmed.sig&panel=details`
+  )
+  const historyLength = history.length
+  const loading = DiagramApiClient.fetchDiagram("abc")
+  expect(location.hash).toContain("access=header.confirmed.sig")
+  resolve(
+    json({ id: "abc", canWrite: true, writeToken: "header.confirmed.sig" })
+  )
+  await loading
+  expect(location.pathname + location.search).toBe(path)
+  expect(location.hash).toBe("#focus=A%20B&panel=details")
+  expect(history.state).toEqual(state)
+  expect(history.length).toBe(historyLength)
+  expect(getSharedDiagramWriteToken("abc")).toBe("header.confirmed.sig")
+})
+
+it("preserves a different link opened while the original request was in flight", async () => {
+  const { promise, resolve } = pendingResponse()
+  vi.stubGlobal("fetch", vi.fn().mockReturnValue(promise))
+  history.replaceState(null, "", "/shared/abc#access=header.first.sig")
+  const loading = DiagramApiClient.fetchDiagram("abc")
+  history.replaceState(null, "", "/shared/abc#access=header.second.sig")
+  resolve(json({ id: "abc", canWrite: true, writeToken: "header.first.sig" }))
+  await loading
+  expect(location.hash).toBe("#access=header.second.sig")
 })
 
 it("keeps the shared gallery order stable when it reloads writable shares", async () => {
@@ -117,11 +161,24 @@ it("ignores a revoked link capability for the rest of the page session", async (
   vi.stubGlobal("fetch", fetch)
   await DiagramApiClient.fetchDiagram("abc")
   await DiagramApiClient.fetchDiagram("abc")
+  expect(location.hash).toBe("#access=header.revoked-link.sig")
   expect(fetch.mock.calls.map(authorizationOf)).toEqual([
     "Bearer header.revoked-link.sig",
     undefined,
     undefined,
   ])
+})
+
+it("sends the owner cookie without a cached capability when deleting the diagram", async () => {
+  addSharedDiagramEntry("abc", { writeToken: "header.cached.sig" })
+  const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
+  vi.stubGlobal("fetch", fetch)
+  await DiagramApiClient.deleteDiagram("abc")
+  expect(fetch.mock.calls[0]?.[1]).toMatchObject({
+    method: "DELETE",
+    credentials: "include",
+  })
+  expect(authorizationOf(fetch.mock.calls[0]!)).toBeUndefined()
 })
 
 it("does not retry a write with a revoked capability", async () => {

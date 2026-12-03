@@ -1,4 +1,5 @@
 import { createMiddleware } from "hono/factory"
+import type { Context } from "hono"
 import { sign, verify } from "hono/jwt"
 import type { Config } from "../../config.js"
 import type { AppEnv } from "../env.js"
@@ -6,27 +7,39 @@ import { Errors } from "../errors.js"
 import { k, type Redis } from "../../redis.js"
 import { parseAllowedOrigins } from "./cors.js"
 import { readDiagramIdFromPath } from "./owner.js"
+import {
+  LEGACY_WRITE_GENERATION,
+  readWriteGeneration,
+} from "../../services/writeGeneration.js"
 
 const WRITE_AUDIENCE = "apollon-write-v1"
 
-// Grants follow the diagram's sliding lifetime. Rotating OWNER_SECRET
-// invalidates all grants; tokens are never part of the persisted model.
-export const createWriteToken = (diagramId: string, secret: string) =>
-  sign({ aud: WRITE_AUDIENCE, sub: diagramId }, secret, "HS256")
+export const createWriteToken = (
+  diagramId: string,
+  secret: string,
+  generation = LEGACY_WRITE_GENERATION
+) =>
+  sign(
+    { aud: WRITE_AUDIENCE, sub: diagramId, gen: generation },
+    secret,
+    "HS256"
+  )
 
-export async function verifyWriteToken(
+export async function verifyWriteTokenGeneration(
   token: string,
   diagramId: string,
   secret: string
-): Promise<boolean> {
+): Promise<string | null> {
   try {
     const payload = await verify(token, secret, {
       alg: "HS256",
       aud: WRITE_AUDIENCE,
     })
-    return payload.sub === diagramId
+    if (payload.sub !== diagramId) return null
+    if (payload.gen === undefined) return LEGACY_WRITE_GENERATION
+    return typeof payload.gen === "string" ? payload.gen : null
   } catch {
-    return false
+    return null
   }
 }
 
@@ -52,10 +65,38 @@ export function isTrustedOrigin(
   }
 }
 
+function requireCookieWrite(c: Context<AppEnv>, allowedOrigins: string[]) {
+  if (
+    !isTrustedOrigin(
+      c.req.header("origin"),
+      new URL(c.req.url).host,
+      allowedOrigins
+    )
+  ) {
+    throw Errors.forbidden("Untrusted request origin")
+  }
+  if (
+    ["POST", "PUT", "PATCH"].includes(c.req.method) &&
+    c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase() !==
+      "application/json"
+  ) {
+    throw Errors.forbidden("Cookie-authorized writes require JSON")
+  }
+}
+
+/** Owner-only routes always rely on the cookie, even with a valid bearer. */
+export function ownerDiagramWrite(config: Config) {
+  const allowedOrigins = parseAllowedOrigins(config)
+  return createMiddleware<AppEnv>(async (c, next) => {
+    if (!c.get("isOwner")) throw Errors.forbidden()
+    requireCookieWrite(c, allowedOrigins)
+    await next()
+  })
+}
+
 export function diagramAccess(config: Config, redis: Redis) {
   const allowedOrigins = parseAllowedOrigins(config)
   return createMiddleware<AppEnv>(async (c, next) => {
-    c.set("canWrite", false)
     const diagramId = readDiagramIdFromPath(c.req.path)
     if (!diagramId) return next()
 
@@ -65,39 +106,27 @@ export function diagramAccess(config: Config, redis: Redis) {
     const bearer = /^bearer(?:\s+(.*))?$/is.exec(
       c.req.header("authorization") ?? ""
     )
-    const token = bearer ? (bearer[1] ?? "").trim() : undefined
-    if (
-      token !== undefined &&
-      !(await verifyWriteToken(token, diagramId, config.OWNER_SECRET))
-    ) {
-      // RFC 6750 §3.1: a rejected bearer token is a 401, so clients can tell
-      // a revoked capability apart from a missing permission (403).
-      c.header("www-authenticate", 'Bearer error="invalid_token"')
-      throw Errors.invalidCapability()
-    }
-    const canWrite = c.get("isOwner") || Boolean(token)
-    c.set("canWrite", canWrite)
-
-    if (!["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
-      if (!canWrite) throw Errors.forbidden()
-      if (!token) {
-        if (
-          !isTrustedOrigin(
-            c.req.header("origin"),
-            new URL(c.req.url).host,
-            allowedOrigins
-          )
-        ) {
-          throw Errors.forbidden("Untrusted request origin")
-        }
-        if (
-          ["POST", "PUT", "PATCH"].includes(c.req.method) &&
-          c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase() !==
-            "application/json"
-        ) {
-          throw Errors.forbidden("Cookie-authorized writes require JSON")
-        }
+    if (bearer) {
+      const token = (bearer[1] ?? "").trim()
+      const generation = await verifyWriteTokenGeneration(
+        token,
+        diagramId,
+        config.OWNER_SECRET
+      )
+      const current =
+        generation === null ? null : await readWriteGeneration(redis, diagramId)
+      if (generation === null || (current !== null && generation !== current)) {
+        // RFC 6750 §3.1 distinguishes revoked tokens (401) from missing
+        // permission (403).
+        c.header("www-authenticate", 'Bearer error="invalid_token"')
+        throw Errors.invalidCapability()
       }
+      if (current === null) throw Errors.notFound("diagram not found")
+      c.set("writeToken", token)
+    }
+    if (!bearer && !["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
+      if (!c.get("isOwner")) throw Errors.forbidden()
+      requireCookieWrite(c, allowedOrigins)
       if (!(await redis.exists(k.diagram(diagramId)))) {
         throw Errors.notFound("diagram not found")
       }
