@@ -16,7 +16,7 @@ import {
   TooltipTrigger,
 } from "@tumaet/ui/components/tooltip"
 import { ChevronDownIcon, FilesIcon } from "lucide-react"
-import { toast, type ToastContentProps } from "react-toastify"
+import { toast } from "react-toastify"
 import { useModalContext } from "@/contexts"
 import { useMediaQuery } from "@/hooks"
 import {
@@ -63,6 +63,7 @@ function exportErrorMessage(format: ExportFormat, err: unknown): string {
   if ((err as Error)?.name === "RasterTooLargeError") {
     return "Diagram is too large to export as PNG. Try SVG or PDF instead."
   }
+  if ((err as Error)?.name === "DiagramFontError") return (err as Error).message
   return `${format} export failed. Please try again.`
 }
 
@@ -99,11 +100,8 @@ export function FileMenuItems({ onSelect }: { onSelect: () => void }) {
     onSelect()
   }, [openModal, onSelect])
 
-  // Every export takes the same path: one toast that shows "Exporting…" while
-  // it runs, then resolves in place to success or error. Uniform across all
-  // formats (no silent successes, no spinner that just vanishes) and fixes
-  // #667's signature symptom — a silent no-op. A PNG downscaled to fit the
-  // pixel budget reports that in its success message.
+  // Publish the result even if the deferred toast container has not mounted.
+  // Updating a queued progress toast with toast.promise loses fast failures.
   const runExport = useCallback(
     async (
       format: ExportFormat,
@@ -112,20 +110,14 @@ export function FileMenuItems({ onSelect }: { onSelect: () => void }) {
       if (busyFormat) return
       onSelect()
       setBusyFormat(format)
+      const pending = toast.loading(`Exporting ${format}…`)
       try {
-        await toast.promise(action(), {
-          pending: `Exporting ${format}…`,
-          success: {
-            render: ({ data }: ToastContentProps<ExportRunResult | void>) =>
-              exportSuccessMessage(format, data),
-          },
-          error: {
-            render: ({ data }: ToastContentProps<unknown>) =>
-              exportErrorMessage(format, data),
-          },
-        })
+        const result = await action()
+        toast.dismiss(pending)
+        toast.success(exportSuccessMessage(format, result))
       } catch (err) {
-        // toast.promise already surfaced the error toast; keep a log for triage.
+        toast.dismiss(pending)
+        toast.error(exportErrorMessage(format, err))
         log.error("export failed", err as Error)
       } finally {
         setBusyFormat(null)

@@ -65,7 +65,9 @@ catalog:
   # change before this can move.
   "@xyflow/react": "12.11.1"
   # Locked to the exact version @xyflow/react@12.11.1 depends on. The library
-  # imports getEdgePosition from it (not re-exported by @xyflow/react's barrel)
+  # imports getEdgePosition from it (not re-exported by @xyflow/react's barrel).
+  # Keep the published React Flow peer in library/package.json aligned too
+  # so a consuming app does not load two versions of the routing primitives.
   # to compute edge endpoints centrally, byte-for-byte as React Flow does.
   "@xyflow/system": "0.0.78"
   # React Compiler (stable v1). Wired via @vitejs/plugin-react's Babel slot.

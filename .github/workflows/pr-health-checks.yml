@@ -448,7 +448,7 @@ jobs:
         working-directory: library
         # Budgets in library/package.json#size-limit. Fails on regression
         # of >10% (size-limit default) per artifact.
-        run: pnpm run size
+        run: pnpm run size && pnpm run size:consumer
 
   # Pinned Playwright container so screenshot baselines diff against one Linux
   # rendering stack regardless of contributor OS (see
