@@ -128,3 +128,39 @@ test("minimap pan, fractional zoom, and collapse still control the editor", asyn
   await expect(map).toHaveCount(0)
   await expect(page.getByRole("button", { name: "Show minimap" })).toBeVisible()
 })
+
+test("the minimap includes relationships outside the canvas viewport", async ({
+  page,
+}) => {
+  const large = JSON.parse(
+    readFileSync(
+      new URL("../fixtures/perf-routing-30-nodes.json", import.meta.url),
+      "utf8"
+    )
+  ) as UMLModel
+  await openFixtureInLocalEditor(page, large)
+  await waitForCanvasReady(page)
+  await page.getByRole("button", { name: "Show minimap" }).click()
+  const map = page.getByRole("img", { name: "Mini map" })
+  const paths = map.locator(".apollon-minimap-edge")
+  await expect(paths).toHaveCount(large.edges.length)
+
+  const routes = await paths.evaluateAll((elements) =>
+    elements.map((element) => {
+      const id = element.getAttribute("data-edge-id")!
+      const canvas = document.getElementById(id)
+      return {
+        id,
+        path: element.getAttribute("d"),
+        canvasPath: canvas?.getAttribute("d"),
+      }
+    })
+  )
+  expect(new Set(routes.map(({ id }) => id))).toEqual(
+    new Set(large.edges.map(({ id }) => id))
+  )
+  const visible = routes.filter(({ canvasPath }) => canvasPath)
+  expect(visible.length).toBeGreaterThan(0)
+  expect(visible.length).toBeLessThan(large.edges.length)
+  for (const { path, canvasPath } of visible) expect(path).toBe(canvasPath)
+})

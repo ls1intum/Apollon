@@ -374,6 +374,7 @@ function MiniMapEdge({ id }: { id: string }) {
   return (
     <path
       className="apollon-minimap-edge"
+      data-edge-id={id}
       d={pointsToSvgPath(points)}
       vectorEffect="non-scaling-stroke"
     />
