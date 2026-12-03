@@ -22,6 +22,9 @@ export type ObstacleRect = {
   width: number
   height: number
   soft: boolean
+  /** Outer bodies block travel. The first ring can supply a perimeter escape
+   * lane without generating individual turning lines or extending the neighbor field. */
+  outer?: "escape" | "collision"
 }
 
 const contains = (rect: ObstacleRect, point: IPoint): boolean =>
@@ -218,45 +221,68 @@ export const getEdgeObstacles = (
   // detour around is itself part of the region the edge travels, and may push it
   // into the node beyond.
   const pad = 2 * EDGES.STUB_LENGTH + EDGES.NODE_CLEARANCE_PX
-  let left =
-    (candidateBounds?.x ?? Math.min(sourcePoint.x, targetPoint.x)) - pad
-  let right =
-    (candidateBounds
+  let left = Math.min(
+    candidateBounds?.x ?? Math.min(sourcePoint.x, targetPoint.x),
+    ...obstacles.map((rect) => rect.x)
+  )
+  let right = Math.max(
+    candidateBounds
       ? candidateBounds.x + candidateBounds.width
-      : Math.max(sourcePoint.x, targetPoint.x)) + pad
-  let top = (candidateBounds?.y ?? Math.min(sourcePoint.y, targetPoint.y)) - pad
-  let bottom =
-    (candidateBounds
+      : Math.max(sourcePoint.x, targetPoint.x),
+    ...obstacles.map((rect) => rect.x + rect.width)
+  )
+  let top = Math.min(
+    candidateBounds?.y ?? Math.min(sourcePoint.y, targetPoint.y),
+    ...obstacles.map((rect) => rect.y)
+  )
+  let bottom = Math.max(
+    candidateBounds
       ? candidateBounds.y + candidateBounds.height
-      : Math.max(sourcePoint.y, targetPoint.y)) + pad
+      : Math.max(sourcePoint.y, targetPoint.y),
+    ...obstacles.map((rect) => rect.y + rect.height)
+  )
 
-  // Admit a node whose body comes within `pad`, then stretch to cover that body —
-  // the body ONLY, not another pad's worth (stretching by a full pad each time would
-  // walk across a dense diagram and admit everything). Two passes: the blockers in
-  // the way, and the nodes those blockers would push a detour into.
+  const isNear = (rect: ObstacleRect): boolean =>
+    rect.x - pad < right &&
+    rect.x + rect.width + pad > left &&
+    rect.y - pad < bottom &&
+    rect.y + rect.height + pad > top
+
+  const extendTo = (rect: ObstacleRect): void => {
+    left = Math.min(left, rect.x)
+    right = Math.max(right, rect.x + rect.width)
+    top = Math.min(top, rect.y)
+    bottom = Math.max(bottom, rect.y + rect.height)
+  }
+
+  // Apply the pad only when testing reach. Two passes include immediate
+  // blockers and the bodies a detour around those blockers could run into.
   const included = new Set<ObstacleRect>()
   for (let pass = 0; pass < 2; pass++) {
-    const admitted: ObstacleRect[] = []
-    for (const rect of candidates) {
-      if (included.has(rect)) continue
-      const near =
-        rect.x - pad < right &&
-        rect.x + rect.width + pad > left &&
-        rect.y - pad < bottom &&
-        rect.y + rect.height + pad > top
-      if (near) admitted.push(rect)
-    }
+    const admitted = candidates.filter(
+      (rect) => !included.has(rect) && isNear(rect)
+    )
     if (admitted.length === 0) break
 
     for (const rect of admitted) {
       included.add(rect)
-      left = Math.min(left, rect.x)
-      right = Math.max(right, rect.x + rect.width)
-      top = Math.min(top, rect.y)
-      bottom = Math.max(bottom, rect.y + rect.height)
+      extendTo(rect)
     }
   }
-  obstacles.push(...candidates.filter((rect) => included.has(rect)))
+  const escapes = new Set(
+    candidates.filter(
+      (rect) => !rect.soft && !included.has(rect) && isNear(rect)
+    )
+  )
+  // The perimeter can go around this ring. Check solids that could intersect
+  // those lanes, without letting another ring supply new coordinates.
+  for (const rect of escapes) extendTo(rect)
+  for (const rect of candidates) {
+    if (included.has(rect)) obstacles.push(rect)
+    else if (escapes.has(rect)) obstacles.push({ ...rect, outer: "escape" })
+    else if (!rect.soft && isNear(rect))
+      obstacles.push({ ...rect, outer: "collision" })
+  }
 
   return obstacles
 }

@@ -475,6 +475,7 @@ function collectNeighbors(
   let minY = Math.min(sy0, ty0)
   let maxY = Math.max(sy1, ty1)
   for (const obstacle of obstacles) {
+    if (obstacle.outer) continue
     if (obstacle.x < minX) minX = obstacle.x
     if (obstacle.x + obstacle.width > maxX) maxX = obstacle.x + obstacle.width
     if (obstacle.y < minY) minY = obstacle.y
@@ -677,7 +678,7 @@ function routeSignature(
 const serializeObstacles = (obstacles: readonly ObstacleRect[]): string => {
   let key = "O"
   for (const b of obstacles)
-    key += `;${b.x},${b.y},${b.width},${b.height},${b.soft ? 1 : 0}`
+    key += `;${b.x},${b.y},${b.width},${b.height},${b.soft ? 1 : 0},${b.outer ?? ""}`
   return key
 }
 
@@ -1790,6 +1791,63 @@ const trimSharedPinnedTrunk = (
   ]
 }
 
+type RoutePairCost = Readonly<{
+  crossings: number
+  overlapPx: number
+  crowdingPx: number
+}>
+
+// The solve cache reuses unchanged route arrays across worker samples, and
+// refinement uses the same arrays in several candidate sets. Keep the pair
+// calculation with those arrays so repeated scores don't rescan their segments.
+// Authored shared trunks depend on the edges' pins as well as their geometry.
+const routePairCosts = new WeakMap<
+  readonly IPoint[],
+  WeakMap<readonly IPoint[], RoutePairCost>
+>()
+
+const scoreRoutePair = (
+  firstRoute: IPoint[],
+  secondRoute: IPoint[],
+  firstEdge: Edge,
+  secondEdge: Edge,
+  clearance: number
+): RoutePairCost => {
+  const junctions = sharedPinnedJunctions(firstEdge, secondEdge)
+  const canCache = junctions.length === 0
+  if (canCache) {
+    const cached = routePairCosts.get(firstRoute)?.get(secondRoute)
+    if (cached) return cached
+  }
+  let first = firstRoute
+  let second = secondRoute
+  for (const junction of junctions)
+    [first, second] = trimSharedPinnedTrunk(
+      first,
+      junction.firstEnd,
+      second,
+      junction.secondEnd
+    )
+
+  // Crossing attribution is half-open for a single edge. A route set has no
+  // direction, so score both orientations and keep the symmetric worst case.
+  recordRouteScorePair()
+  const forward = routeConflictScore(first, [second])
+  const reverse = routeConflictScore(second, [first])
+  const general = polylineConflictCost(first, [second], clearance)
+  const cost = {
+    crossings: Math.max(forward.crossings, reverse.crossings),
+    overlapPx: general.overlapPx,
+    crowdingPx: general.crowdingPx,
+  }
+  if (canCache) {
+    const existing = routePairCosts.get(firstRoute)
+    if (existing) existing.set(secondRoute, cost)
+    else routePairCosts.set(firstRoute, new WeakMap([[secondRoute, cost]]))
+  }
+  return cost
+}
+
 const routeSetScore = (
   routeById: Readonly<Record<string, readonly IPoint[]>>,
   edges: readonly Edge[],
@@ -1927,36 +1985,16 @@ const routeSetScore = (
         )
       )
         continue
-      recordRouteScorePair()
-      let first = routes[i].route as IPoint[]
-      let second = routes[j].route as IPoint[]
-      for (const junction of sharedPinnedJunctions(
+      const pair = scoreRoutePair(
+        routes[i].route as IPoint[],
+        routes[j].route as IPoint[],
         routes[i].edge,
-        routes[j].edge
-      ))
-        [first, second] = trimSharedPinnedTrunk(
-          first,
-          junction.firstEnd,
-          second,
-          junction.secondEnd
-        )
-      // Per-edge crossing attribution is half-open so a lattice-vertex crossing
-      // is charged once. A route set has no direction: score both orientations
-      // and keep the symmetric worst case.
-      const forward = routeConflictScore(first, [second])
-      const reverse = routeConflictScore(second, [first])
-      const pairCrossings = Math.max(forward.crossings, reverse.crossings)
-      const general = polylineConflictCost(first, [second], conflictClearance)
-      crossings += pairCrossings
-      proximityPx += general.overlapPx + general.crowdingPx
-      weightedCost += weightedRoutingCost(
-        {
-          crossings: pairCrossings,
-          overlapPx: general.overlapPx,
-          crowdingPx: general.crowdingPx,
-        },
-        CANVAS.SNAP_TO_GRID_PX
+        routes[j].edge,
+        conflictClearance
       )
+      crossings += pair.crossings
+      proximityPx += pair.overlapPx + pair.crowdingPx
+      weightedCost += weightedRoutingCost(pair, CANVAS.SNAP_TO_GRID_PX)
     }
   }
   let maxSideGapImbalancePx = 0

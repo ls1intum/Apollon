@@ -2,6 +2,7 @@ import { Position } from "@xyflow/react"
 import { describe, expect, it } from "vitest"
 import { routeOrthogonalPath, type ObstacleRect } from "@/utils/edgeUtils"
 import { getEdgeObstacles } from "@/utils/geometry/obstacles"
+import { routeAroundObstacles } from "@/utils/geometry/orthogonalRouter"
 import type { IPoint } from "@/edges/Connection"
 
 const node = (
@@ -43,6 +44,115 @@ const crosses = (route: IPoint[], rect: ObstacleRect): boolean => {
 describe("obstacle-aware routing", () => {
   const source: IPoint = { x: 100, y: 30 }
   const target: IPoint = { x: 400, y: 30 }
+
+  it("pads the endpoint corridor once and includes obstacles along the first detour", () => {
+    const nodes = [
+      node("a", 0, 0),
+      node("b", 0, 400),
+      node("first", 165, 140),
+      node("second", 330, 180),
+      node("third", 520, 220),
+      node("remote", -240, 140),
+    ]
+    const obstacles = getEdgeObstacles(
+      nodes,
+      "a",
+      "b",
+      { x: 50, y: 60 },
+      { x: 50, y: 400 },
+      undefined,
+      { x: 0, y: 0, width: 100, height: 460 }
+    )
+    expect(obstacles.map(({ id }) => id)).toEqual(["a", "b", "first", "second"])
+  })
+
+  it("keeps successive obstacles out of a detour between pinned top ports", () => {
+    const nodes = [
+      node("a", 0, 0),
+      node("b", 400, 0),
+      { ...node("wall", 125, -100), width: 250, height: 600 },
+      { ...node("blocker", 125, -200), width: 250, height: 110 },
+      { ...node("bystander", 125, -260), width: 250, height: 50 },
+    ]
+    const start = { x: 50, y: 0 }
+    const end = { x: 450, y: 0 }
+    const obstacles = getEdgeObstacles(nodes, "a", "b", start, end)
+    const route = routeAroundObstacles(
+      start,
+      end,
+      Position.Top,
+      Position.Top,
+      obstacles,
+      30,
+      30
+    )
+
+    expect(route).not.toBeNull()
+    expect(route?.[0]).toEqual(start)
+    expect(route?.at(-1)).toEqual(end)
+    for (const body of nodes.slice(2))
+      expect(
+        crosses(route!, { ...body, ...body.position, soft: false }),
+        body.id
+      ).toBe(false)
+  })
+
+  it("can escape outside the outer blockers when both sides of the corridor close", () => {
+    const walls = [
+      { ...node("wall", 125, -100), width: 250, height: 600 },
+      { ...node("upper", 125, -200), width: 250, height: 110 },
+      { ...node("lower", 125, 490), width: 250, height: 110 },
+      { ...node("outer-upper", 125, -325), width: 250, height: 135 },
+      { ...node("outer-lower", 125, 590), width: 250, height: 70 },
+      { ...node("beside-lower-escape", 125, 670), width: 250, height: 75 },
+    ]
+    const nodes = [node("a", 0, 0), node("b", 400, 0), ...walls]
+    const start = { x: 50, y: 0 }
+    const end = { x: 450, y: 0 }
+    const route = routeAroundObstacles(
+      start,
+      end,
+      Position.Top,
+      Position.Top,
+      getEdgeObstacles(nodes, "a", "b", start, end),
+      30,
+      30
+    )
+
+    expect(route).not.toBeNull()
+    expect(route?.[0]).toEqual(start)
+    expect(route?.at(-1)).toEqual(end)
+    for (const body of walls)
+      expect(
+        crosses(route!, { ...body, ...body.position, soft: false }),
+        body.id
+      ).toBe(false)
+  })
+
+  it("routes around a local blocker even when a chain of bodies extends far away", () => {
+    const wall = { ...node("wall", 180, -20), width: 140, height: 100 }
+    const chain = Array.from({ length: 101 }, (_, index) => ({
+      ...node(`chain-${index}`, 550 + 150 * index, 100 + 150 * index),
+      height: 100,
+    }))
+    const nodes = [node("a", 0, 0), node("b", 400, 0), wall, ...chain]
+    const obstacles = getEdgeObstacles(nodes, "a", "b", source, target)
+    const route = routeAroundObstacles(
+      source,
+      target,
+      Position.Right,
+      Position.Left,
+      obstacles,
+      30,
+      30
+    )
+
+    expect(route).not.toBeNull()
+    expect(crosses(route!, { ...wall, ...wall.position, soft: false })).toBe(
+      false
+    )
+    expect(Math.max(...route!.map(({ x }) => x))).toBeLessThan(550)
+  })
 
   it("routes around a node standing between the two endpoints", () => {
     const nodes = [node("a", 0, 0), node("b", 400, 0), node("mid", 180, -20)]
