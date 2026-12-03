@@ -37,7 +37,7 @@
     "enabled": true,
     "schedule": ["before 7am on tuesday"],
     "minimumReleaseAge": "7 days",
-    "automerge": true,
+    "automerge": false,
     "labels": ["dependencies", "lockfile-maintenance"]
   },
 
@@ -48,6 +48,13 @@
       "groupName": "minor and patch dependencies",
       "labels": ["dependencies"],
       "matchPackageNames": ["*"]
+    },
+    {
+      "description": "Review the pnpm boot pin and its generated lockfile separately from application dependency updates.",
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["packageManager"],
+      "matchPackageNames": ["pnpm"],
+      "groupName": "pnpm package manager"
     },
     {
       "description": "Majors carry breaking changes: gate them on the dashboard and soak longer so a human opts in per package.",

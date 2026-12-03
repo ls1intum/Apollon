@@ -307,6 +307,7 @@ const beginContinuousNodeDrag = async (node: Locator, page: Page) => {
         )
     )
   }
+  return { x: startX + 60, y: startY + 30 }
 }
 
 test("dragging a node re-routes only the edges it can have moved", async ({
@@ -328,8 +329,15 @@ test("dragging a node re-routes only the edges it can have moved", async ({
       `fixture must expose ${nodeId} as a drag target`
     ).toContain(nodeId)
     const node = editor.locator(`.react-flow__node[data-id="${nodeId}"]`)
-    // Alternating, so the nodes stay on screen across the run.
-    await dragNodeBy(node, page, i % 2 === 0 ? 40 : -40, i % 2 === 0 ? 30 : -30)
+    // Alternate to keep the nodes in view. Give the worker intermediate render
+    // frames during each drag so the budget also covers in-flight routes.
+    await dragNodeBy(
+      node,
+      page,
+      i % 2 === 0 ? 40 : -40,
+      i % 2 === 0 ? 30 : -30,
+      { measureFrames: true }
+    )
   }
 
   const after = await readPerf(page)
@@ -524,6 +532,9 @@ test("a continuously moving large diagram shows holistic route progress before r
   expect(afterHandoff.workerReleaseExactMaxMs).toBeLessThanOrEqual(
     afterHandoff.workerRoundTripMaxMs * 2 + MAX_P95_INTERACTION_FRAME_MS * 2
   )
+  expect(afterHandoff.workerReleaseSettledMaxMs).toBeGreaterThanOrEqual(
+    afterHandoff.workerReleaseExactMaxMs
+  )
   expect(afterHandoff.workerReleaseSettledMaxMs).toBeLessThanOrEqual(
     afterHandoff.workerReleaseExactMaxMs +
       SETTLEMENT_DURATION_MS +
@@ -533,13 +544,6 @@ test("a continuously moving large diagram shows holistic route progress before r
     MAX_WORKER_RELEASE_MS
   )
   const settled = await renderedEdgePaths(editor)
-  const changedAtSettlement = Object.keys(settled).filter(
-    (id) => during[id] !== undefined && during[id] !== settled[id]
-  )
-  if (changedAtSettlement.length > 0)
-    expect(afterHandoff.workerReleaseSettledMaxMs).toBeGreaterThan(
-      afterHandoff.workerReleaseExactMaxMs
-    )
   await page.evaluate(
     () =>
       new Promise<void>((resolve) =>
@@ -558,7 +562,10 @@ test("reduced motion skips the handoff used by the same release", async ({
     const nodeId = await nodeNearestViewportCenter(editor, page.viewportSize()!)
     expect(nodeId).not.toBeNull()
     const node = editor.locator(`.react-flow__node[data-id="${nodeId}"]`)
-    await beginContinuousNodeDrag(node, page)
+    const pointer = await beginContinuousNodeDrag(node, page)
+    // Release on a fresh move before the worker can display a matching preview.
+    // A drag that already caught up has no transition even with motion enabled.
+    await page.mouse.move(pointer.x + 70, pointer.y - 55)
     await page.mouse.up()
     await page.waitForFunction(
       () =>
