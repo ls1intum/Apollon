@@ -19,7 +19,7 @@ import request from "supertest"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { loadConfig } from "../config.js"
 import { buildApp } from "../http/app.js"
-import { bootLoadFunction, createRedisClient, type Redis } from "../redis.js"
+import { bootLoadFunction, createRedisClient, k, type Redis } from "../redis.js"
 import { drainAutoVersionInflight } from "../services/autoVersion.js"
 import { recordErasure } from "../services/erasureJournal.js"
 
@@ -170,7 +170,7 @@ beforeAll(async () => {
   backupDir = join(workDir, "backups")
   erasureDir = join(workDir, "erasures")
   mkdirSync(erasureDir)
-  writeFileSync(join(erasureDir, "journal"), "covered-since 1000000000\n")
+  writeFileSync(join(erasureDir, "journal"), "covered-since-v2 1000000000\n")
   override = join(workDir, "compose.test.yml")
   // The deployed file publishes no port; the test reaches the db from the
   // host. It also replaces the external apollon-network with a network of its
@@ -594,7 +594,7 @@ describe("db-backup service", () => {
   )
 
   it(
-    "never brings back a diagram erased after the backup, in a full or a single-diagram restore",
+    "keeps diagram, version and note erasures and write-link revocations across recovery",
     async () => {
       await mustCompose(["up", "-d", "--wait", "db", "db-backup"])
       // Two synthetic diagrams, each with a named version.
@@ -610,10 +610,43 @@ describe("db-backup service", () => {
           body: { ...diagram(title), id },
         })
         expect(v.status).toBe(201)
-        return { id, vid: v.body.id as string }
+        return {
+          id,
+          vid: v.body.id as string,
+          writeToken: created.body.writeToken as string,
+          cookie: (created.headers["set-cookie"] as string[])
+            .map((value) => value.split(";")[0])
+            .join("; "),
+        }
       }
       const ordinary = await make("Ordinary")
       const erased = await make("Erased later")
+      const path = `/api/diagrams/${ordinary.id}`
+      const makeVersion = async (name: string, description: string) => {
+        const response = await owner.post(`${path}/versions`).send({
+          name,
+          description,
+          body: { ...diagram("Ordinary"), id: ordinary.id },
+        })
+        expect(response.status).toBe(201)
+        return response.body.id as string
+      }
+      const deleted = await makeVersion("Erase this version", "Erased with it")
+      const cleared = await makeVersion(
+        "Retain this version",
+        "Erase this note"
+      )
+      const replaced = await makeVersion("Edited note", "Superseded note")
+      expect(
+        (
+          await owner.patch(`${path}/versions/${replaced}`).send({
+            description: "Replacement note",
+          })
+        ).status
+      ).toBe(200)
+      const deletedBody = await db.get(k.versionBody(ordinary.id, deleted))
+      const deletedMeta = await db.hGetAll(k.versionMeta(ordinary.id, deleted))
+      const clearedMeta = await db.hGetAll(k.versionMeta(ordinary.id, cleared))
       await drainAutoVersionInflight()
       // A diagram id starting with "-" (base64url ids can): it must not be
       // mistaken for a command-line option anywhere in the erasure checks.
@@ -638,9 +671,96 @@ describe("db-backup service", () => {
       expect((await owner.delete(`/api/diagrams/${erased.id}`)).status).toBe(
         204
       )
+      expect((await owner.delete(`${path}/versions/${deleted}`)).status).toBe(
+        204
+      )
+      expect(
+        (
+          await owner.patch(`${path}/versions/${cleared}`).send({
+            description: "",
+          })
+        ).status
+      ).toBe(200)
+      const reset = await owner.post(`${path}/reset-links`).send({})
+      expect(reset.status).toBe(200)
+      for (const token of [ordinary.writeToken, reset.body.writeToken]) {
+        expect(typeof token).toBe("string")
+      }
+
+      const assertRecoveredHistoryAndAccess = async () => {
+        const conn = await connectDb()
+        try {
+          const api = request(appFor(conn))
+          const list = await api.get(`${path}/versions`)
+          expect(list.status).toBe(200)
+          expect(list.body.versions).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({
+                id: ordinary.vid,
+                description: "named version",
+              }),
+              expect.objectContaining({ id: cleared, description: "" }),
+              expect.objectContaining({
+                id: replaced,
+                description: "Replacement note",
+              }),
+            ])
+          )
+          expect(list.body.versions).not.toEqual(
+            expect.arrayContaining([expect.objectContaining({ id: deleted })])
+          )
+          expect((await api.get(`${path}/versions/${deleted}`)).status).toBe(
+            404
+          )
+          expect(await conn.exists(k.versionMeta(ordinary.id, deleted))).toBe(0)
+          expect(
+            await conn.zScore(k.versionsIndex(ordinary.id), deleted)
+          ).toBeNull()
+          for (const token of [
+            ordinary.writeToken,
+            reset.body.writeToken as string,
+          ]) {
+            const denied = await api
+              .put(path)
+              .set("Authorization", `Bearer ${token}`)
+              .send(diagram("Denied synthetic edit"))
+            expect(denied.status).toBe(401)
+          }
+          const reader = await api.get(path)
+          expect(reader.status).toBe(200)
+          expect(reader.body).toMatchObject({
+            title: "Ordinary",
+            canWrite: false,
+          })
+          const owned = await api.get(path).set("Cookie", ordinary.cookie)
+          expect(owned.status).toBe(200)
+          expect(owned.body.canWrite).toBe(true)
+          expect(
+            (
+              await api
+                .put(path)
+                .set("Authorization", `Bearer ${owned.body.writeToken}`)
+                .send(diagram("Ordinary"))
+            ).status
+          ).toBe(200)
+          await drainAutoVersionInflight()
+        } finally {
+          await conn.quit()
+        }
+      }
+
       await recordErasure(join(erasureDir, "journal"), dashId)
       // Simulate a rollback volume with an interrupted erasure: the
       // journal has the intent but the diagram family is still present.
+      expect(deletedBody).not.toBeNull()
+      await db
+        .multi()
+        .set(k.versionBody(ordinary.id, deleted), deletedBody!)
+        .hSet(k.versionMeta(ordinary.id, deleted), deletedMeta)
+        .zAdd(k.versionsIndex(ordinary.id), { score: 1, value: deleted })
+        .del(k.versionMeta(ordinary.id, cleared))
+        .hSet(k.versionMeta(ordinary.id, cleared), clearedMeta)
+        .exec()
       const prepareRollback = (timestamp: string) =>
         compose([
           "run",
@@ -661,12 +781,18 @@ describe("db-backup service", () => {
       const prepared = await prepareRollback(timestamp)
       expect(prepared.code, prepared.stdout + prepared.stderr).toBe(0)
       expect(events(prepared.stdout)).toContainEqual(
-        expect.objectContaining({ event: "rollback.prepared", reErased: 1 })
+        expect.objectContaining({
+          event: "rollback.prepared",
+          reErased: 1,
+          reErasedVersions: 1,
+          reErasedNotes: 1,
+        })
       )
       expect(prepared.stdout).not.toContain(dashId)
       expect(await db.exists(dashKeys[0]!)).toBe(0)
       expect(await db.exists(dashKeys[3]!)).toBe(0)
       await db.quit()
+      await assertRecoveredHistoryAndAccess()
       await mustCompose(["restart", "db"])
       await mustCompose(["up", "-d", "--wait", "db"])
       const afterRestart = await prepareRollback(timestamp)
@@ -674,8 +800,14 @@ describe("db-backup service", () => {
         0
       )
       expect(events(afterRestart.stdout)).toContainEqual(
-        expect.objectContaining({ event: "rollback.prepared", reErased: 0 })
+        expect.objectContaining({
+          event: "rollback.prepared",
+          reErased: 0,
+          reErasedVersions: 0,
+          reErasedNotes: 0,
+        })
       )
+      await assertRecoveredHistoryAndAccess()
       const keysOf = async (id: string) => {
         const conn = await connectDb()
         try {
@@ -755,10 +887,24 @@ describe("db-backup service", () => {
         const missing = await restoreRun(file)
         expect(missing.code).not.toBe(0)
         expect(missing.stdout).toContain("journal missing")
-        writeFileSync(journalPath, "covered-since 9999999999\n")
+        writeFileSync(journalPath, "covered-since-v2 9999999999\n")
         const noCoverage = await restoreRun(file)
         expect(noCoverage.code).not.toBe(0)
         expect(noCoverage.stdout).toContain("does not cover the snapshot")
+        writeFileSync(journalPath, "covered-since 1000000000\n")
+        const olderSchema = await restoreRun(file)
+        expect(olderSchema.code).not.toBe(0)
+        expect(olderSchema.stdout).toContain("does not cover the snapshot")
+        writeFileSync(
+          journalPath,
+          Buffer.concat([
+            evidence,
+            Buffer.from("1000000010 diagram version invalid\n"),
+          ])
+        )
+        const malformed = await restoreRun(file)
+        expect(malformed.code).not.toBe(0)
+        expect(malformed.stdout).toContain("journal malformed")
         writeFileSync(journalPath, evidence.subarray(0, -1))
         const truncated = await restoreRun(file)
         expect(truncated.code).not.toBe(0)
@@ -776,6 +922,8 @@ describe("db-backup service", () => {
         erasedListed: 2,
         reErased: 2,
         rotatedLinks: 1,
+        reErasedVersions: 1,
+        reErasedNotes: 1,
       })
       expect(restored.stdout).not.toContain(erased.id)
       expect(restored.stdout).not.toContain(dashId)
@@ -785,11 +933,13 @@ describe("db-backup service", () => {
       expect(await keysInDump(ordinary.id)).toBeGreaterThan(0)
       await mustCompose(["up", "-d", "--wait", "db", "db-backup"])
       await expectDiagram(ordinary.id, ordinary.vid, "Ordinary")
+      await assertRecoveredHistoryAndAccess()
       expect(await state(erased.id, erased.vid)).toEqual(gone)
       expect(await keysOf(dashId)).toBe(0)
       await mustCompose(["restart", "db"])
       await mustCompose(["up", "-d", "--wait", "db"])
       expect(await state(erased.id, erased.vid)).toEqual(gone)
+      await assertRecoveredHistoryAndAccess()
 
       // Single-diagram restore: the ordinary diagram comes back, the erased
       // one is refused, and nothing runs without the list.
@@ -828,7 +978,15 @@ describe("db-backup service", () => {
       }
       const back = await restoreDiagram(file, ordinary.id)
       expect(back.code, back.stdout + back.stderr).toBe(0)
+      expect(events(back.stdout)).toContainEqual(
+        expect.objectContaining({
+          event: "restore-diagram.completed",
+          reErasedVersions: 1,
+          reErasedNotes: 1,
+        })
+      )
       await expectDiagram(ordinary.id, ordinary.vid, "Ordinary")
+      await assertRecoveredHistoryAndAccess()
       expect(await state(erased.id, erased.vid)).toEqual(gone)
     },
     LONG

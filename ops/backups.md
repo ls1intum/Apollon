@@ -19,9 +19,14 @@ contract for it is below.
 | Retention         | backups older than 14 days are deleted after each successful backup (`APOLLON_DB_BACKUP_RETENTION_DAYS`)                                                            |
 | Image             | the database's own `valkey/valkey-bundle` image, pinned by digest                                                                                                   |
 
-Overrides go into `/opt/apollon/db/.env`. Everything else is in the compose
-file, so a redeploy of the database (`deploy-db`) also updates the backup
-service. Adding or changing `db-backup` does not restart the database.
+The database deployment's `APOLLON_DB_BACKUP_RETENTION_DAYS` setting and its
+Compose default are the source of the effective backup retention. The
+`backup.scheduler.started` event reports the applied value. The proposed TUM
+privacy notice and DSMS record describe the 14-day default. Record approval and
+align both documents before applying a different value. Put deployment
+overrides in `/opt/apollon/db/.env`. A database deployment (`deploy-db`) also
+updates the backup service. Adding or changing `db-backup` does not restart the
+database.
 
 The approach follows Valkey's
 [persistence guidance](https://valkey.io/topics/persistence/): RDB snapshots
@@ -80,8 +85,9 @@ app deployment.
 2. Deploy the database services first (`deploy-db` on, `deploy-app` off). This starts
    `db-backup`; the database container is not restarted.
 3. Verify that `db-backup` is `(healthy)`, `status.json` says `ok`, and
-   `sha256sum -c` passes for the newest file (see Operating it). Record the
-   first usable snapshot taken with uninterrupted journal coverage.
+   `sha256sum -c` passes for the newest file (see Operating it). If this copy
+   predates journal coverage, wait for or take a verified snapshot strictly
+   after coverage starts before making a copy eligible for recovery.
 4. Set `ERASURE_JOURNAL_PATH=/erasures/journal` as a variable in the deployment's
    GitHub Environment. The shared deploy workflow regenerates the app's `.env`
    from its variables and secrets on each deployment. Deploy the app with the
@@ -139,18 +145,20 @@ owned by another user.
 
 ## Erasures since the backup
 
-A backup still contains diagrams that were erased after it was made: deleted in
-the app, or erased on request. The app records erasure intent in a host-mounted
-journal before deleting data. Restores mount that journal read-only and refuse
-missing, incomplete, malformed or insufficiently old evidence. Full restore
-removes the recorded diagrams inside its private server before writing the new
-volume. Single-diagram restore refuses recorded IDs. Both report counts only.
-Removing one saved version from a retained diagram removes that version from
-the live database. A recovery can restore it from an eligible earlier copy.
-Restored diagrams receive fresh write-link generations. This invalidates old
-write links once the app enforces per-diagram generations. In that case owners
-can issue new write links after reopening, and public read links and owner
-cookies keep working.
+An earlier backup can contain data erased since it was made. Before deleting
+a diagram or saved version, or replacing or clearing a version note, the app
+syncs an entry to the host journal. It records the time and diagram ID, with a
+version ID or opaque note revision where applicable. Journal entries carry no
+diagram or note content. Recovery mounts the journal read-only and refuses
+missing, incomplete, malformed or insufficient coverage. Full restore and
+rollback remove journaled diagrams. Single-diagram restore refuses those
+diagrams. All three remove erased versions and scrub only the recorded note
+revisions before the app reopens. Recovery logs report counts.
+
+Restore and rollback require an application image that enforces per-diagram
+write generations. Recovery assigns fresh generations to the affected
+diagrams before reopening. Existing owners can obtain new write links and
+public read links continue working.
 
 The service owner must establish coverage before using either restore command.
 The host directory is `APOLLON_ERASURE_DIR` (default
@@ -167,8 +175,13 @@ journal when provisioning it and keep the marker even if the journal needs
 repair. If the deployment drops the path variable while that mount contains
 the marker or the journal, startup fails instead of serving erasures. Initialize
 the journal's first line to
-`covered-since <UTC Unix seconds>` when continuous recording begins. Use a
-snapshot from strictly after the recorded coverage start.
+`covered-since-v2 <UTC Unix seconds>` when continuous recording for diagrams,
+saved versions and version notes begins. The earlier `covered-since` marker
+only covered diagrams. If upgrading a provisioned journal, pause erasures,
+preserve the existing records under the approved retention policy and set the
+new marker to the actual cutover. Withdraw every snapshot or rollback copy
+taken at or before that marker. Use a snapshot from strictly after the
+recorded coverage start.
 
 An application image from before journal recording, or an app started with
 `ERASURE_JOURNAL_PATH` unset, cannot record erasures. After rollout, keep the
@@ -207,7 +220,7 @@ backups and temporary rollback volumes. The authorized operator removes the
 record at the next approved retention review after verifying that condition.
 Before rollout, document the review interval and a removal procedure that
 preserves continuous coverage for every eligible copy. Backup file age alone
-cannot prove that a copy lacks an erased diagram. Keep the journal under
+cannot prove that a copy lacks erased data. Keep the journal under
 restricted access and outside routine operational logs.
 If coverage or the operator records cannot be verified, keep the service
 closed and consult the service owner before restoring or reopening.

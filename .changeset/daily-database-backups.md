@@ -2,4 +2,4 @@
 "@tumaet/server": patch
 ---
 
-Deployments now take a verified database backup every day and, after each successful backup, delete backups older than 14 days, so the whole database or a single shared diagram can be restored after a failure without bringing back diagrams deleted since.
+Deployments can take verified daily database backups and remove older copies after a successful backup. Recovery keeps erased diagrams, versions and version notes out of the restored data and requires new write links.

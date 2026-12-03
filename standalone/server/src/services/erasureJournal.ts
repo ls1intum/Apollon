@@ -14,7 +14,7 @@ async function openErasureJournal(path: string) {
     const header = Buffer.alloc(40)
     const { bytesRead } = await journal.read(header, 0, header.length, 0)
     if (
-      !/^covered-since [1-9][0-9]{9}\n/.test(
+      !/^covered-since-v2 [1-9][0-9]{9}\n/.test(
         header.toString("utf8", 0, bytesRead)
       )
     ) {
@@ -59,14 +59,30 @@ export async function checkErasureJournal(path?: string) {
   await journal.close()
 }
 
-export async function recordErasure(path: string, diagramId: string) {
-  if (!/^[A-Za-z0-9_-]{1,64}$/.test(diagramId)) {
-    throw new Error("Invalid diagram ID for erasure")
+export const LEGACY_NOTE_REVISION = "legacy"
+
+export async function recordErasure(
+  path: string,
+  ...target:
+    | [diagramId: string]
+    | [diagramId: string, versionId: string]
+    | [diagramId: string, versionId: string, noteRevision: string]
+) {
+  const [diagramId, versionId, noteRevision] = target
+  const validId = /^[A-Za-z0-9_-]{1,64}$/
+  if (
+    !validId.test(diagramId) ||
+    (versionId !== undefined && !validId.test(versionId)) ||
+    (noteRevision !== undefined &&
+      noteRevision !== LEGACY_NOTE_REVISION &&
+      !/^[0-9a-f]{32}$/.test(noteRevision))
+  ) {
+    throw new Error("Invalid erasure target")
   }
   const journal = await openErasureJournal(path)
   try {
     const seconds = Math.floor(Date.now() / 1000)
-    const record = Buffer.from(`${seconds} ${diagramId}\n`)
+    const record = Buffer.from(`${seconds} ${target.join(" ")}\n`)
     const { bytesWritten } = await journal.write(record)
     if (bytesWritten !== record.length)
       throw new Error("Incomplete erasure record")
