@@ -1,5 +1,12 @@
 # apollon-extension
 
+## 5.6.0
+
+### Patch Changes
+
+- Updated dependencies [[`79f256a`](https://github.com/ls1intum/Apollon/commit/79f256adf0a0c83692becd6b4c900bf39d401f41), [`a5246ca`](https://github.com/ls1intum/Apollon/commit/a5246ca6b32f0df533f8fd994b56dcf0e156bb03), [`c91dbcc`](https://github.com/ls1intum/Apollon/commit/c91dbcc8bd7a6d4a2c3c366150fe04a9f239ed12), [`96858fa`](https://github.com/ls1intum/Apollon/commit/96858fa14c16c5480aa4932a831d837aed84b0bd), [`9bb48a4`](https://github.com/ls1intum/Apollon/commit/9bb48a46ab38cfc96771373af42026b14cb75d6e), [`1844b98`](https://github.com/ls1intum/Apollon/commit/1844b980776b90b837dbcc47e249076f306c3a88), [`97ae21b`](https://github.com/ls1intum/Apollon/commit/97ae21b26f81065a5976aa1eaa9ab2ad33600499)]:
+  - @tumaet/apollon@5.6.0
+
 ## 5.5.1
 
 ### Patch Changes

@@ -1,5 +1,27 @@
 # @tumaet/apollon
 
+## 5.6.0
+
+### Minor Changes
+
+- [#913](https://github.com/ls1intum/Apollon/pull/913) [`79f256a`](https://github.com/ls1intum/Apollon/commit/79f256adf0a0c83692becd6b4c900bf39d401f41) Thanks [@FelixTJDietrich](https://github.com/FelixTJDietrich)! - Read diagram types and assessment element names from the model-only entry without loading the editor. Apollon uses the React Flow 12.11.1 peer so applications share one routing runtime.
+
+- [#908](https://github.com/ls1intum/Apollon/pull/908) [`a5246ca`](https://github.com/ls1intum/Apollon/commit/a5246ca6b32f0df533f8fd994b56dcf0e156bb03) Thanks [@FelixTJDietrich](https://github.com/FelixTJDietrich)! - Adds `@tumaet/apollon/editor.css`, the editor's stylesheet without the bundled Inter font. With it, an editor loads only the font faces a diagram uses when it shows one: regular and bold, and italic only when needed. Pages without an editor download no font at all. The editor now declares its faces under its own family name, `Apollon Inter`, so a page's own Inter can no longer change how diagrams measure; `FONT_FAMILY` leads with it. `style.css` keeps working, declares the same faces under that name, and is deprecated in favour of `editor.css`. Standalone SVG exports embed the faces used in the diagram. Exports explain when a required diagram font fails to load, and text outside the bundled font’s coverage uses normal glyph fallback.
+
+### Patch Changes
+
+- [#914](https://github.com/ls1intum/Apollon/pull/914) [`c91dbcc`](https://github.com/ls1intum/Apollon/commit/c91dbcc8bd7a6d4a2c3c366150fe04a9f239ed12) Thanks [@FelixTJDietrich](https://github.com/FelixTJDietrich)! - Show diagram relationships in the minimap and keep them in sync as you edit.
+
+- [#916](https://github.com/ls1intum/Apollon/pull/916) [`96858fa`](https://github.com/ls1intum/Apollon/commit/96858fa14c16c5480aa4932a831d837aed84b0bd) Thanks [@FelixTJDietrich](https://github.com/FelixTJDietrich)! - Keep export previews out of the focus order and improve slider labels and link contrast.
+
+- [#917](https://github.com/ls1intum/Apollon/pull/917) [`9bb48a4`](https://github.com/ls1intum/Apollon/commit/9bb48a46ab38cfc96771373af42026b14cb75d6e) Thanks [@FelixTJDietrich](https://github.com/FelixTJDietrich)! - Keep connector routing responsive while dragging nodes in dense diagrams.
+
+- [#906](https://github.com/ls1intum/Apollon/pull/906) [`1844b98`](https://github.com/ls1intum/Apollon/commit/1844b980776b90b837dbcc47e249076f306c3a88) Thanks [@FelixTJDietrich](https://github.com/FelixTJDietrich)! - Diagrams no longer change when they are opened before the editor's font has loaded, or when it fails to load. Classes, objects and SFC jumps used to save a width measured in the browser's fallback font, which differs between operating systems, and wrapped labels kept the fallback's line breaks. Both now update once the font arrives, and a size measured with any other font is drawn but never saved, so it can't reach collaborators either.
+
+- [#910](https://github.com/ls1intum/Apollon/pull/910) [`97ae21b`](https://github.com/ls1intum/Apollon/commit/97ae21b26f81065a5976aa1eaa9ab2ad33600499) Thanks [@FelixTJDietrich](https://github.com/FelixTJDietrich)! - Keep aligned connections straight at condition nodes and preserve existing connections when adding a branch from an occupied port.
+
+  Keep ports attached when content-sized nodes shrink, and make new BPMN pools, data objects, and Petri Net transitions resize smoothly from their starting size.
+
 ## 5.5.1
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @tumaet/ui
 
+## 0.0.3
+
+### Patch Changes
+
+- [#916](https://github.com/ls1intum/Apollon/pull/916) [`96858fa`](https://github.com/ls1intum/Apollon/commit/96858fa14c16c5480aa4932a831d837aed84b0bd) Thanks [@FelixTJDietrich](https://github.com/FelixTJDietrich)! - Keep export previews out of the focus order and improve slider labels and link contrast.
+
 ## 0.0.2
 
 ### Patch Changes
