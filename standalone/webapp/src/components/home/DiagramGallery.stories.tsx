@@ -101,7 +101,7 @@ export const SearchFilters: Story = {
 
     await step("searching narrows the grid", async () => {
       const search = canvas.getByRole("searchbox", {
-        name: /search diagrams by name/i,
+        name: "Search diagrams by name or type",
       })
       await userEvent.type(search, "checkout")
       await expect(
@@ -130,7 +130,7 @@ export const NoMatches: Story = {
       "searching for nothing shows the modern empty state",
       async () => {
         const search = canvas.getByRole("searchbox", {
-          name: /search diagrams by name/i,
+          name: "Search diagrams by name or type",
         })
         await userEvent.type(search, "zzzznomatchzzz")
         await expect(await canvas.findByText("No matches")).toBeInTheDocument()

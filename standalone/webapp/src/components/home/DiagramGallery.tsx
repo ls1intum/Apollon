@@ -28,6 +28,10 @@ import {
   type DiagramSource,
   type RecentDiagram,
 } from "./DiagramCard"
+import {
+  getDiagramTypeLabel,
+  getDiagramTypeShortLabel,
+} from "./diagramTypeMeta"
 import type { HomeChrome } from "./useHomeChrome"
 
 const normalize = (value: string) => value.trim().toLowerCase()
@@ -379,7 +383,15 @@ export const DiagramGallery = ({
       .filter((diagram) => {
         const matchesSearch =
           normalizedSearchTerm.length === 0 ||
-          normalize(diagram.title).includes(normalizedSearchTerm)
+          normalize(diagram.title).includes(normalizedSearchTerm) ||
+          // Expired shares only carry a placeholder type.
+          (!diagram.isExpired &&
+            (normalize(getDiagramTypeLabel(diagram.type)).includes(
+              normalizedSearchTerm
+            ) ||
+              normalize(getDiagramTypeShortLabel(diagram.type)).includes(
+                normalizedSearchTerm
+              )))
         const matchesType =
           selectedDiagramType === "all" || diagram.type === selectedDiagramType
         const matchesFavorite = !showFavoritesOnly || diagram.favorite
