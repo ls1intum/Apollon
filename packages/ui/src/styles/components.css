@@ -106,6 +106,7 @@
       var(--apollon-primary) 80%,
       var(--apollon-foreground)
     );
+
     @apply underline-offset-4 hover:underline;
   }
 
