@@ -2,12 +2,13 @@
 // shims before anything touches `window`/`document` or the apollon library.
 // Runs in its own thread so those globals never leak into the main process.
 import "./jsdom-shims.js"
+import { readFileSync } from "node:fs"
 import { parentPort } from "node:worker_threads"
 import pdfMake from "pdfmake/build/pdfmake.js"
-import pdfFonts from "pdfmake/build/vfs_fonts.js"
 import { Canvas, loadImage } from "canvas"
 import type { UMLModel } from "@tumaet/apollon"
 import { ConversionService } from "../services/conversion-service.js"
+import { INTER_FACES, interFacePath } from "./interFonts.js"
 
 export type ConversionFormat = "svg" | "png" | "pdf"
 
@@ -27,7 +28,20 @@ const PNG_MAX_SCALE = 4
 const PNG_DEFAULT_SCALE = 2
 
 const service = new ConversionService()
-pdfMake.addVirtualFileSystem(pdfFonts)
+
+// pdfmake draws SVG text in the first family of its `font-family` that it has
+// registered, and in its bundled Roboto otherwise. Register the Inter faces the
+// layout was measured with, so the PDF shows the editor's font at the editor's
+// widths.
+pdfMake.addVirtualFileSystem(
+  Object.fromEntries(
+    Object.values(INTER_FACES).map((face) => [
+      face,
+      readFileSync(interFacePath(face)).toString("base64"),
+    ])
+  )
+)
+pdfMake.setFonts({ Inter: INTER_FACES })
 
 // Skia (the SVG rasterizer behind @napi-rs/canvas) lays down ~20% less ink than
 // a browser for the same Inter glyphs — it does no stem darkening — so PNG text
@@ -95,6 +109,7 @@ async function render(
     content: [{ svg }],
     pageSize: { width: clip.width, height: clip.height },
     pageMargins: 0,
+    defaultStyle: { font: "Inter" },
   })
   return {
     mime: "application/pdf",
