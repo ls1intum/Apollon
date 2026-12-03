@@ -1,5 +1,9 @@
 import { Position, type Rect } from "@xyflow/system"
-import { CANVAS, EDGES } from "@/utils/geometry/routingConstants"
+import {
+  CANVAS,
+  EDGES,
+  EDGE_ROUTING_CORRIDOR_PAD_PX,
+} from "@/utils/geometry/routingConstants"
 import type { IPoint } from "@/edges/Connection"
 import { recordRouterSearch } from "@/sync/perfCounters"
 import type { ObstacleRect } from "@/utils/geometry/obstacles"
@@ -379,14 +383,18 @@ export const neighborsWithinReach = (
   obstacles: readonly ObstacleRect[],
   neighborEdges: readonly IPoint[][]
 ): NeighborSegment[] => {
-  const reach = 4 * CANVAS.SNAP_TO_GRID_PX + EDGES.NODE_CLEARANCE_PX
+  const reach = obstacles.some((o) => o.outer === "escape")
+    ? EDGE_ROUTING_CORRIDOR_PAD_PX
+    : 4 * CANVAS.SNAP_TO_GRID_PX + EDGES.NODE_CLEARANCE_PX
+  const laneObstacles = obstacles.filter((o) => o.outer !== "collision")
   const xs = [sourcePoint.x, ...targetPoints.map((p) => p.x)]
   const ys = [sourcePoint.y, ...targetPoints.map((p) => p.y)]
-  const left = Math.min(...xs, ...obstacles.map((o) => o.x)) - reach
-  const right = Math.max(...xs, ...obstacles.map((o) => o.x + o.width)) + reach
-  const top = Math.min(...ys, ...obstacles.map((o) => o.y)) - reach
+  const left = Math.min(...xs, ...laneObstacles.map((o) => o.x)) - reach
+  const right =
+    Math.max(...xs, ...laneObstacles.map((o) => o.x + o.width)) + reach
+  const top = Math.min(...ys, ...laneObstacles.map((o) => o.y)) - reach
   const bottom =
-    Math.max(...ys, ...obstacles.map((o) => o.y + o.height)) + reach
+    Math.max(...ys, ...laneObstacles.map((o) => o.y + o.height)) + reach
   const inside = (x: number, y: number): boolean =>
     x >= left && x <= right && y >= top && y <= bottom
   const clamp = (value: number, low: number, high: number): number =>
@@ -1305,16 +1313,30 @@ export const routeAroundObstaclesBetweenCandidates = (
   // lane derived from one costs cells quadratically for nothing. Callers
   // over-supply "nearby" because they cannot know the corridor before it is
   // built; `neighborsWithinReach` is the box, shared with the solver's route key.
+  const laneObstacles = obstacles.filter((o) => !o.outer)
+  const escapeObstacles = obstacles.filter((o) => o.outer === "escape")
+  const candidatePoints = [
+    ...sourceInfos.slice(1).map((s) => s.point),
+    ...targetInfos.map((t) => t.point),
+  ]
   const neighborSegments = neighborsWithinReach(
     sourceInfos[0].point,
-    [
-      ...sourceInfos.slice(1).map((s) => s.point),
-      ...targetInfos.map((t) => t.point),
-    ],
-    obstacles,
+    candidatePoints,
+    laneObstacles,
     neighborEdges
   )
-  const neighborIndex = indexNeighbors(neighborSegments)
+  // Price a perimeter lane against the routes that actually reach it, without
+  // turning every segment in the outer band into a lattice coordinate.
+  const neighborIndex = indexNeighbors(
+    escapeObstacles.length === 0
+      ? neighborSegments
+      : neighborsWithinReach(
+          sourceInfos[0].point,
+          candidatePoints,
+          obstacles,
+          neighborEdges
+        )
+  )
   // Turning lines. Endpoints and stub exits are kept exact (the route must reach
   // them); obstacle sides are snapped to the grid (what interior corners land on).
   // A margin ring beyond everything gives U-shaped detours somewhere to turn when
@@ -1323,24 +1345,60 @@ export const routeAroundObstaclesBetweenCandidates = (
   const spanXs = [
     ...sourceInfos.flatMap((s) => [s.point.x, s.exit.x]),
     ...targetInfos.flatMap((t) => [t.point.x, t.exit.x]),
-    ...obstacles.flatMap((o) => [o.x, o.x + o.width]),
+    ...laneObstacles.flatMap((o) => [o.x, o.x + o.width]),
   ]
   const spanYs = [
     ...sourceInfos.flatMap((s) => [s.point.y, s.exit.y]),
     ...targetInfos.flatMap((t) => [t.point.y, t.exit.y]),
-    ...obstacles.flatMap((o) => [o.y, o.y + o.height]),
+    ...laneObstacles.flatMap((o) => [o.y, o.y + o.height]),
   ]
+  const perimeterLanes = (span: number[], axis: "x" | "y"): number[] => {
+    const size = axis === "x" ? "width" : "height"
+    const low = Math.min(...span)
+    const high = Math.max(...span)
+    const outerLow = Math.min(low, ...escapeObstacles.map((o) => o[axis]))
+    const outerHigh = Math.max(
+      high,
+      ...escapeObstacles.map((o) => o[axis] + o[size])
+    )
+    const lanes: number[] = []
+    // Sample the fixed-width strip outside each blocker. A row of committed
+    // edges can fill the usual clearance lane and the one beside it. The strip
+    // leaves a full clearance outside the furthest lane for collision and
+    // proximity checks, and adds a bounded number of coordinates per side.
+    const farthestLaneOffset = EDGE_ROUTING_CORRIDOR_PAD_PX - idealClearance
+    const stripWidth = farthestLaneOffset - idealClearance
+    if (outerLow < low) {
+      const start = Math.floor((outerLow - idealClearance) / grid) * grid
+      for (let offset = 0; offset <= stripWidth; offset += grid) {
+        const lane = start - offset
+        if (lane < outerLow - farthestLaneOffset) break
+        lanes.push(lane)
+      }
+    }
+    if (outerHigh > high) {
+      const start = Math.ceil((outerHigh + idealClearance) / grid) * grid
+      for (let offset = 0; offset <= stripWidth; offset += grid) {
+        const lane = start + offset
+        if (lane > outerHigh + farthestLaneOffset) break
+        lanes.push(lane)
+      }
+    }
+    return lanes
+  }
   const exactXs = [
     ...sourceInfos.flatMap((s) => [s.point.x, s.exit.x, s.minExit.x]),
     ...targetInfos.flatMap((t) => [t.point.x, t.exit.x, t.minExit.x]),
     Math.min(...spanXs) - margin,
     Math.max(...spanXs) + margin,
+    ...perimeterLanes(spanXs, "x"),
   ]
   const exactYs = [
     ...sourceInfos.flatMap((s) => [s.point.y, s.exit.y, s.minExit.y]),
     ...targetInfos.flatMap((t) => [t.point.y, t.exit.y, t.minExit.y]),
     Math.min(...spanYs) - margin,
     Math.max(...spanYs) + margin,
+    ...perimeterLanes(spanYs, "y"),
   ]
   // Neighbour-edge lanes are bounded per segment — the lattice is quadratic in its
   // lines, so an open-ended fan around every endpoint would freeze dense diagrams:
@@ -1427,11 +1485,11 @@ export const routeAroundObstaclesBetweenCandidates = (
     )
   })
   const snappedXs = [
-    ...obstacles.flatMap((o) => [o.x, o.x + o.width]),
+    ...laneObstacles.flatMap((o) => [o.x, o.x + o.width]),
     ...neighborXs,
   ]
   const snappedYs = [
-    ...obstacles.flatMap((o) => [o.y, o.y + o.height]),
+    ...laneObstacles.flatMap((o) => [o.y, o.y + o.height]),
     ...neighborYs,
   ]
 
@@ -1511,8 +1569,8 @@ export const routeAroundObstaclesBetweenCandidates = (
     exactXs,
     [
       ...snappedXs,
-      ...clearanceLanes(obstacles, "x"),
-      ...facingGapMids(obstacles, "x"),
+      ...clearanceLanes(laneObstacles, "x"),
+      ...facingGapMids(laneObstacles, "x"),
     ],
     grid
   )
@@ -1520,8 +1578,8 @@ export const routeAroundObstaclesBetweenCandidates = (
     exactYs,
     [
       ...snappedYs,
-      ...clearanceLanes(obstacles, "y"),
-      ...facingGapMids(obstacles, "y"),
+      ...clearanceLanes(laneObstacles, "y"),
+      ...facingGapMids(laneObstacles, "y"),
     ],
     grid
   )

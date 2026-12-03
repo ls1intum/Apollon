@@ -2271,6 +2271,7 @@ const getObstacleLanes = (
   const lanes = new Set<number>()
 
   for (const rect of obstacles) {
+    if (rect.outer) continue
     if (acrossY) {
       lanes.add(toCanvasGrid(rect.y - grid))
       lanes.add(toCanvasGrid(rect.y + rect.height + grid))

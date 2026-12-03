@@ -11,7 +11,7 @@ import {
 import { selectRouteEntriesIntersectingRect } from "@/utils/geometry/edgeGeometrySubscriptions"
 import { useStableValue } from "./useStableValue"
 
-/** Content equality for obstacle rects: same set, same geometry, same softness. */
+/** Content equality for obstacle rects: same bodies, geometry and routing roles. */
 const obstaclesEqual = (a: ObstacleRect[], b: ObstacleRect[]): boolean => {
   if (a.length !== b.length) return false
   for (let i = 0; i < a.length; i++) {
@@ -23,7 +23,8 @@ const obstaclesEqual = (a: ObstacleRect[], b: ObstacleRect[]): boolean => {
       x.y !== y.y ||
       x.width !== y.width ||
       x.height !== y.height ||
-      !!x.soft !== !!y.soft
+      !!x.soft !== !!y.soft ||
+      x.outer !== y.outer
     ) {
       return false
     }

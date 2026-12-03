@@ -148,10 +148,20 @@ const isBridged = (c: P, bridges: P[]) =>
       (Math.abs(p.x - c.x) < 3 && Math.abs(p.y - c.y) < JUMP_WIDTH)
   )
 
-async function checkIntegrity(page: Page, includePerf = false) {
-  const snapshot = await page
-    .locator(".react-flow__edge")
-    .evaluateAll((elements, readPerf) => {
+async function checkIntegrity(
+  page: Page,
+  includePerf = false,
+  nextFrame = false
+) {
+  const snapshot = await page.evaluate(
+    async ({ readPerf, nextFrame }) => {
+      if (nextFrame)
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => resolve())
+        )
+      const elements = Array.from(
+        document.querySelectorAll(".react-flow__edge")
+      )
       const rendered = elements.flatMap((element, index) => {
         const d = element
           .querySelector(".react-flow__edge-path")
@@ -174,7 +184,9 @@ async function checkIntegrity(page: Page, includePerf = false) {
           ).__apollonPerf?.(true)
         : undefined
       return { rendered, perf }
-    }, includePerf)
+    },
+    { readPerf: includePerf, nextFrame }
+  )
   const edges = snapshot.rendered.map(({ id, d }) => ({
     id,
     ...parsePath(d),
@@ -344,38 +356,37 @@ test.describe("Line-jump geometry integrity", () => {
       )
     }
 
+    const previewFrames: Awaited<ReturnType<typeof checkIntegrity>>[] = []
+    let dx = 8
     await expect
       .poll(
         async () => {
-          const perf = await readPerf(page, true)
-          return (
-            perf.workerHolisticPreviewCount >
-              beforeInteraction.workerHolisticPreviewCount &&
-            perf.routingPreviewCount > 0
+          // Keep moving while sampling. The exact result can clear the preview
+          // between browser calls, so inspect geometry and state in one frame.
+          await page.mouse.move(startX + 60 + dx, startY + 30)
+          dx = -dx
+          const snapshot = await checkIntegrity(page, true, true)
+          if (
+            snapshot.perf &&
+            snapshot.perf.routingPreviewCount > 0 &&
+            snapshot.perf.workerHolisticPreviewCount >
+              beforeInteraction.workerHolisticPreviewCount
           )
+            previewFrames.push(snapshot)
+          return previewFrames.length
         },
-        // Poll gently: a 5ms interval re-ran the full DOM integrity scan ~200×/s
-        // and starved the very Worker message-handling it was waiting on.
         { intervals: [100, 250, 500], timeout: 15_000 }
       )
-      .toBe(true)
-    // The perf write happens in the solver's layout effect. Inspect painted
-    // frames after React has committed every subscribed edge.
-    for (let frame = 0; frame < 3; frame++) {
-      await page.evaluate(
-        () =>
-          new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
-      )
-      const duringInteraction = await checkIntegrity(page, true)
-      expect(duringInteraction.perf?.routingPreviewCount).toBeGreaterThan(0)
+      .toBe(3)
+    for (const [frame, snapshot] of previewFrames.entries()) {
       expect(
-        duringInteraction.crossings.length,
+        snapshot.crossings.length,
         "fixture no longer produces crossings during interaction"
       ).toBeGreaterThan(0)
       expect(
-        duringInteraction.floating,
+        snapshot.floating,
         `bridges floating during interaction frame ${frame}: ${JSON.stringify(
-          duringInteraction.floatingDiagnostics
+          snapshot.floatingDiagnostics
         )}`
       ).toEqual([])
     }
