@@ -30,10 +30,8 @@ export default defineConfig({
     alias: apollonAliases,
     dedupe: ["react", "react-dom"],
   },
-  // The editor library uses `@/` imports rewritten at load time by
-  // apollonAliasResolver; esbuild's optimizeDeps pre-bundle scan runs before
-  // that hook and can't resolve them, so exclude the editor from pre-bundling
-  // (it's loaded on demand at runtime) — mirrors the webapp's vite.config.ts.
+  // Keep the editor on Vite's source resolution path so its workspace-relative
+  // imports use apollonAliasResolver instead of the dependency scanner.
   optimizeDeps: {
     exclude: ["@tumaet/apollon"],
   },
