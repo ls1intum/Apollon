@@ -3,6 +3,7 @@ import request from "supertest"
 import { Worker } from "node:worker_threads"
 import { existsSync, readFileSync } from "node:fs"
 import path from "node:path"
+import { pathToFileURL } from "node:url"
 import { buildApp } from "../http/app.js"
 import { loadConfig } from "../config.js"
 import { getRedis } from "./setup.js"
@@ -80,6 +81,64 @@ describe("conversion worker", () => {
     if (!pdf.ok) throw new Error(pdf.error)
     expect(pdf.mime).toBe("application/pdf")
     expect(isPdf(Buffer.from(pdf.data as Uint8Array))).toBe(true)
+  })
+
+  it("draws PDF text in the editor's Inter faces, italic included", async () => {
+    // An abstract class and method render in italic, so all four faces occur.
+    const model = loadModel()
+    const abstractClass = model.nodes.find(
+      (node: { type: string }) => node.type === "class"
+    )
+    abstractClass.data.isAbstract = true
+    abstractClass.data.methods[0].isAbstract = true
+
+    const pdf = await renderViaWorker(model, "pdf")
+    if (!pdf.ok) throw new Error(pdf.error)
+
+    // Embedded subsets are named `ABCDEF+<PostScript name>`.
+    const fonts = new Set(
+      [
+        ...Buffer.from(pdf.data as Uint8Array)
+          .toString("latin1")
+          .matchAll(/\/BaseFont\s*\/[A-Z]{6}\+([\w-]+)/g),
+      ].map(([, name]) => name)
+    )
+    expect([...fonts].sort()).toEqual([
+      "Inter-Bold",
+      "Inter-BoldItalic",
+      "Inter-Italic",
+      "Inter-Regular",
+    ])
+  })
+
+  it("measures text with all four Inter faces", async () => {
+    // Abstract text is measured in italic; without the italic faces the canvas
+    // would measure it in another face than the editor and size the box apart.
+    const shimUrl = pathToFileURL(
+      path.resolve(import.meta.dirname, "../../dist/src/workers/jsdom-shims.js")
+    ).href
+    const worker = new Worker(
+      `const { parentPort } = require("node:worker_threads")
+       import(${JSON.stringify(shimUrl)})
+         .then(() => import("canvas"))
+         .then(({ GlobalFonts }) => parentPort.postMessage(
+           GlobalFonts.families.find((f) => f.family === "Inter")?.styles ?? []
+         ))`,
+      { eval: true }
+    )
+    try {
+      const styles = await new Promise<{ weight: number; style: string }[]>(
+        (resolve, reject) => {
+          worker.once("message", resolve)
+          worker.once("error", reject)
+        }
+      )
+      expect(
+        styles.map(({ weight, style }) => `${style} ${weight}`).sort()
+      ).toEqual(["italic 400", "italic 700", "normal 400", "normal 700"])
+    } finally {
+      await worker.terminate()
+    }
   })
 })
 
