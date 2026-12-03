@@ -26,7 +26,6 @@ catalog:
   "@eslint-react/eslint-plugin": "5.30.5"
   "@resvg/resvg-wasm": "2.6.2"
   "@size-limit/file": "14.3.0"
-  "@size-limit/preset-big-lib": "14.3.0"
   # Storybook 10.x — all @storybook/* MUST share one exact version.
   storybook: "10.6.8"
   "@storybook/react-vite": "10.6.8"
@@ -115,6 +114,8 @@ overrides:
   "lodash": ">=4.17.21" # GHSA-jf85-cpcp-j695 (CVE-2019-10744 fixed in 4.17.12)
   "minimatch": ">=3.0.5" # GHSA-f8q6-p94x-37v3
   "picomatch": ">=4.0.4" # GHSA-9pwm-9w4j-c7q4
+  # The published 4.0.1 JS entry points never import this dependency.
+  "pptxgenjs@4.0.1>image-size": "-" # GHSA-w3rx-r6r6-pgpr, GHSA-5p2g-fcmc-qvqq
   "tar": ">=6.2.1" # GHSA-f5x3-32g6-xq36 (CVE-2024-28863)
 
 # pnpm 10+ blocks lifecycle scripts by default.

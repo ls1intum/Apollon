@@ -117,12 +117,12 @@
       "minimumReleaseAgeBehaviour": "timestamp-optional"
     },
     {
-      "description": "Hold the server's `canvas` alias below 1.0.12: 1.0.12 makes ctx.canvas a read-only getter (Brooooooklyn/canvas#1373), and jsdom's getContext() assigns it, so every jsdom canvas throws.",
+      "description": "Hold the server's canvas alias below 1.0.12 while it uses jsdom 30. jsdom 31 switches to the @napi-rs/canvas peer (>=1.0.13 in the 1.x series) and supports read-only ctx.canvas: https://github.com/jsdom/jsdom/pull/4009",
       "matchPackageNames": ["@napi-rs/canvas", "canvas"],
       "allowedVersions": "<1.0.12"
     },
     {
-      "description": "Hold pdfmake below 0.3.12: its browser build (used by the server PDF worker with the VFS fonts) bundles pdfkit 0.20, which rejects VFS font file names for SVG <text>, so every PDF export throws. Still broken in 0.3.13.",
+      "description": "Hold pdfmake below 0.3.12 until the server PDF worker is verified with the upstream SVG font fix in 0.3.14: https://github.com/bpampuch/pdfmake/issues/2957",
       "matchPackageNames": ["pdfmake"],
       "allowedVersions": "<0.3.12"
     },

@@ -82,20 +82,12 @@
     {
       "name": "main entry (published JS, deps externalized)",
       "path": "dist/index.js",
-      "limit": "124 kB",
-      "disablePlugins": [
-        "@size-limit/webpack",
-        "@size-limit/time"
-      ]
+      "limit": "124 kB"
     },
     {
       "name": "edge-routing Worker (loaded for large diagrams)",
       "path": "dist/assets/edgeGeometry.worker-*.js",
-      "limit": "30 kB",
-      "disablePlugins": [
-        "@size-limit/webpack",
-        "@size-limit/time"
-      ]
+      "limit": "30 kB"
     },
     {
       "name": "/model DOM-free entry and shared chunks",
@@ -104,29 +96,17 @@
         "dist/ydoc-*.js",
         "dist/persistedShape-*.js"
       ],
-      "limit": "8 kB",
-      "disablePlugins": [
-        "@size-limit/webpack",
-        "@size-limit/time"
-      ]
+      "limit": "8 kB"
     },
     {
       "name": "editor.css (styles only, the font loads on demand)",
       "path": "dist/assets/editor.css",
-      "limit": "16 kB",
-      "disablePlugins": [
-        "@size-limit/webpack",
-        "@size-limit/time"
-      ]
+      "limit": "16 kB"
     },
     {
       "name": "/export lazy chunk (published JS, renderers externalized)",
       "path": "dist/export.js",
-      "limit": "700 kB",
-      "disablePlugins": [
-        "@size-limit/webpack",
-        "@size-limit/time"
-      ]
+      "limit": "700 kB"
     }
   ],
   "peerDependencies": {
@@ -155,7 +135,7 @@
     "@eslint-react/eslint-plugin": "catalog:",
     "@eslint/js": "catalog:",
     "@microsoft/api-extractor": "7.60.1",
-    "@size-limit/preset-big-lib": "catalog:",
+    "@size-limit/file": "catalog:",
     "@testing-library/jest-dom": "catalog:",
     "@testing-library/react": "catalog:",
     "@tumaet/ui": "workspace:*",
