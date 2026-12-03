@@ -205,8 +205,13 @@ start a new journal at the resumption of verified recording as above.
 
 **Stop the app server before restoring, and keep erasure requests paused until
 the restore finishes.** An operator erasure must be recorded before deleting
-any keys, just as an in-app erasure is. Verified additional IDs can be provided
-with `--erased-ids -`, one per line. Use empty input when there are none.
+any keys, just as an in-app erasure is. Keep one journal writer per host mount.
+The app serializes its appends. For an operator erasure, stop the app and run
+one operator append at a time as described in the [runbook](runbook.md).
+Verified additional IDs can be provided with `--erased-ids -`, one per line.
+Use `/dev/null` when there are none. Run recovery from an authorized shell
+that can read the restricted file. Redirect it into the command so an
+unreadable file prevents recovery from starting.
 
 ```bash
 APP="docker compose -f /opt/apollon/app/compose.app.yml"
@@ -243,10 +248,14 @@ owner's recovery procedure before replacing existing keys.
 ```bash
 # The app server was stopped before the list was built (above).
 cd /opt/apollon/db
-sudo cat "$ERASED" | docker compose -f compose.db.yml exec -T db-backup \
-  sh /tmp/apollon-backup restore-diagram apollon-db-<timestamp>.rdb '<diagram id>' --erased-ids -
-$APP start server
+docker compose -f compose.db.yml exec -T db-backup \
+  sh /tmp/apollon-backup restore-diagram apollon-db-<timestamp>.rdb '<diagram id>' --erased-ids - < "$ERASED"
 ```
+
+Require a successful exit and the `restore-diagram.completed` event. If the
+copy fails, keep the app stopped and have the authorized operator verify the
+destination's diagram family with the service owner before retrying. Once the
+owner verifies recovery and approves reopening, run `$APP start server`.
 
 It runs in the `db-backup` container, loads the backup into a private server
 there and copies the keys with `MIGRATE … COPY`, which keeps each key's
@@ -284,8 +293,8 @@ docker run --rm -v "$VOL":/from:ro -v "${VOL}_pre_restore_$TS":/to --entrypoint 
 docker volume rm "$VOL"                # fails while any container still uses it: stop there
 
 sudo ls /srv/backups/apollon           # pick a backup
-sudo cat "$ERASED" | docker compose -f compose.db.yml --profile restore run --rm -T \
-  db-restore apollon-db-<timestamp>.rdb --erased-ids -   # the list from "Erasures since the backup"
+docker compose -f compose.db.yml --profile restore run --rm -T \
+  db-restore apollon-db-<timestamp>.rdb --erased-ids - < "$ERASED"
 docker compose -f compose.db.yml up -d --wait db
 ```
 
@@ -340,16 +349,17 @@ docker volume rm "$VOL"
 docker compose -f compose.db.yml create db       # recreates the empty volume
 docker run --rm -v "${VOL}_pre_restore_$TS":/from:ro -v "$VOL":/to --entrypoint sh "$IMAGE" -c 'cp -a /from/. /to/'
 docker compose -f compose.db.yml up -d --wait db
-sudo cat "$ERASED" | docker compose -f compose.db.yml run --rm --no-deps -T \
-  db-backup prepare-rollback "$TS" --erased-ids -
+docker compose -f compose.db.yml run --rm --no-deps -T \
+  db-backup prepare-rollback "$TS" --erased-ids - < "$ERASED"
 docker compose -f compose.db.yml restart db
 docker compose -f compose.db.yml up -d --wait db
-sudo cat "$ERASED" | docker compose -f compose.db.yml run --rm --no-deps -T \
-  db-backup prepare-rollback "$TS" --erased-ids -
+docker compose -f compose.db.yml run --rm --no-deps -T \
+  db-backup prepare-rollback "$TS" --erased-ids - < "$ERASED"
 ```
 
-The second `rollback.prepared` event must report `reErased: 0`. Keep the app
-stopped if either invocation fails or the second has to remove any diagrams.
+The second `rollback.prepared` event must report zero for `reErased`,
+`reErasedVersions` and `reErasedNotes`. Keep the app stopped if either
+invocation fails or the second has to reapply any erasure.
 The rollback step requires evidence covering the temporary volume's timestamp,
 reapplies erasures and refreshes write-link generations on each successful run.
 After the owner verifies the result and approves reopening, remove

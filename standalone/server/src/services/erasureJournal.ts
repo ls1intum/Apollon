@@ -60,6 +60,7 @@ export async function checkErasureJournal(path?: string) {
 }
 
 export const LEGACY_NOTE_REVISION = "legacy"
+let appendInFlight = Promise.resolve()
 
 export async function recordErasure(
   path: string,
@@ -79,15 +80,21 @@ export async function recordErasure(
   ) {
     throw new Error("Invalid erasure target")
   }
-  const journal = await openErasureJournal(path)
-  try {
-    const seconds = Math.floor(Date.now() / 1000)
-    const record = Buffer.from(`${seconds} ${target.join(" ")}\n`)
-    const { bytesWritten } = await journal.write(record)
-    if (bytesWritten !== record.length)
-      throw new Error("Incomplete erasure record")
-    await journal.sync()
-  } finally {
-    await journal.close()
-  }
+  // The host runs a single app writer. Check the tail within the same queue
+  // as the append so a concurrent write cannot conceal a torn record.
+  const append = appendInFlight.then(async () => {
+    const journal = await openErasureJournal(path)
+    try {
+      const seconds = Math.floor(Date.now() / 1000)
+      const record = Buffer.from(`${seconds} ${target.join(" ")}\n`)
+      const { bytesWritten } = await journal.write(record)
+      if (bytesWritten !== record.length)
+        throw new Error("Incomplete erasure record")
+      await journal.sync()
+    } finally {
+      await journal.close()
+    }
+  })
+  appendInFlight = append.catch(() => {})
+  await append
 }

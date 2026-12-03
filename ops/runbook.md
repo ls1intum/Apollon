@@ -123,16 +123,22 @@ For GDPR right-to-erasure on a single diagram:
 
 Record the erasure in the host journal before issuing a direct database
 deletion. Use the same ID in both commands. Stop if journal recording fails.
+Keep the app server stopped for the operator append and deletion so the
+journal has one writer. Run operator erasures serially.
 
 ```bash
 ID='<id>'
-docker compose -f /opt/apollon/app/compose.app.yml exec -T server node --input-type=module -e '
+APP="docker compose -f /opt/apollon/app/compose.app.yml"
+$APP stop server
+$APP run --rm --no-deps -T --entrypoint node server --input-type=module -e '
   import { recordErasure } from "./dist/src/services/erasureJournal.js"
   await recordErasure(process.env.ERASURE_JOURNAL_PATH, process.argv[1])
-' "$ID"
+' "$ID" || exit 1
 
 # Delete the entire family (HEAD + meta + versions + bodies).
 redis-cli --scan --pattern "diagram:{$ID}*" | xargs -r redis-cli DEL
 ```
 
-The webapp's `DELETE /api/diagrams/:id` records and deletes the diagram in the same order.
+Verify that the entire family is absent before restarting the app. The
+owner-authorized `DELETE /api/diagrams/:id` records and deletes the diagram in
+the same order.
