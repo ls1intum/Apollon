@@ -14,6 +14,27 @@ import {
   selectedRoutesToRecord,
 } from "@/utils/geometry/edgeGeometrySubscriptions"
 
+/** Leave node ports available for new connections at occupied endpoints. */
+export function trimOverlayEndpoints(points: IPoint[], trimPx = 10): IPoint[] {
+  if (points.length < 2) return points
+  const trimmed = points.slice()
+  const moveToward = (from: IPoint, to: IPoint): IPoint => {
+    const dx = to.x - from.x
+    const dy = to.y - from.y
+    const length = Math.hypot(dx, dy)
+    if (length === 0) return from
+    const amount = Math.min(trimPx, length / 3)
+    return {
+      x: from.x + (dx / length) * amount,
+      y: from.y + (dy / length) * amount,
+    }
+  }
+  trimmed[0] = moveToward(points[0], points[1])
+  const last = points.length - 1
+  trimmed[last] = moveToward(points[last], points[last - 1])
+  return trimmed
+}
+
 /**
  * Returns where this edge should bridge over the edges it crosses, using the
  * stable horizontal-hops-vertical convention (see `computeLineJumpsForEdge`).

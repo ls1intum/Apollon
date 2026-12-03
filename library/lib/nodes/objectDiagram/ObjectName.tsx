@@ -1,5 +1,6 @@
 import { NodeProps, type Node } from "@xyflow/react"
 import { usePopoverAnchor } from "@/hooks/usePopoverAnchor"
+import { useIntrinsicNodeHeight } from "@/hooks/useIntrinsicNodeHeight"
 import { DefaultNodeWrapper, NodeResizer } from "@/nodes/wrappers"
 import { ObjectNameSVG } from "@/components"
 import { useEffect, useMemo } from "react"
@@ -78,33 +79,13 @@ export function ObjectName({
     ]
   )
 
-  useEffect(() => {
-    if (height && height <= minHeight) {
-      setNodes(
-        (prev) =>
-          prev.map((node) => {
-            if (node.id === id) {
-              return {
-                ...node,
-                height: minHeight,
-                measured: {
-                  ...node.measured,
-                  height: minHeight,
-                },
-              }
-            }
-            return node
-          }),
-        { persist: isDiagramModifiable }
-      )
-    }
-  }, [minHeight, height, id, setNodes, isDiagramModifiable])
+  useIntrinsicNodeHeight(id, height, minHeight, isDiagramModifiable)
 
   useEffect(() => {
     // A width measured with a fallback face must not reach the diagram: the
     // node renders at least `minWidth` meanwhile, and grows for good once the
     // font has loaded.
-    if (measuredWithDiagramFont && width && width <= minWidth) {
+    if (measuredWithDiagramFont && width && width < minWidth) {
       setNodes(
         (prev) =>
           prev.map((node) => {

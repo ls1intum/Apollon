@@ -3,6 +3,7 @@ import * as fs from "node:fs"
 import * as path from "node:path"
 import { fileURLToPath } from "node:url"
 import { waitForCanvasReady, openFixtureInLocalEditor } from "../helpers/canvas"
+import type { ApollonEditor, UMLModel } from "@tumaet/apollon"
 
 const __d = path.dirname(fileURLToPath(import.meta.url))
 const readFixture = (name: string) =>
@@ -805,3 +806,469 @@ test("a BPMN annotation is not a connection target", async ({ page }) => {
     before
   )
 })
+
+function activityRoutingFixture(): UMLModel {
+  const block = (
+    id: string,
+    type: UMLModel["nodes"][number]["type"],
+    x: number,
+    y: number,
+    width: number,
+    height: number
+  ) => ({
+    id,
+    type,
+    position: { x, y },
+    width,
+    height,
+    measured: { width, height },
+    data: { name: id },
+  })
+  return {
+    id: "shape-aware-activity-routing",
+    title: "Activity routing",
+    type: "ActivityDiagram",
+    version: "4.2.0",
+    nodes: [
+      block("incoming", "activityActionNode", 180, 132, 140, 80),
+      block("condition", "activityMergeNode", 510, 156, 60, 40),
+      block("outgoing", "activityActionNode", 690, 136, 140, 80),
+      block("alternate", "activityActionNode", 690, 316, 140, 80),
+    ],
+    edges: [],
+    assessments: {},
+  }
+}
+
+async function openSavedRoutingFixture(page: Page, model: UMLModel) {
+  // Seed the browser once and let the normal local editor persist all edits.
+  // A reload later in the test must read its own saved state.
+  await page.addInitScript((fixture) => {
+    if (sessionStorage.getItem("routing-fixture-seeded")) return
+    sessionStorage.setItem("routing-fixture-seeded", "true")
+    localStorage.setItem(
+      "persistenceModelStore",
+      JSON.stringify({
+        state: {
+          models: {
+            [fixture.id]: {
+              id: fixture.id,
+              model: fixture,
+              lastModifiedAt: new Date().toISOString(),
+            },
+          },
+          currentModelId: fixture.id,
+        },
+        version: 0,
+      })
+    )
+  }, model)
+  await page.goto(`/local/${model.id}`)
+  await waitForCanvasReady(page)
+}
+
+async function persistedEdges(page: Page) {
+  return page.evaluate(() => {
+    const store = JSON.parse(localStorage.getItem("persistenceModelStore")!)
+    return store.state.models[store.state.currentModelId].model
+      .edges as UMLModel["edges"]
+  })
+}
+
+async function dragFromNodePort(
+  page: Page,
+  from: string,
+  into: string,
+  sourceHandle = "right",
+  targetHandle?: string
+) {
+  const fromNode = page.locator(`.react-flow__node[data-id="${from}"]`)
+  await fromNode.hover()
+  const start = await fromNode
+    .locator(`.react-flow__handle[data-handleid="${sourceHandle}"]`)
+    .evaluate((handle, side) => {
+      const box = handle.getBoundingClientRect()
+      const x = box.x + box.width / 2
+      const y = box.y + box.height / 2
+      // An edge endpoint owns the shared centre. Start from the node arc
+      // alongside it to exercise the separate "create edge" gesture.
+      for (const offset of [0, -6, -9, 6, 9]) {
+        const point =
+          side === "right" || side === "left"
+            ? { x, y: y + offset }
+            : { x: x + offset, y }
+        if (document.elementFromPoint(point.x, point.y) === handle) return point
+      }
+      throw new Error(`Missing pointer hit area for the ${side} port`)
+    }, sourceHandle)
+  const box = targetHandle
+    ? (await page
+        .locator(
+          `.react-flow__node[data-id="${into}"] .react-flow__handle[data-handleid="${targetHandle}"]`
+        )
+        .boundingBox())!
+    : await nodeBox(page, into)
+  const target = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+
+  await page.mouse.move(start.x, start.y)
+  await page.mouse.down()
+  await page.mouse.move(target.x, target.y, { steps: 20 })
+  if (targetHandle) {
+    const landedOn = await page.evaluate(
+      ({ x, y }) =>
+        document.elementFromPoint(x, y)?.getAttribute("data-handleid"),
+      target
+    )
+    expect(landedOn, "native handle hit before release").toBe(targetHandle)
+  }
+  await page.mouse.up()
+}
+
+const routedEdgePath = (page: Page, id: string) =>
+  page.locator(`.react-flow__edge[data-id="${id}"] .react-flow__edge-path`)
+
+async function dragRoutedEndpoint(
+  page: Page,
+  id: string,
+  end: "source" | "target",
+  drop: { x: number; y: number }
+) {
+  const box = (await page
+    .locator(`.react-flow__edge[data-id="${id}"] .edge-endpoint-handle--${end}`)
+    .boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(drop.x, drop.y, { steps: 18 })
+  await page.mouse.up()
+}
+
+async function expectSvgRouteParity(page: Page, label?: string) {
+  const { before, after, mounted, snapshots } = await page.evaluate(
+    async () => {
+      const editor = (window as Window & { apollonEditor: ApollonEditor })
+        .apollonEditor
+      const before = editor.model
+      const geometry = (path: Element) => ({
+        id: path.id,
+        d: path.getAttribute("d"),
+      })
+      const markers = (root: ParentNode) =>
+        [...root.querySelectorAll("[data-inline-marker]")].map((marker) =>
+          ["d", "cx", "cy", "r"].map((attr) => marker.getAttribute(attr))
+        )
+      const mounted = {
+        edges: [...document.querySelectorAll(".react-flow__edge-path")].map(
+          geometry
+        ),
+        markers: markers(document.querySelector(".react-flow__viewport")!),
+      }
+      const snapshots = []
+      for (const svgMode of ["web", "compat"] as const) {
+        const { svg } = await editor.exportAsSVG({ svgMode })
+        const doc = new DOMParser().parseFromString(svg, "image/svg+xml")
+        snapshots.push({
+          edges: mounted.edges.map(({ id }) => {
+            const path = doc.getElementById(id)
+            return path && geometry(path)
+          }),
+          markers: markers(doc),
+          labels: [...doc.querySelectorAll("text")].map(
+            (text) => text.textContent
+          ),
+        })
+      }
+      return { before, after: editor.model, mounted, snapshots }
+    }
+  )
+  expect(mounted.edges.length).toBeGreaterThan(0)
+  for (const { edges, markers, labels } of snapshots) {
+    expect({ edges, markers }).toEqual(mounted)
+    if (label) expect(labels).toContain(label)
+  }
+  expect(after).toEqual(before)
+  return after
+}
+
+test("activity condition aligns, reconnects and exports the route saved after zoom and move", async ({
+  page,
+}) => {
+  await openSavedRoutingFixture(page, activityRoutingFixture())
+  await dragFromNodePort(page, "incoming", "condition")
+  await expect.poll(() => persistedEdges(page)).toHaveLength(1)
+  const [incoming] = await persistedEdges(page)
+  expect([incoming.source, incoming.target, incoming.type]).toEqual([
+    "incoming",
+    "condition",
+    "ActivityControlFlow",
+  ])
+  // With only one edge there is no sibling-lane alignment to mask the bug.
+  await expect(routedEdgePath(page, incoming.id)).toHaveAttribute(
+    "d",
+    "M 320 176 L 510 176"
+  )
+
+  await dragFromNodePort(page, "condition", "outgoing")
+  await expect.poll(() => persistedEdges(page)).toHaveLength(2)
+  const [, outgoing] = await persistedEdges(page)
+  expect([outgoing.source, outgoing.target, outgoing.type]).toEqual([
+    "condition",
+    "outgoing",
+    "ActivityControlFlow",
+  ])
+
+  await expect(routedEdgePath(page, incoming.id)).toHaveAttribute(
+    "d",
+    "M 320 176 L 510 176"
+  )
+  await expect(routedEdgePath(page, outgoing.id)).toHaveAttribute(
+    "d",
+    "M 570 176 L 690 176"
+  )
+  await page.getByRole("button", { name: "Zoom out" }).click()
+  await expect(routedEdgePath(page, incoming.id)).toHaveAttribute(
+    "d",
+    "M 320 176 L 510 176"
+  )
+
+  await routedEdgePath(page, outgoing.id).click({ force: true })
+  const alternate = await nodeBox(page, "alternate")
+  await dragRoutedEndpoint(page, outgoing.id, "target", {
+    x: alternate.x + 12,
+    y: alternate.y + alternate.height / 2,
+  })
+  await expect
+    .poll(
+      async () =>
+        (await persistedEdges(page)).find(({ id }) => id === outgoing.id)
+          ?.target
+    )
+    .toBe("alternate")
+
+  await routedEdgePath(page, incoming.id).click({ force: true })
+  await dragRoutedEndpoint(page, incoming.id, "source", {
+    x: alternate.x - 100,
+    y: alternate.y + alternate.height + 100,
+  })
+  await expect.poll(() => persistedEdges(page)).toContainEqual(incoming)
+  const replacement = await nodeBox(page, "outgoing")
+  await dragRoutedEndpoint(page, incoming.id, "source", {
+    x: replacement.x + 12,
+    y: replacement.y + replacement.height / 2,
+  })
+  await expect
+    .poll(async () =>
+      (await persistedEdges(page)).find(({ id }) => id === incoming.id)
+    )
+    .toMatchObject({ source: "outgoing", target: "condition" })
+  expect(await persistedEdges(page)).toHaveLength(2)
+
+  const beforeMove = await routedEdgePath(page, outgoing.id).getAttribute("d")
+  const moved = await nodeBox(page, "alternate")
+  await page.mouse.move(moved.x + moved.width / 2, moved.y + moved.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(
+    moved.x + moved.width / 2,
+    moved.y + moved.height / 2 - 100,
+    { steps: 12 }
+  )
+  await page.mouse.up()
+  await expect
+    .poll(() => routedEdgePath(page, outgoing.id).getAttribute("d"))
+    .not.toBe(beforeMove)
+  await waitForCanvasReady(page)
+  const savedEdges = await persistedEdges(page)
+  const savedPath = await routedEdgePath(page, outgoing.id).getAttribute("d")
+
+  await page.reload()
+  await waitForCanvasReady(page)
+  expect(await persistedEdges(page)).toEqual(savedEdges)
+  await expect(routedEdgePath(page, outgoing.id)).toHaveAttribute(
+    "d",
+    savedPath!
+  )
+  await expectSvgRouteParity(page)
+})
+
+test("occupied activity arc creates a branch on both body and native handle drops", async ({
+  page,
+}) => {
+  const model = activityRoutingFixture()
+  model.nodes.find(({ id }) => id === "condition")!.position.x = 360
+  model.edges = [
+    {
+      id: "existing",
+      source: "incoming",
+      target: "condition",
+      type: "ActivityControlFlow",
+      sourceHandle: "right",
+      targetHandle: "left",
+      data: { points: [] },
+    },
+  ]
+  await openSavedRoutingFixture(page, model)
+  await dragFromNodePort(page, "incoming", "alternate")
+  await expect.poll(() => persistedEdges(page)).toHaveLength(2)
+  expect(await persistedEdges(page)).toContainEqual(model.edges[0])
+  await dragFromNodePort(page, "incoming", "outgoing", "right", "left")
+  await expect.poll(() => persistedEdges(page)).toHaveLength(3)
+  const edges = await persistedEdges(page)
+  expect(edges).toContainEqual(model.edges[0])
+  expect(edges.find(({ target }) => target === "outgoing")?.targetHandle).toBe(
+    "left"
+  )
+})
+
+test("a small Activity Initial connects straight down to an action", async ({
+  page,
+}) => {
+  const model = activityRoutingFixture()
+  const [action, initial] = model.nodes
+  Object.assign(initial, {
+    type: "activityInitialNode",
+    position: { x: 225, y: 120 },
+    width: 50,
+    height: 50,
+    measured: { width: 50, height: 50 },
+  })
+  action.position.y = 340
+  model.nodes = [action, initial]
+  await openSavedRoutingFixture(page, model)
+  await dragFromNodePort(page, initial.id, action.id, "bottom", "top")
+  await expect.poll(() => persistedEdges(page)).toHaveLength(1)
+  const [edge] = await persistedEdges(page)
+  expect([
+    edge.source,
+    edge.target,
+    edge.sourceHandle,
+    edge.targetHandle,
+  ]).toEqual([initial.id, action.id, "bottom", "top"])
+  await expect(routedEdgePath(page, edge.id)).toHaveAttribute(
+    "d",
+    "M 250 170 L 250 340"
+  )
+})
+
+for (const [diagram, box, diamond, type] of [
+  ["Flowchart", "flowchartProcess", "flowchartDecision", "FlowChartFlowline"],
+  ["BPMN", "bpmnTask", "bpmnGateway", "BPMNSequenceFlow"],
+] as const) {
+  test(`${diagram} routes into an offset diamond on the facing ports`, async ({
+    page,
+  }) => {
+    const model = activityRoutingFixture()
+    model.type = diagram
+    model.nodes = model.nodes.slice(0, 2)
+    const [source, target] = model.nodes
+    source.type = box
+    target.type = diamond
+    await openSavedRoutingFixture(page, model)
+    await dragFromNodePort(page, source.id, target.id)
+    await expect.poll(() => persistedEdges(page)).toHaveLength(1)
+    const [edge] = await persistedEdges(page)
+    expect([edge.source, edge.target, edge.type]).toEqual([
+      source.id,
+      target.id,
+      type,
+    ])
+    await expect(routedEdgePath(page, edge.id)).toHaveAttribute(
+      "d",
+      "M 320 176 L 510 176"
+    )
+  })
+}
+
+test("a resized Activity Condition uses its facing side when a straight port fits", async ({
+  page,
+}) => {
+  const model = activityRoutingFixture()
+  const [action, condition] = model.nodes
+  model.nodes = [action, condition]
+  Object.assign(action, {
+    width: 100,
+    height: 150,
+    measured: { width: 100, height: 150 },
+  })
+  Object.assign(condition, {
+    position: { x: 300, y: 219 },
+    width: 300,
+    height: 50,
+    measured: { width: 300, height: 50 },
+  })
+  await openSavedRoutingFixture(page, model)
+  await dragFromNodePort(page, action.id, condition.id)
+  await expect.poll(() => persistedEdges(page)).toHaveLength(1)
+  const [edge] = await persistedEdges(page)
+  expect([edge.source, edge.target]).toEqual([action.id, condition.id])
+  await expect(routedEdgePath(page, edge.id)).toHaveAttribute(
+    "d",
+    "M 280 244 L 300 244"
+  )
+})
+
+for (const version of ["4.0.0", "4.1.0", "4.2.0"] as const) {
+  test(`saved ${version} authored geometry survives reopen and SVG export`, async ({
+    page,
+  }) => {
+    const model = activityRoutingFixture()
+    const straight = version === "4.2.0"
+    model.version = version
+    model.nodes = model.nodes.slice(0, 2)
+    if (straight) {
+      model.type = "UseCaseDiagram"
+      for (const node of model.nodes) node.type = "useCase"
+    }
+    const bends = [
+      { x: 375, y: 172 },
+      { x: 375, y: 240 },
+      { x: 465, y: 240 },
+      { x: 465, y: 176 },
+    ]
+    const edge: UMLModel["edges"][number] = {
+      id: "authored",
+      type: straight ? "UseCaseAssociation" : "ActivityControlFlow",
+      source: "incoming",
+      target: "condition",
+      sourceHandle: "right",
+      targetHandle: "left",
+      data: {
+        label: "authored label",
+        points: straight
+          ? [{ x: 420, y: 240 }]
+          : [{ x: 320, y: 172 }, ...bends, { x: 510, y: 176 }],
+      },
+    }
+    model.edges = [edge]
+    await openSavedRoutingFixture(page, model)
+    await expect(
+      page.getByText("authored label", { exact: true })
+    ).toBeVisible()
+    const edgePath = routedEdgePath(page, edge.id)
+    const path = await edgePath.getAttribute("d")
+    expect(path).toContain(straight ? "420 240" : "240")
+    if (!straight)
+      await expect(
+        page.locator(
+          '.react-flow__edge[data-id="authored"] [data-inline-marker]'
+        )
+      ).toHaveCount(1)
+
+    await page.reload()
+    await waitForCanvasReady(page)
+    await expect(edgePath).toHaveAttribute("d", path!)
+    const reopened = await expectSvgRouteParity(page, "authored label")
+    expect(reopened.version).toBe("4.2.0")
+    expect(reopened.edges).toEqual([
+      {
+        ...edge,
+        data: {
+          ...edge.data,
+          // Step routes reproject their terminal points onto the measured ports.
+          // The authored interior bends and all relationship fields survive.
+          points: straight
+            ? edge.data.points
+            : [{ x: 321, y: 172 }, ...bends, { x: 509, y: 176 }],
+        },
+      },
+    ])
+  })
+}
