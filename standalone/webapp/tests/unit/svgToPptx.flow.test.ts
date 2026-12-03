@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import PptxGenJS from "pptxgenjs"
 import JSZip from "jszip"
 import { FONT_FAMILY } from "@tumaet/apollon"
@@ -94,9 +94,29 @@ describe("svgToPptx — flow", () => {
     expect(slideXml).toContain("<a:custGeom>")
   })
 
-  it("emits the chosen font face into the OOXML", async () => {
-    const { slideXml } = await buildPptx({})
-    expect(slideXml).toContain('typeface="Inter"')
+  it("measures Inter text with the diagram font and writes Inter to the slide", async () => {
+    const measuredFonts: string[] = []
+    const canvas = {
+      font: "",
+      measureText() {
+        measuredFonts.push(this.font)
+        return { width: 75 }
+      },
+    }
+    const getContext = vi
+      .spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue(canvas as unknown as CanvasRenderingContext2D)
+    try {
+      const { slideXml } = await buildPptx({ fontFace: "Inter" })
+      expect(measuredFonts).toEqual([
+        `normal 700 14px ${FONT_FAMILY}`,
+        `normal 400 11px ${FONT_FAMILY}`,
+      ])
+      expect(slideXml).toContain('typeface="Inter"')
+      expect(slideXml).not.toContain("Apollon Inter")
+    } finally {
+      getContext.mockRestore()
+    }
   })
 
   it("applies the chosen font to text in the editor's own font stack", async () => {
