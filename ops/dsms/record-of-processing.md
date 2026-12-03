@@ -118,6 +118,7 @@ before the copy goes live. The copy must stay in the EU.
 - Daily database backups (contain diagram content): deleted once older than 14 days, each time a new backup succeeds; a deleted or expired diagram can remain in backups made before that. While backing up fails, existing backups are kept until it succeeds again (the failure is visible to the operators as an unhealthy backup service).
 - Temporary rollback copies: retained through verification or closure of the recovery by the service owner.
 - Erasure evidence: removed at the next approved retention review after all eligible recovery copies that could contain the erased data are retired. This includes backups kept after failed runs and temporary rollback copies. The service owner and privacy contact approve the review interval, removal procedure and retention of restricted restore records.
+- Saved versions: a user can remove an individual version from the live database. Recovery can bring it back from an eligible earlier copy. Whole-diagram erasures remain excluded through the journal.
 - Operational events about the service: size-bounded ring buffer, ~250 MB per container. Routine HTTP access logs use route templates and omit raw headers. Diagnostic events can contain diagram identifiers.
 ```
 

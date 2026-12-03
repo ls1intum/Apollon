@@ -125,12 +125,14 @@ Your data is processed by TUM and TUM's operational units only. Apollon does not
 
 Where daily backups are enabled, a copy of the shared-diagram database is made once a day for recovery. A diagram that expires or is deleted can remain in an earlier backup. Backups are deleted once they are older than 14 days, each time a new backup has been made successfully. If backing up fails, the existing backups are kept until it succeeds again. Backups are only accessible to the TUM staff operating the service and are used only to restore the service. Source code (Git) and container images (GHCR) are backed up as part of the development lifecycle and contain no user data.
 
-For recovery, the service records the ID and time of a whole-diagram erasure
-in a restricted journal. Authorized TUM staff use this evidence to keep erased
+When erasure recording is enabled, the service records the ID and time of a
+whole-diagram erasure in a restricted journal. Authorized TUM staff use this evidence to keep erased
 diagrams out of restored data. Deleting a single saved version of a retained
-diagram removes the live version. An earlier backup can still contain that
+diagram removes that version from the live database. An earlier backup can still contain that
 version and recovery can restore it. A restore requires complete erasure
 evidence and approval from the service owner or their designated delegate.
+Routine HTTP access logs omit raw request headers. Diagnostics may contain
+diagram identifiers to help operators investigate failures.
 
 ## 6. Your rights
 

@@ -408,9 +408,9 @@ services:
           # so a half-restored volume is never left behind.
           done_ok=0
           trap 'sandbox_stop NOSAVE || true
-                clear_erasure_files
                 if [ "$$done_ok" != 1 ]; then find "$$DATA_DIR" -mindepth 1 -maxdepth 1 ! -name "$$LOCK_NAME" -exec rm -rf {} +; fi
-                rm -f "$$DATA_DIR/$$LOCK_NAME"' EXIT
+                rm -f "$$DATA_DIR/$$LOCK_NAME"
+                clear_erasure_files' EXIT
           trap 'exit 1' INT TERM
 
           cp "$$src" "$$DATA_DIR/dump.rdb"

@@ -82,8 +82,10 @@ app deployment.
 3. Verify that `db-backup` is `(healthy)`, `status.json` says `ok`, and
    `sha256sum -c` passes for the newest file (see Operating it). Record the
    first usable snapshot taken with uninterrupted journal coverage.
-4. Set `ERASURE_JOURNAL_PATH=/erasures/journal` for the app and deploy it with
-   the matching privacy text. The app refuses to start if a configured journal
+4. Set `ERASURE_JOURNAL_PATH=/erasures/journal` as a variable in the deployment's
+   GitHub Environment. The shared deploy workflow regenerates the app's `.env`
+   from its variables and secrets on each deployment. Deploy the app with the
+   matching privacy text. The app refuses to start if a configured journal
    is missing, unwritable, unmarked or incomplete. Verify that app and database
    compose deployments resolve `APOLLON_ERASURE_DIR` to the same host directory
    and that restore services mount it read-only before resuming erasures.
@@ -143,6 +145,8 @@ journal before deleting data. Restores mount that journal read-only and refuse
 missing, incomplete, malformed or insufficiently old evidence. Full restore
 removes the recorded diagrams inside its private server before writing the new
 volume. Single-diagram restore refuses recorded IDs. Both report counts only.
+Removing one saved version from a retained diagram removes that version from
+the live database. A recovery can restore it from an eligible earlier copy.
 Restored diagrams receive fresh write-link generations. This invalidates old
 write links once the app enforces per-diagram generations. In that case owners
 can issue new write links after reopening, and public read links and owner
@@ -154,7 +158,11 @@ The host directory is `APOLLON_ERASURE_DIR` (default
 The directory stays under root control. The journal must be readable by the
 restore container and writable by the app's `node` user (GID 1000). Use a
 root-owned directory and journal, group 1000, with directory mode 0750 and
-journal mode 0660. Initialize its first line to
+journal mode 0660. Create an empty, root-owned `.enabled` marker beside the
+journal when provisioning it and keep the marker even if the journal needs
+repair. If the deployment drops the path variable while that mount contains
+the marker or the journal, startup fails instead of serving erasures. Initialize
+the journal's first line to
 `covered-since <UTC Unix seconds>` when continuous recording begins. Use a
 snapshot from strictly after the recorded coverage start.
 
@@ -167,9 +175,16 @@ at or before the gap ended, including rollback copies. Preserve the journal and
 advance its coverage start to the resumption of verified recording while the
 app and operator erasures are paused. A fresh verified snapshot taken strictly
 after that time is required before restoration can resume. Never backdate the
-start marker or substitute an unverified journal. If the file is incomplete
-or lost, do not edit it in place to make restore pass. Follow the same
-coverage-gap procedure if the missing record cannot be verified independently.
+start marker or substitute an unverified journal.
+
+If only the final record was torn, keep the app and operator erasures paused.
+The service owner may authorize replacing the file with a copy of the complete
+records after confirming the torn append did not lead to deletion. The API
+only deletes after a successful complete write and sync. Preserve the original
+in restricted storage under the approved retention policy and replace the
+journal atomically with its owner and mode preserved. If the journal is lost
+or the gap cannot be established, withdraw all earlier recovery copies and
+start a new journal at the resumption of verified recording as above.
 
 **Stop the app server before restoring, and keep erasure requests paused until
 the restore finishes.** An operator erasure must be recorded before deleting
@@ -297,13 +312,17 @@ docker compose -f compose.db.yml up -d --wait db
 sudo cat "$ERASED" | docker compose -f compose.db.yml run --rm --no-deps -T \
   db-backup prepare-rollback "$TS" --erased-ids -
 docker compose -f compose.db.yml restart db
-docker compose -f compose.db.yml up -d --wait db db-backup
+docker compose -f compose.db.yml up -d --wait db
+sudo cat "$ERASED" | docker compose -f compose.db.yml run --rm --no-deps -T \
+  db-backup prepare-rollback "$TS" --erased-ids -
 ```
 
-Keep the app stopped unless `rollback.prepared` succeeded and verification
-after the database restart confirms that no journaled diagrams are back. The
-rollback step requires evidence covering the temporary volume's timestamp,
-reapplies erasures and refreshes write-link generations just like full restore.
+The second `rollback.prepared` event must report `reErased: 0`. Keep the app
+stopped if either invocation fails or the second has to remove any diagrams.
+The rollback step requires evidence covering the temporary volume's timestamp,
+reapplies erasures and refreshes write-link generations on each successful run.
+After the owner verifies the result and approves reopening, remove
+`${VOL}_pre_restore_$TS` and resume the backup service.
 
 > Do **not** restore by copying a backup to `/data/dump.rdb` and starting the
 > database normally. With `--appendonly yes` and no AOF files, Valkey ignores

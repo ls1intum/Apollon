@@ -10,9 +10,7 @@ import { checkErasureJournal } from "./services/erasureJournal.js"
 
 async function main() {
   const config = loadConfig()
-  if (config.ERASURE_JOURNAL_PATH) {
-    await checkErasureJournal(config.ERASURE_JOURNAL_PATH)
-  }
+  await checkErasureJournal(config.ERASURE_JOURNAL_PATH)
 
   // Connect Redis and load the apollon Lua library before accepting
   // traffic. Failure here exits non-zero so the supervisor restarts us;

@@ -1,5 +1,7 @@
 import { constants } from "node:fs"
-import { open } from "node:fs/promises"
+import { lstat, open } from "node:fs/promises"
+
+const MANAGED_JOURNAL_PATH = "/erasures/journal"
 
 async function openErasureJournal(path: string) {
   // The operator owns the coverage marker. Never create an empty journal
@@ -33,7 +35,26 @@ async function openErasureJournal(path: string) {
   }
 }
 
-export async function checkErasureJournal(path: string) {
+export async function checkErasureJournal(path?: string) {
+  if (path !== MANAGED_JOURNAL_PATH) {
+    // The managed bind mount outlives the container and the deployment's
+    // generated .env. Keep recording mandatory once the service is opted in.
+    for (const provisionedFile of [
+      "/erasures/.enabled",
+      MANAGED_JOURNAL_PATH,
+    ]) {
+      try {
+        await lstat(provisionedFile)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") continue
+        throw error
+      }
+      throw new Error(
+        `ERASURE_JOURNAL_PATH must be ${MANAGED_JOURNAL_PATH} for the provisioned journal`
+      )
+    }
+  }
+  if (!path) return
   const journal = await openErasureJournal(path)
   await journal.close()
 }
