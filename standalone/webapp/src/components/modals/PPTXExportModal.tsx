@@ -313,7 +313,7 @@ export const PPTXExportModal = () => {
           type="button"
           variant="link"
           onClick={resetToDefaults}
-          className="h-auto px-0 text-sm text-primary hover:underline"
+          className="h-auto px-0 text-sm"
         >
           Reset to defaults
         </Button>
