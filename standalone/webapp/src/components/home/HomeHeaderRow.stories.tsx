@@ -98,7 +98,7 @@ export const OpensRefinePopover: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await expect(
-      canvas.getByLabelText(/search diagrams by name/i)
+      canvas.getByLabelText("Search diagrams by name or type")
     ).toBeInTheDocument()
     await expect(
       canvas.getByRole("button", { name: /show favorites only/i })

@@ -165,8 +165,8 @@ function HomeSearchIsland({
         type="search"
         value={chrome.searchTerm}
         onChange={(event) => chrome.setSearchTerm(event.target.value)}
-        placeholder="Search diagrams"
-        aria-label="Search diagrams by name"
+        placeholder="Search by name or type"
+        aria-label="Search diagrams by name or type"
         // Fills the island (no maxWidth cap that would leave the rest of the
         // grown centre island as dead glass on wide viewports).
         className="flex-1"
@@ -363,8 +363,8 @@ function MobileSearchPill({
         value={chrome.searchTerm}
         onChange={(event) => chrome.setSearchTerm(event.target.value)}
         onBlur={() => setExpanded(false)}
-        placeholder="Search diagrams"
-        aria-label="Search diagrams by name"
+        placeholder="Search by name or type"
+        aria-label="Search diagrams by name or type"
         className="flex-1"
       />
       <span
