@@ -239,6 +239,11 @@ The single server process closes that diagram's active and pending write
 sockets before the reset response. Readers retain public access. A REST request
 already authorized before reset may finish using its original authorization.
 
+The standalone webapp does not expose shared deletion or link reset controls.
+These are API operations. The 180-day owner cookie is issued only on creation,
+so diagrams without a valid v2 cookie have no self-service link reset.
+Requests to erase those diagrams follow the service's operator erasure process.
+
 The server returns `401 INVALID_CAPABILITY` when a token's signature or
 generation is invalid, including on reads. The webapp discards that capability
 and retries reads without it. The owner can reopen the diagram to recover
@@ -268,6 +273,13 @@ relay for the restore to clear any sockets that outlived the previous HEAD.
 Keep the metadata's absolute expiry aligned with HEAD. This policy invalidates
 pre-restore write links for restored diagrams while preserving owner cookies
 and public reads.
+
+Enable link reset only after the operators have verified that their database
+restore and rollback procedures refresh generations before reopening. A
+server image from before generation enforcement accepts the old links even
+against the current database, and grants collaborators the old deletion
+permission. Keep the write API and relay closed during an application rollback
+to such an image. Reopen with a generation-aware server.
 
 ## Library API additions
 
