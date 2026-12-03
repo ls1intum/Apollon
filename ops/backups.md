@@ -273,8 +273,7 @@ docker volume rm "$VOL"                # fails while any container still uses it
 sudo ls /srv/backups/apollon           # pick a backup
 sudo cat "$ERASED" | docker compose -f compose.db.yml --profile restore run --rm -T \
   db-restore apollon-db-<timestamp>.rdb --erased-ids -   # the list from "Erasures since the backup"
-docker compose -f compose.db.yml up -d
-docker compose -f /opt/apollon/app/compose.app.yml start server
+docker compose -f compose.db.yml up -d --wait db
 ```
 
 `db-restore` checks the `.sha256` and reads the erased list (it refuses
@@ -296,11 +295,25 @@ Then check:
 ```bash
 docker compose -f compose.db.yml exec db valkey-cli DBSIZE      # the backup's "keys"
 docker compose -f compose.db.yml exec db valkey-cli INFO persistence | grep aof_enabled   # 1
-curl -fsS https://<host>/health/ready
 ```
 
-and open a diagram with saved versions in the app. Once that is confirmed,
-remove the rollback copy: `docker volume rm "${VOL}_pre_restore_$TS"`.
+Keep the backup daemon stopped while the service owner reviews the restore.
+Once the owner approves reopening, verify the app and open a diagram with
+saved versions.
+
+```bash
+docker compose -f /opt/apollon/app/compose.app.yml start server
+docker compose -f /opt/apollon/app/compose.app.yml exec -T server node --input-type=module -e \
+  'const response = await fetch("http://127.0.0.1:8000/health/ready"); if (!response.ok || (await response.json()).status !== "ok") process.exit(1)'
+```
+
+After the app verification succeeds, remove the rollback copy and resume
+scheduled backups.
+
+```bash
+docker volume rm "${VOL}_pre_restore_$TS"
+docker compose -f compose.db.yml up -d db-backup
+```
 
 **Rollback** (the restore failed or restored the wrong state), only while the
 app server has not been started on the restored data; once it has, users may
