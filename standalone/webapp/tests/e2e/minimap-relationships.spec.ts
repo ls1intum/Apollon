@@ -148,30 +148,27 @@ test("the minimap includes relationships outside the canvas viewport", async ({
   const paths = map.locator(".apollon-minimap-edge")
   await expect(paths).toHaveCount(large.edges.length)
 
-  const routes = await paths.evaluateAll((elements) => {
-    const viewport = elements[0].closest(".react-flow")!.getBoundingClientRect()
-    return elements.map((element) => {
+  const canvasPaths = page.locator(".react-flow__edge-path")
+  await expect.poll(() => canvasPaths.count()).toBeLessThan(large.edges.length)
+  const routes = await paths.evaluateAll((elements) =>
+    elements.map((element) => {
       const id = element.getAttribute("data-edge-id")!
-      const canvas = document.getElementById(id)
-      const bounds = canvas?.getBoundingClientRect()
       return {
         id,
         path: element.getAttribute("d"),
-        canvasPath: canvas?.getAttribute("d"),
-        outsideViewport:
-          bounds &&
-          (bounds.right < viewport.left ||
-            bounds.left > viewport.right ||
-            bounds.bottom < viewport.top ||
-            bounds.top > viewport.bottom),
+        canvasPath: document.getElementById(id)?.getAttribute("d"),
       }
     })
-  })
+  )
   expect(new Set(routes.map(({ id }) => id))).toEqual(
     new Set(large.edges.map(({ id }) => id))
   )
-  const outside = routes.filter(({ outsideViewport }) => outsideViewport)
-  expect(outside.length).toBeGreaterThan(0)
-  expect(outside.length).toBeLessThan(large.edges.length)
-  for (const { path, canvasPath } of routes) expect(path).toBe(canvasPath)
+  const unmounted = routes.filter(({ canvasPath }) => !canvasPath)
+  expect(unmounted.length).toBeGreaterThan(0)
+  // The minimap omits line-jump arcs, which are a canvas-only decoration.
+  const plain = routes.filter(
+    ({ canvasPath }) => canvasPath && !canvasPath.includes("Q")
+  )
+  expect(plain.length).toBeGreaterThan(0)
+  for (const { path, canvasPath } of plain) expect(path).toBe(canvasPath)
 })
