@@ -10,10 +10,9 @@ packages:
 # produces a self-contained server runtime image.
 injectWorkspacePackages: true
 
-# Supply-chain hardening. Dependency-age cooldown is owned by Renovate
-# (minimumReleaseAge in renovate.json), which is the single soak authority:
-# a pnpm-level age floor rejects the exact versions Renovate pins in the
-# catalog/overrides and blocks it from regenerating the lockfile.
+# Renovate waits for its release-age checks and passes its npm age floor to
+# pnpm during lockfile refreshes, including transitive resolution. No extra
+# workspace age floor is needed for those runs.
 blockExoticSubdeps: true
 
 # Shared version pins across 2+ workspaces. Each workspace package.json
@@ -130,6 +129,3 @@ allowBuilds:
   protobufjs: false # testcontainers→dockerode transitive; pure-JS, no native build
   "sharp": true
   "ssh2": true
-
-minimumReleaseAgeExclude:
-  - "@types/node@24.19.1"
