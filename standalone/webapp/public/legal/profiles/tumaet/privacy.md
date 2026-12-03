@@ -9,8 +9,8 @@ Apollon is a free UML modelling editor for the web and mobile devices.
 **No accounts, no tracking, no advertising, no third-party analytics** — and the
 only cookie is a strictly-necessary owner token set when you share a diagram
 (see §3). Local diagrams stay in your browser or app storage. Diagrams you
-choose to share live on TUM servers and are deleted automatically 120 days after
-your last edit. If you choose to collaborate live, you pick a display name that
+choose to share live on TUM servers and expire after about 120 days without
+being opened, embedded, or edited. If you choose to collaborate live, you pick a display name that
 your collaborators see while you are connected; it is discarded when you close
 the browser tab or app session. By design, the service keeps no per-request
 access logs: your IP address and user-agent are not persistently recorded. Only
@@ -24,7 +24,7 @@ Diagram labels are free text. Do not type personal data about identifiable third
 Apollon is a UML modelling editor available in a browser and as a mobile app.
 You draw diagrams locally and can optionally share them via a link. Shared
 diagrams are stored on TUM infrastructure in a database hosted in Germany and
-are removed automatically **120 days** after the last write. Real-time
+expire after about **120 days** without being opened, embedded, or edited. Real-time
 collaborative edits are relayed over a WebSocket connection while the diagram is
 open; the server holds those messages in memory only and writes nothing beyond
 the database record.
@@ -35,7 +35,7 @@ Apollon has **no user accounts, no login, and no analytics**, and sets no cookie
 
 ## 2. What personal data is processed
 
-**Diagram content.** The UML data you author, including any free text you type into labels. Stored in a TUM-operated database in Germany and deleted automatically 120 days after the last write. The database is backed up daily; see §5.
+**Diagram content.** The UML data you author, including any free text you type into labels. Stored in a TUM-operated database in Germany. Shared diagrams expire after about 120 days without being opened, embedded, or edited. See §5 for backups.
 
 **WebSocket session data.** While a diagram session is open, the server keeps a pointer to your WebSocket connection (so it can route messages back to you) and the message bodies in transit. Both are dropped from memory when the connection closes; neither is written to disk or extracted to a log line.
 
@@ -113,8 +113,9 @@ Your data is processed by TUM and TUM's operational units only. Apollon does not
 
 | What                                                              | How long                                                                                              | Where                                               |
 | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| Shared diagrams                                                   | 120 days after the last write (native database TTL)                                                   | TUM database (Germany)                              |
+| Shared diagrams                                                   | About 120 days without being opened, embedded, or edited                                              | TUM database (Germany)                              |
 | Daily database backups (contain shared diagrams)                  | Deleted once older than 14 days, each time a new backup succeeds; kept until then if backing up fails | TUM server (Germany)                                |
+| Diagram erasure journal (diagram ID and time)                     | Retained at least until backups that could contain the erased diagram are ineligible for restore      | Restricted storage on the same TUM server (Germany) |
 | WebSocket session and live-collaboration data                     | While you are connected; dropped on disconnect                                                        | Server memory only                                  |
 | Request metadata (IP address, user-agent)                         | Visible to the server only for the duration of an HTTP request; not persistently stored               | TUM server (transient)                              |
 | Operational events about the service (no personal data by design) | Size-bounded ring buffer (~250 MB per container)                                                      | TUM-operated server                                 |
@@ -122,6 +123,11 @@ Your data is processed by TUM and TUM's operational units only. Apollon does not
 | Optional collaboration display name                               | Until you close the browser tab or app session                                                        | Your own device (and server memory while connected) |
 
 The database of shared diagrams is backed up once a day so it can be restored after a failure. A backup is a copy of the database at that moment, so a diagram that expires or is deleted can remain in the backups made before that. Backups are deleted once they are older than 14 days, each time a new backup has been made successfully; if backing up fails, the existing backups are kept until it succeeds again. Backups are only accessible to the TUM staff operating the service and are used only to restore the service. Source code (Git) and container images (GHCR) are backed up as part of the development lifecycle and contain no user data.
+
+When you or authorized TUM staff erase a diagram, the service records its ID and
+the time in a restricted journal. Authorized TUM staff use this evidence during recovery so that a
+restored backup does not bring back erased diagrams. A restore requires complete
+erasure evidence and approval from the service owner or their designated delegate.
 
 ## 6. Your rights
 
@@ -137,7 +143,7 @@ Subject to the conditions in each article, you have the right to:
 
 TUM responds to requests without undue delay, in any case within one month of receipt (Art. 12(3) GDPR). Complex requests may be extended by up to two further months; you will be informed if this applies.
 
-**To delete a specific diagram**, please send us its share link or diagram ID. Because Apollon stores no user identifier alongside diagrams, the link or ID is the only way to locate the record (Art. 12(6) and Art. 11 GDPR — processing not requiring identification). Regardless, every diagram is automatically deleted 120 days after its last write; copies in the daily backups are deleted as described in §5.
+**To delete a specific diagram**, please send us its share link or diagram ID. Because Apollon stores no user identifier alongside diagrams, the link or ID is the only way to locate the record (Art. 12(6) and Art. 11 GDPR — processing not requiring identification). Shared diagrams expire as described in §5, which also explains when backup copies are deleted.
 
 **Contact for data-subject rights:**
 

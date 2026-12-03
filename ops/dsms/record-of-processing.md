@@ -94,6 +94,7 @@ On AET-operated VMs on TUM premises (Boltzmannstraße 3, 85748 Garching bei Mün
 
 - User-shared diagrams persist in a Valkey database with native time-based eviction.
 - A daily backup of that database is kept on the same VM (root-only directory). Backups older than 14 days are deleted automatically each time a new backup succeeds; while backing up fails, existing backups are kept until it succeeds again.
+- Erasure evidence consists of the diagram ID and time on a separate host mount. Authorized operators keep restore decisions and outcomes in a restricted operations record.
 - Live-collaboration data (display name, cursor, selection) is held only in the WebSocket relay's working memory while a participant is connected; never persisted.
 - IP address and user-agent are visible to the reverse proxy only for the duration of an HTTP request; never persisted.
 
@@ -115,6 +116,7 @@ before the copy goes live. The copy must stay in the EU.
 - Live-collaboration data (display name, cursor, selection): held only while the user is connected; dropped from server memory on disconnect.
 - IP address and user-agent: visible to the server only for the duration of an HTTP request; not persistently stored.
 - Daily database backups (contain diagram content): deleted once older than 14 days, each time a new backup succeeds; a deleted or expired diagram can remain in backups made before that. While backing up fails, existing backups are kept until it succeeds again (the failure is visible to the operators as an unhealthy backup service).
+- Erasure evidence: retained through the lifetime of the oldest copy eligible for restore, including copies kept during failed backups. The service owner and privacy contact approve any compaction and the retention of the restricted restore records.
 - Operational events about the service (no personal data by design): size-bounded ring buffer, ~250 MB per container.
 ```
 
@@ -166,6 +168,7 @@ Confidentiality (Art. 32(1)(b))
 - Access to a shared diagram is gated by a UUIDv4 share link (~122 bits of entropy).
 - Host access: SSH-only with key-based authentication; password auth disabled.
 - The database (Valkey) is bound to the internal Docker network; no external port.
+- The journal directory and file are root-owned with restricted group access for the app. The app records erasures on the separate host mount and the backup and restore containers mount it read-only. Operators use the journal only to perform and verify erasures and restores.
 - The application stack containers (webapp, server, db, db-backup) run with no-new-privileges; webapp, server and db-backup additionally drop all Linux capabilities, and the server runs with a read-only root filesystem and a small tmpfs.
 
 Integrity (Art. 32(1)(b))
@@ -178,7 +181,7 @@ Availability and resilience (Art. 32(1)(b))
 - Single-host deployment with no automated failover. Risk accepted: free public modelling editor, no special-category data, no employee-monitoring use case, 120-day retention window.
 
 Recovery (Art. 32(1)(c))
-- A daily backup of the database is taken, verified by loading it into an isolated database, and kept on the VM for 14 days (longer only while backing up fails). The whole database or a single diagram can be restored from it; the target recovery point is 24 hours while backups run normally, which is not guaranteed while backing up fails (then the last good backup is older). A restore erases again, before the service is reopened, every diagram erased after the backup was made (deletions in the app from the server log, erasure requests from their handling); the restore tooling refuses to run without that list, and without complete sources the service is not reopened. Where restores are recorded is still to be decided by the service owner. The restore procedure is tested automatically in CI. There is no off-host copy yet; the TUM system administration is to set one up (see "Where stored").
+- A daily backup is verified in an isolated database and kept on the VM. Backups older than 14 days are removed after the next successful snapshot. The target recovery point is 24 hours during normal operation. A full restore removes erased diagrams before opening the service. A single-diagram restore refuses erased IDs. The restore requires continuous evidence from the host journal and any separately verified operator records. The named service owner or delegate approves the operation and reopening. The authorized operator records the backup, reason, time, parties, outcome and erasure counts in the approved restricted operations record. The automated test exercises both restore procedures. Off-host backup requires a separate approved storage location and retention.
 
 Testing and evaluation (Art. 32(1)(d))
 - Dependency vulnerability scanning runs on CI.

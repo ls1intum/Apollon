@@ -66,14 +66,25 @@ and `status.json` says `failed` for as long as that lasts; fixing the cause
 ## Rollout
 
 The TUM privacy statement (served by the webapp) describes these backups; the
-backups themselves start with the database deploy. So that the public text
-never describes backups that do not run yet, on each environment:
+backups themselves start with the database deploy. Before enabling this on
+any environment with user data, the service owner records who can authorize
+and run restores. The service owner and privacy contact approve journal access,
+retention, any compaction procedure, the restore record location and retention,
+and the matching privacy statement and DSMS entries. Obtain this approval
+before merging a change that can put the public text live through an automatic
+app deployment.
 
-1. Deploy the database first (`deploy-db` on, `deploy-app` off). This starts
+1. Stop the app server and pause operator erasures. Prepare the host journal
+   and set its coverage start during this pause. Keep the pause in place
+   until the app that writes the journal is running.
+2. Deploy the database services first (`deploy-db` on, `deploy-app` off). This starts
    `db-backup`; the database container is not restarted.
-2. Verify the first backup: `db-backup` is `(healthy)`, `status.json` says
-   `ok`, and `sha256sum -c` passes for the newest file (see Operating it).
-3. Only then deploy the app release that contains the privacy text.
+3. Verify that `db-backup` is `(healthy)`, `status.json` says `ok`, and
+   `sha256sum -c` passes for the newest file (see Operating it). Record the
+   first usable snapshot taken with uninterrupted journal coverage.
+4. Deploy the app with the journal mount and matching privacy text. Verify
+   that the app identity can open the journal and the restore services mount it
+   read-only before resuming erasures.
 
 Changing `APOLLON_DB_BACKUP_RETENTION_DAYS` changes what the privacy statement
 and the DSMS record say: update them first. Before the admins start the
@@ -97,8 +108,8 @@ apollon-db-<timestamp>.rdb.sha256`.
   encrypted, in the EU, and delete them after the retention agreed with the
   data-protection officer. The privacy statement must name that retention
   before the off-host copy goes live.
-- A backup restores with nothing but the file, its `.sha256` and the pinned
-  image (see below). Restoring needs the `json` module, so use the
+- A restore requires the file, its `.sha256`, the pinned image and continuous
+  erasure evidence from the snapshot through the restore. Restoring needs the `json` module, so use the
   `valkey/valkey-bundle` image from `docker/compose.db.yml`, not plain Valkey.
 
 ## Operating it
@@ -130,8 +141,10 @@ journal before deleting data. Restores mount that journal read-only and refuse
 missing, incomplete, malformed or insufficiently old evidence. Full restore
 removes the recorded diagrams inside its private server before writing the new
 volume. Single-diagram restore refuses recorded IDs. Both report counts only.
-Restored diagrams receive fresh write-link generations. Owners can issue new
-write links after reopening. Public read links and owner cookies keep working.
+Restored diagrams receive fresh write-link generations. This invalidates old
+write links once the app enforces per-diagram generations. In that case owners
+can issue new write links after reopening, and public read links and owner
+cookies keep working.
 
 The service owner must establish coverage before using either restore command.
 The host directory is `APOLLON_ERASURE_DIR` (default
@@ -156,14 +169,19 @@ ERASED=/dev/null                     # or a root-only file of extra verified IDs
 ```
 
 Keep the journal for at least as long as any usable snapshot, including
-snapshots retained after failed backups. The service owner and privacy contact
-must agree on access, retention and any compaction before operating it.
+snapshots kept after failed backups and recovery copies such as rollback
+volumes. Keep the journal under restricted access and outside routine
+operational logs. Only compact it after the service owner and privacy contact
+approve a procedure that preserves continuous coverage for every snapshot
+still eligible for restore.
 If coverage or the operator records cannot be verified, keep the service
 closed and consult the service owner before restoring or reopening.
 
-Every restore is to be recorded (date, backup file, reason, `reErased`, who;
-no diagram ids). Where that record is kept has not been decided yet; until it
-is, a restore needs the service owner's go-ahead.
+The named service owner or designated delegate authorizes each restore before
+an authorized TUM operator runs it. Record the UTC time, snapshot, reason,
+authorizer, operator, result and erasure counts in the approved restricted
+restore record. Leave out diagram IDs and share links. The service owner or
+delegate confirms coverage and the restore result before reopening the app.
 
 ## Restore one diagram
 

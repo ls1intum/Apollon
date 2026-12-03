@@ -95,8 +95,9 @@ Steps:
 
 Shared diagrams expire 120 days after their last use. The database writes an
 AOF with `appendfsync everysec` (up to ~1s of writes lost on a hard crash), and
-the `db-backup` service keeps daily verified backups for 14 days in
-`/srv/backups/apollon` (an off-host copy by the admins is not set up yet). Snapshot and restore
+the `db-backup` service removes verified backups older than 14 days from
+`/srv/backups/apollon` after a successful run. Failed runs leave the existing
+copies in place. Off-host backup remains a separate rollout. Snapshot and restore
 endpoints do not call `WAIT` — see `operations.md → Durability` for the
 rationale.
 
