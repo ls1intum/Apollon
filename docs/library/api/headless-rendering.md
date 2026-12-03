@@ -87,8 +87,10 @@ measured metrics match the editor:
 import { GlobalFonts } from "canvas"
 import "global-jsdom/register"
 
-GlobalFonts.registerFromPath("/path/to/Inter-Regular.ttf", "Inter")
-GlobalFonts.registerFromPath("/path/to/Inter-Bold.ttf", "Inter")
+// All four faces: abstract classes and methods are measured in italic.
+for (const face of ["Regular", "Bold", "Italic", "BoldItalic"]) {
+  GlobalFonts.registerFromPath(`/path/to/Inter-${face}.ttf`, "Inter")
+}
 
 // Report Chromium so @chenglou/pretext wraps text like the editor did.
 Object.defineProperty(window.navigator, "userAgent", {
@@ -170,7 +172,8 @@ The `compat` SVG is self-contained. To rasterise:
   and set `defaultFontFamily: "Inter"` — the same Inter you registered above, so
   measurement and rasterisation agree. The standalone webapp's
   `tests/helpers/resvgRender.ts` is a working reference. The server's conversion
-  worker feeds the SVG straight to `pdfmake`.
+  worker feeds the SVG straight to `pdfmake`, with the same four Inter faces
+  registered as its fonts.
 - **Browser screenshot**: load the SVG in a page and screenshot it.
 
 ## Render in a real browser (Playwright / Puppeteer)
