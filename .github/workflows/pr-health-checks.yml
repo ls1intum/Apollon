@@ -112,6 +112,9 @@ jobs:
       - name: Check release-note taxonomy sync
         run: node scripts/check-release-taxonomy.mjs
 
+      - name: Check Node runtime pins
+        run: node scripts/check-node-pins.mjs
+
   # The webapp and the published library are fully migrated off MUI/Emotion
   # onto Base UI + lucide + tokens. Fail fast if either creeps back into
   # source — this is the cheap backstop behind the ESLint no-restricted-imports

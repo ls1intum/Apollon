@@ -9,6 +9,14 @@
 
   "minimumReleaseAge": "7 days",
   "internalChecksFilter": "strict",
+  "npm": {
+    "minimumReleaseAgePackageManagerSync": true
+  },
+  "bundler": {
+    "lockFileMaintenance": {
+      "enabled": false
+    }
+  },
 
   "prConcurrentLimit": 5,
   "prHourlyLimit": 2,
@@ -28,6 +36,7 @@
   "lockFileMaintenance": {
     "enabled": true,
     "schedule": ["before 7am on tuesday"],
+    "minimumReleaseAge": "7 days",
     "automerge": true,
     "labels": ["dependencies", "lockfile-maintenance"]
   },
@@ -48,16 +57,38 @@
       "labels": ["dependencies", "breaking"]
     },
     {
-      "description": "GitHub Actions are SHA-pinned and run cheap CI.",
+      "description": "Batch non-major GitHub Action updates. Review majors per action because checkout, Pages, release and signing have different failure modes.",
       "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pinDigest"],
       "groupName": "GitHub Actions",
       "labels": ["dependencies", "ci"]
     },
     {
       "description": "Docker base-image version bumps ship into published images — group them for review.",
       "matchManagers": ["dockerfile", "docker-compose"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pinDigest"],
       "groupName": "Docker images",
       "labels": ["dependencies", "infrastructure"]
+    },
+    {
+      "description": "Keep the development and Docker Node runtime updates aligned with Node types. Node majors still need dashboard approval and a separate compatibility review.",
+      "matchPackageNames": ["node", "@types/node"],
+      "matchUpdateTypes": ["minor", "patch", "major"],
+      "groupName": "Node.js runtime",
+      "labels": ["dependencies", "runtime"]
+    },
+    {
+      "description": "Review bundler output and the test runner together, apart from application runtime packages.",
+      "matchPackageNames": [
+        "vite",
+        "@vitejs/plugin-react",
+        "vitest",
+        "@vitest/browser",
+        "@vitest/browser-playwright",
+        "@vitest/coverage-v8"
+      ],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "Vite and Vitest"
     },
     {
       "description": "Automerge non-major GitHub Actions once CI is green — SHA-pinned, cheap to verify, high-toil to hand-merge.",
