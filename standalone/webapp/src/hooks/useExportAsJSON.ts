@@ -9,7 +9,7 @@ export const useExportAsJSON = () => {
   const downloadFile = useFileDownload()
 
   // Rejects on any failure (missing editor or a mobile Filesystem/Share error)
-  // instead of swallowing it, so callers — e.g. the navbar's toast.promise —
+  // instead of swallowing it, so callers — e.g. the File menu —
   // report a failure rather than a false success.
   const exportAsJSON = async () => {
     if (!editor) {

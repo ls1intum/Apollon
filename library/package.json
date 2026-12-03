@@ -58,6 +58,7 @@
       "types": "./dist/model.d.ts",
       "import": "./dist/model.js"
     },
+    "./editor.css": "./dist/assets/editor.css",
     "./style.css": "./dist/assets/style.css",
     "./schema": "./schema/uml-model-4.schema.json",
     "./package.json": "./package.json"
@@ -73,6 +74,7 @@
     "test:watch": "pnpm --filter @tumaet/ui run build:css && vitest",
     "test:coverage": "pnpm --filter @tumaet/ui run build:css && vitest run --coverage",
     "size": "size-limit",
+    "size:consumer": "node scripts/check-consumer-bundles.mjs",
     "gen:fonts": "node scripts/gen-fonts.mjs",
     "gen:schema": "node scripts/gen-schema.mjs"
   },
@@ -109,6 +111,15 @@
       ]
     },
     {
+      "name": "editor.css (styles only, the font loads on demand)",
+      "path": "dist/assets/editor.css",
+      "limit": "16 kB",
+      "disablePlugins": [
+        "@size-limit/webpack",
+        "@size-limit/time"
+      ]
+    },
+    {
       "name": "/export lazy chunk (published JS, renderers externalized)",
       "path": "dist/export.js",
       "limit": "700 kB",
@@ -119,7 +130,7 @@
     }
   ],
   "peerDependencies": {
-    "@xyflow/react": "^12.11.1",
+    "@xyflow/react": "12.11.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "y-protocols": "^1.0.6",
@@ -154,6 +165,7 @@
     "@vitejs/plugin-react": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "@xyflow/react": "catalog:",
+    "esbuild": "0.28.2",
     "ajv": "8.20.0",
     "babel-plugin-react-compiler": "catalog:",
     "eslint": "catalog:",

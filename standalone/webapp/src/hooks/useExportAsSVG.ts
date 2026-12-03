@@ -17,7 +17,7 @@ export const useExportAsSVG = (
 
   // Rejects on any failure (missing editor, empty export, or a mobile
   // Filesystem/Share error) instead of swallowing it, so callers — e.g. the
-  // navbar's toast.promise — report a failure rather than a false success.
+  // File menu — report a failure rather than a false success.
   const exportSVG = async () => {
     if (!editor) {
       throw new Error("Editor context is not available")

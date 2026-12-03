@@ -157,19 +157,37 @@ const straightAlignedPair = (
   sourceType: string | undefined,
   targetType: string | undefined
 ): { source: AnchorChoice; target: AnchorChoice } | null => {
-  if (
-    getConnectionMode(sourceType) === "four-center" ||
-    getConnectionMode(targetType) === "four-center"
-  )
-    return null
   const sourceConnectionRect = getNodeConnectionRect(sourceType, sourceRect)
   const targetConnectionRect = getNodeConnectionRect(targetType, targetRect)
   const sSide = facingSide(sourceConnectionRect, centerOf(targetConnectionRect))
   const tSide = facingSide(targetConnectionRect, centerOf(sourceConnectionRect))
-  // The two anchors can share one line only if their sides directly oppose on the
-  // same axis (Right↔Left or Bottom↔Top).
-  if (OPPOSITE_SIDE[sSide] !== tSide) return null
 
+  // Use the free box's facing side to select the fixed midpoint. The fixed
+  // box's aspect ratio can favour a different side even when it has a clear
+  // facing port. Align the free end to that exact point without grid snapping.
+  const sourceFixed = getConnectionMode(sourceType) === "four-center"
+  const targetFixed = getConnectionMode(targetType) === "four-center"
+  if (sourceFixed && targetFixed) return null // Both midpoint candidates already exist.
+  if (sourceFixed) {
+    const side = OPPOSITE_SIDE[tSide]
+    const source = toAnchorChoice(sourceType, sourceRect, {
+      side,
+      ratio: 0.5,
+    })
+    const target = alignedToPinned(targetType, targetRect, source.point, side)
+    return target ? { source, target } : null
+  }
+  if (targetFixed) {
+    const side = OPPOSITE_SIDE[sSide]
+    const target = toAnchorChoice(targetType, targetRect, {
+      side,
+      ratio: 0.5,
+    })
+    const source = alignedToPinned(sourceType, sourceRect, target.point, side)
+    return source ? { source, target } : null
+  }
+
+  if (OPPOSITE_SIDE[sSide] !== tSide) return null
   const vertical = isVerticalSide(sSide) // left/right sides ⇒ a straight run shares Y
   const sLo = vertical ? sourceConnectionRect.y : sourceConnectionRect.x
   const sHi = vertical

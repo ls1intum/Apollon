@@ -43,6 +43,61 @@ function emitFontLicense(): Plugin {
   }
 }
 
+// `style.css` carries the Inter faces as base64 `@font-face` rules, so every
+// page of a host that loads it downloads the whole font. Emit a font-free copy
+// beside it, `editor.css`: hosts that load that one get the faces from the
+// editor, which registers only those a diagram uses (lib/fonts/diagramFont.ts).
+// Fails the build if the two ever stop differing by exactly the font rules.
+function emitEditorStylesheet(): Plugin {
+  const FONT_FACE = /@font-face\s*\{[^}]*\}/g
+  return {
+    name: "apollon-emit-editor-stylesheet",
+    apply: "build",
+    // After Vite's CSS plugin, which adds style.css to the bundle.
+    enforce: "post",
+    generateBundle(_, bundle) {
+      const style = Object.values(bundle).find(
+        (asset) =>
+          asset.type === "asset" && asset.fileName === "assets/style.css"
+      )
+      if (!style || style.type !== "asset") {
+        this.error("assets/style.css was not emitted")
+      }
+      const css = String(style.source)
+      const fontFaces = css.match(FONT_FACE) ?? []
+      const editorCss = css.replace(FONT_FACE, "")
+      if (fontFaces.length === 0 || /@font-face|data:font\//.test(editorCss)) {
+        this.error(
+          `editor.css must be style.css without its ${fontFaces.length} @font-face rules`
+        )
+      }
+      this.emitFile({
+        type: "asset",
+        fileName: "assets/editor.css",
+        source: editorCss,
+      })
+
+      // The woff2 faces may only sit in their own lazy chunks (and the legacy
+      // style.css). Anywhere else — the main entry, a shared chunk — every
+      // page that imports the editor would download the font again.
+      const faceChunk = /^inter-\d+-(?:normal|italic)-[\w-]+\.js$/
+      // A woff2 file starts with "wOF2", base64 "d09GMg".
+      const woff2Data = "data:font/woff2;base64,d09GMg"
+      const leaked = Object.values(bundle)
+        .filter(
+          (output) =>
+            output.type === "chunk" &&
+            !faceChunk.test(output.fileName) &&
+            output.code.includes(woff2Data)
+        )
+        .map((output) => output.fileName)
+      if (leaked.length > 0) {
+        this.error(`woff2 font data outside a face chunk: ${leaked.join(", ")}`)
+      }
+    },
+  }
+}
+
 // Single build pass — `dist/{index,internals,export,model}.js`.
 //
 // EVERY runtime dependency a consumer can install from `@tumaet/apollon` is
@@ -145,24 +200,21 @@ export default defineConfig({
       // inline raw .ts source.
       aliasesExclude: [/^@tumaet\/ui/],
     }),
-    // style.css base64-inlines Inter; the lazy exportFonts/exportStyles chunks
-    // do too — OFL clause 2 requires the license to travel with the artifact.
+    // style.css and the lazy font chunks base64-inline Inter — OFL clause 2
+    // requires the license to travel with the artifact.
     emitFontLicense(),
+    emitEditorStylesheet(),
   ],
   build: {
     copyPublicDir: false,
     outDir: "dist",
     emptyOutDir: true,
     cssCodeSplit: false,
-    // Base64-inline the bundled Inter woff2 (from lib/styles/fonts.css) into the
-    // single published style.css instead of emitting separate assets (they
-    // exceed Vite's 4 KB default). Trade-off: every style.css consumer downloads
-    // the font inline (~+170 KB gzipped for the Latin+Greek+Cyrillic+Vietnamese
-    // subset — woff2 is already Brotli-compressed, so base64-inlining adds ~the
-    // raw woff2 size and gzip can't shrink it further) — no separate request or
-    // 404 risk, but no per-file HTTP caching. Accepted to keep one
-    // self-contained stylesheet. The function scopes this to fonts; other
-    // assets keep the default.
+    // Library mode inlines every asset as a `data:` URL whatever this limit
+    // says, so the woff2 files end up in style.css's `@font-face` rules and, one
+    // per face, in lazy chunks the editor imports when a diagram needs that face
+    // (lib/fonts/interFaces.ts). Stated explicitly for fonts so a Vite change to
+    // that behaviour can't quietly emit files the published CSS can't resolve.
     assetsInlineLimit: (filePath) =>
       /\.woff2?($|\?)/.test(filePath) ? true : undefined,
     lib: {

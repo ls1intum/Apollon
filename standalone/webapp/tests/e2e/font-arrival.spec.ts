@@ -89,7 +89,7 @@ async function loadDiagramFont(page: Page) {
   await page.evaluate(async () => {
     await Promise.all(
       ["", "bold ", "italic ", "italic bold "].map((style) =>
-        document.fonts.load(`${style}16px Inter`)
+        document.fonts.load(`${style}16px "Apollon Inter"`)
       )
     )
   })
@@ -234,7 +234,7 @@ test.describe("Diagram text and late-arriving fonts", () => {
         page.evaluate(() =>
           [...document.fonts].some(
             (face) =>
-              face.family.replace(/"/g, "") === "Inter" &&
+              face.family.replace(/"/g, "") === "Apollon Inter" &&
               face.status === "error"
           )
         )

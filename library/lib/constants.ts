@@ -401,6 +401,12 @@ export type DropElementConfig = {
   readonly marginTop?: number
 }
 
+// Some compact palette previews are smaller than the canvas resize floors.
+// Reuse those floors for the size placed on the canvas.
+export const BPMN_POOL_MIN_SIZE = { width: 200, height: 120 } as const
+export const BPMN_DATA_OBJECT_MIN_SIZE = { width: 60, height: 50 } as const
+export const PETRI_NET_TRANSITION_MIN_SIZE = { width: 40, height: 40 } as const
+
 export const dropElementConfigs: Readonly<
   Record<UMLDiagramType, ReadonlyArray<DropElementConfig>>
 > = Object.freeze({
@@ -671,6 +677,7 @@ export const dropElementConfigs: Readonly<
       type: "petriNetTransition",
       width: 30,
       height: 60,
+      dropWidth: PETRI_NET_TRANSITION_MIN_SIZE.width,
       defaultData: { name: "Transition" },
       svg: PetriNetTransitionSVG,
       marginTop: 15,
@@ -805,6 +812,7 @@ export const dropElementConfigs: Readonly<
       type: "bpmnDataObject",
       width: 40,
       height: 60,
+      dropWidth: BPMN_DATA_OBJECT_MIN_SIZE.width,
       defaultData: { name: "" },
       svg: BPMNDataObjectNodeSVG,
     },
@@ -819,6 +827,8 @@ export const dropElementConfigs: Readonly<
       type: "bpmnPool",
       width: 160,
       height: 80,
+      dropWidth: BPMN_POOL_MIN_SIZE.width,
+      dropHeight: BPMN_POOL_MIN_SIZE.height,
       defaultData: { name: "Pool" },
       svg: BPMNPoolNodeSVG,
     },

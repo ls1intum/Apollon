@@ -6,6 +6,7 @@
 
 import { EDGES, INTERFACE } from "@/utils/geometry/routingConstants"
 import { Position } from "@xyflow/system"
+import { OPPOSITE_SIDE, isVerticalSide } from "@/utils/geometry/rectSides"
 
 export interface IPoint {
   x: number
@@ -81,187 +82,72 @@ export function tryFindStraightPath(
     targetY: number
   }
 ): IPoint[] | null {
-  // Offset determines how far the straight path extends:
-  // - Standard markers (MARKER_PADDING = -3): no extra offset
-  // - Interface markers (padding = -INTERFACE.RADIUS = -15): offset by interface radius
-  // - Other cases: default offset
+  if (target.direction !== OPPOSITE_SIDE[source.direction]) return null
+
+  const horizontal = isVerticalSide(source.direction)
+  const forward =
+    source.direction === Position.Right || source.direction === Position.Bottom
+
+  const axis = horizontal ? "x" : "y"
+  const span = horizontal ? "width" : "height"
+  const start = source.position[axis] + (forward ? source[span] : 0)
+  const end = target.position[axis] + (forward ? 0 : target[span])
+  if (forward ? end < start : end > start) return null
+
+  if (endpointCoords) {
+    const { sourceX, sourceY, targetX, targetY } = endpointCoords
+    const sourceAlong = horizontal ? sourceX : sourceY
+    const targetAlong = horizontal ? targetX : targetY
+    // A protruding marker can consume the whole gap even on separated boxes.
+    if (forward ? targetAlong < sourceAlong : targetAlong > sourceAlong)
+      return null
+    // A real pair of ports is sufficient even on narrow or differently sized
+    // nodes. Overlap is only needed when estimating ports from bounds alone.
+    if (horizontal) {
+      if (Math.abs(sourceY - targetY) > 1) return null
+      const y = (sourceY + targetY) / 2
+      return [
+        { x: sourceX, y },
+        { x: targetX, y },
+      ]
+    }
+    if (Math.abs(sourceX - targetX) > 1) return null
+    const x = (sourceX + targetX) / 2
+    return [
+      { x, y: sourceY },
+      { x, y: targetY },
+    ]
+  }
+
+  const minimumOverlap = 40
+  const crossAxis = horizontal ? "y" : "x"
+  const crossSpan = horizontal ? "height" : "width"
+  const range = (node: typeof source): [number, number] => [
+    node.position[crossAxis],
+    node.position[crossAxis] +
+      (horizontal
+        ? Math.max(minimumOverlap, node[crossSpan])
+        : node[crossSpan]),
+  ]
+  const overlap = computeOverlap(range(source), range(target))
+  if (!overlap || overlap[1] - overlap[0] < minimumOverlap) return null
+
+  const middle = (overlap[0] + overlap[1]) / 2
+  // Keep the historical marker offset for callers estimating ports from bounds.
   const offset =
     targetPadding === EDGES.MARKER_PADDING
       ? 0
       : targetPadding === -INTERFACE.RADIUS
         ? INTERFACE.RADIUS
         : 15
-  const OVERLAP_THRESHOLD = 40
-
-  // Maximum allowed misalignment (in pixels) between actual handle positions
-  // on the axis perpendicular to the path direction. If handles are offset
-  // more than this (e.g. "right-top" vs "left-bottom"), a straight 2-point
-  // path would render as a diagonal, so we bail out and let the caller use
-  // getSmoothStepPath which produces proper orthogonal bends.
-  const HANDLE_ALIGNMENT_TOLERANCE = 1
-
-  const sourceHandleEdge = source.direction
-  const targetHandleEdge = target.direction
-  const alignedHorizontalY =
-    endpointCoords !== undefined
-      ? (endpointCoords.sourceY + endpointCoords.targetY) / 2
-      : null
-  const alignedVerticalX =
-    endpointCoords !== undefined
-      ? (endpointCoords.sourceX + endpointCoords.targetX) / 2
-      : null
-
-  // Right -> Left case
-  if (
-    sourceHandleEdge === Position.Right &&
-    targetHandleEdge === Position.Left &&
-    target.position.x >= source.position.x + source.width
-  ) {
-    // If actual handle Y-coordinates are misaligned, skip straight path
-    if (
-      endpointCoords &&
-      Math.abs(endpointCoords.sourceY - endpointCoords.targetY) >
-        HANDLE_ALIGNMENT_TOLERANCE
-    ) {
-      return null
-    }
-
-    const overlapY = computeOverlap(
-      [
-        source.position.y,
-        source.position.y + Math.max(OVERLAP_THRESHOLD, source.height),
-      ],
-      [
-        target.position.y,
-        target.position.y + Math.max(OVERLAP_THRESHOLD, target.height),
+  const tip = end + (forward ? -offset : offset)
+  return horizontal
+    ? [
+        { x: start, y: middle },
+        { x: tip, y: middle },
       ]
-    )
-
-    if (overlapY !== null && overlapY[1] - overlapY[0] >= OVERLAP_THRESHOLD) {
-      const middleY = alignedHorizontalY ?? (overlapY[0] + overlapY[1]) / 2
-      const start: IPoint = {
-        x: endpointCoords?.sourceX ?? source.position.x + source.width,
-        y: middleY,
-      }
-      const end: IPoint = {
-        x: endpointCoords?.targetX ?? target.position.x - offset,
-        y: middleY,
-      }
-      return [start, end]
-    }
-  }
-
-  // Left -> Right case
-  if (
-    sourceHandleEdge === Position.Left &&
-    targetHandleEdge === Position.Right &&
-    source.position.x >= target.position.x + target.width
-  ) {
-    // If actual handle Y-coordinates are misaligned, skip straight path
-    if (
-      endpointCoords &&
-      Math.abs(endpointCoords.sourceY - endpointCoords.targetY) >
-        HANDLE_ALIGNMENT_TOLERANCE
-    ) {
-      return null
-    }
-
-    const overlapY = computeOverlap(
-      [
-        source.position.y,
-        source.position.y + Math.max(OVERLAP_THRESHOLD, source.height),
-      ],
-      [
-        target.position.y,
-        target.position.y + Math.max(OVERLAP_THRESHOLD, target.height),
+    : [
+        { x: middle, y: start },
+        { x: middle, y: tip },
       ]
-    )
-
-    if (overlapY !== null && overlapY[1] - overlapY[0] >= OVERLAP_THRESHOLD) {
-      const middleY = alignedHorizontalY ?? (overlapY[0] + overlapY[1]) / 2
-      const start: IPoint = {
-        x: endpointCoords?.sourceX ?? source.position.x,
-        y: middleY,
-      }
-
-      const end: IPoint = {
-        x: endpointCoords?.targetX ?? target.position.x + target.width + offset,
-        y: middleY,
-      }
-      return [start, end]
-    }
-  }
-
-  // Bottom -> Top case
-  if (
-    sourceHandleEdge === Position.Bottom &&
-    targetHandleEdge === Position.Top &&
-    target.position.y >= source.position.y + source.height
-  ) {
-    // If actual handle X-coordinates are misaligned, skip straight path
-    if (
-      endpointCoords &&
-      Math.abs(endpointCoords.sourceX - endpointCoords.targetX) >
-        HANDLE_ALIGNMENT_TOLERANCE
-    ) {
-      return null
-    }
-
-    const overlapX = computeOverlap(
-      [source.position.x, source.position.x + source.width],
-      [target.position.x, target.position.x + target.width]
-    )
-
-    if (overlapX !== null && overlapX[1] - overlapX[0] >= OVERLAP_THRESHOLD) {
-      const middleX = alignedVerticalX ?? (overlapX[0] + overlapX[1]) / 2
-      const start: IPoint = {
-        x: middleX,
-        y: endpointCoords?.sourceY ?? source.position.y + source.height,
-      }
-
-      const end: IPoint = {
-        x: middleX,
-        y: endpointCoords?.targetY ?? target.position.y - offset,
-      }
-      return [start, end]
-    }
-  }
-
-  // Top -> Bottom case
-  if (
-    sourceHandleEdge === Position.Top &&
-    targetHandleEdge === Position.Bottom &&
-    source.position.y >= target.position.y + target.height
-  ) {
-    // If actual handle X-coordinates are misaligned, skip straight path
-    if (
-      endpointCoords &&
-      Math.abs(endpointCoords.sourceX - endpointCoords.targetX) >
-        HANDLE_ALIGNMENT_TOLERANCE
-    ) {
-      return null
-    }
-
-    const overlapX = computeOverlap(
-      [source.position.x, source.position.x + source.width],
-      [target.position.x, target.position.x + target.width]
-    )
-
-    if (overlapX !== null && overlapX[1] - overlapX[0] >= OVERLAP_THRESHOLD) {
-      const middleX = alignedVerticalX ?? (overlapX[0] + overlapX[1]) / 2
-      const start: IPoint = {
-        x: middleX,
-        y: endpointCoords?.sourceY ?? source.position.y,
-      }
-
-      const end: IPoint = {
-        x: middleX,
-        y:
-          endpointCoords?.targetY ?? target.position.y + target.height + offset,
-      }
-      return [start, end]
-    }
-  }
-
-  return null
 }

@@ -1,9 +1,8 @@
 import { NodeProps, type Node } from "@xyflow/react"
 import { usePopoverAnchor } from "@/hooks/usePopoverAnchor"
+import { useIntrinsicNodeHeight } from "@/hooks/useIntrinsicNodeHeight"
 import { DefaultNodeWrapper, NodeResizer } from "../wrappers"
-import { useMemo, useEffect } from "react"
-import { useDiagramStore } from "@/store/context"
-import { useShallow } from "zustand/shallow"
+import { useMemo } from "react"
 import { PopoverManager } from "@/components/popovers/PopoverManager"
 import { useDiagramModifiable } from "@/hooks/useDiagramModifiable"
 import { SfcActionTableProps } from "@/types"
@@ -20,12 +19,6 @@ export function SfcActionTable({
   const [anchorEl, anchorRef] = usePopoverAnchor()
   const isDiagramModifiable = useDiagramModifiable()
 
-  const { setNodes } = useDiagramStore(
-    useShallow((state) => ({
-      setNodes: state.setNodes,
-    }))
-  )
-
   const actionRows = data?.actionRows || []
 
   const minHeight = useMemo(() => {
@@ -33,28 +26,7 @@ export function SfcActionTable({
     return Math.max(rowsHeight, LAYOUT.DEFAULT_ATTRIBUTE_HEIGHT)
   }, [actionRows.length])
 
-  // Auto-expand height when content changes (like class diagram)
-  useEffect(() => {
-    if (height && height <= minHeight) {
-      setNodes(
-        (prev) =>
-          prev.map((node) => {
-            if (node.id === id) {
-              return {
-                ...node,
-                height: minHeight,
-                measured: {
-                  ...node.measured,
-                  height: minHeight,
-                },
-              }
-            }
-            return node
-          }),
-        { persist: isDiagramModifiable }
-      )
-    }
-  }, [minHeight, height, id, setNodes, isDiagramModifiable])
+  useIntrinsicNodeHeight(id, height, minHeight, isDiagramModifiable)
 
   if (!width || !height) {
     return null

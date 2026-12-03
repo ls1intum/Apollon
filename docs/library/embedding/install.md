@@ -25,7 +25,7 @@ to pin the peer versions yourself).
 You already have `react` and `react-dom` — add the remaining peers:
 
 ```sh
-npm install @tumaet/apollon @xyflow/react yjs y-protocols
+npm install @tumaet/apollon @xyflow/react@12.11.1 yjs y-protocols
 ```
 
 ```tsx
@@ -45,7 +45,7 @@ tree inside the container, so your own code never imports React:
 ```sh
 npm install @tumaet/apollon \
   react react-dom \
-  @xyflow/react \
+  @xyflow/react@12.11.1 \
   yjs y-protocols
 ```
 
@@ -60,7 +60,7 @@ import "@tumaet/apollon/style.css"
 | --------------- | --------- | ----------------------------------------------------- |
 | `react`         | `^19.0.0` | the editor's rendering                                |
 | `react-dom`     | `^19.0.0` | the editor's rendering                                |
-| `@xyflow/react` | `^12.9.0` | the diagram canvas                                    |
+| `@xyflow/react` | `12.11.1` | the diagram canvas                                    |
 | `yjs`           | `^13.6.0` | the document model, undo/redo, and live collaboration |
 | `y-protocols`   | `^1.0.6`  | collaboration sync/awareness                          |
 
