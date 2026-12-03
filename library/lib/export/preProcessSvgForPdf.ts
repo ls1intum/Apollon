@@ -12,8 +12,9 @@
  *     svg2pdf; split it into independent `<text>` elements. Each tspan already
  *     carries an absolute `y` (resolved by `resolveTspanDy`).
  *  3. svg2pdf looks up `font-family` as a literal string, so the CSS list
- *     `"Inter, system-ui, …"` misses the registered "Inter" and falls back to a
- *     standard font; collapse any Inter-led list to plain `"Inter"`.
+ *     `"Apollon Inter", Inter, system-ui, …` misses the registered "Inter" and
+ *     falls back to a standard font; collapse any list led by the diagram font
+ *     (or by Inter) to plain `"Inter"`.
  *
  * Mutates `root` in place and returns it.
  */
@@ -133,9 +134,10 @@ function normalizeInterFontFamily(root: Element): void {
   while (stack.length) {
     const node = stack.pop()!
     const family = node.getAttribute("font-family")
-    // Only collapse an Inter-*led* list (Inter is the primary face, as Apollon
-    // emits). A list where Inter is merely a fallback keeps its primary.
-    if (family && /^\s*["']?Inter\b/i.test(family)) {
+    // Only collapse a list Inter leads (as Apollon emits it, under its own
+    // family name or the real one). A list where Inter is merely a fallback
+    // keeps its primary.
+    if (family && /^\s*["']?(?:Apollon\s+)?Inter\b/i.test(family)) {
       node.setAttribute("font-family", "Inter")
     }
     for (const child of Array.from(node.children)) stack.push(child)

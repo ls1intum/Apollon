@@ -5,8 +5,8 @@
 // `canvas` is aliased to @napi-rs/canvas (see standalone/server/package.json);
 // jsdom's HTMLCanvasElement resolves the same alias for getContext().
 import { DOMMatrix, GlobalFonts } from "canvas"
-import { fileURLToPath } from "node:url"
 import "global-jsdom/register"
+import { INTER_FACES, interFacePath } from "./interFonts.js"
 import { installSvgPathGeometry } from "./svgPathGeometry.js"
 
 // @chenglou/pretext picks its line-break profile from `navigator.userAgent`
@@ -22,12 +22,13 @@ Object.defineProperty(window.navigator, "userAgent", {
 // (Inter 4.001) — so canvas `measureText` (and @chenglou/pretext's wrapping)
 // size text-bearing nodes with the real font instead of jsdom's no-canvas
 // `text.length * 8` fallback. Without this, class/object/communication
-// diagrams overlap headlessly. MUST run before the apollon library is imported
-// (textUtils captures its canvas context at module load).
-const fontPath = (name: string) =>
-  fileURLToPath(new URL(`../../assets/fonts/${name}`, import.meta.url))
-GlobalFonts.registerFromPath(fontPath("Inter-Regular.ttf"), "Inter")
-GlobalFonts.registerFromPath(fontPath("Inter-Bold.ttf"), "Inter")
+// diagrams overlap headlessly. All four faces: abstract classes and methods
+// render in italic, and without the italic faces the canvas measures that text
+// in a different face than the editor. MUST run before the apollon library is
+// imported (textUtils captures its canvas context at module load).
+for (const face of Object.values(INTER_FACES)) {
+  GlobalFonts.registerFromPath(interFacePath(face), "Inter")
+}
 
 // pretext probes `OffscreenCanvas` before `document.createElement('canvas')`.
 // Only the latter routes through jsdom's `require("canvas")` alias, so force

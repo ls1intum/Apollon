@@ -48,7 +48,7 @@ npm 7+, pnpm 8+, and Bun resolve the required peer dependencies automatically.
 Yarn never installs peers — list them explicitly there:
 
 ```sh
-npm install @tumaet/apollon react react-dom @xyflow/react yjs y-protocols
+npm install @tumaet/apollon react react-dom @xyflow/react@12.11.1 yjs y-protocols
 ```
 
 ```ts
@@ -64,11 +64,16 @@ The required peers, and what each powers:
 | --------------- | --------- | ----------------------------------------------------- |
 | `react`         | `^19.0.0` | the editor's rendering                                |
 | `react-dom`     | `^19.0.0` | the editor's rendering                                |
-| `@xyflow/react` | `^12.9.0` | the diagram canvas                                    |
+| `@xyflow/react` | `12.11.1` | the diagram canvas                                    |
 | `yjs`           | `^13.6.0` | the document model, undo/redo, and live collaboration |
 | `y-protocols`   | `^1.0.6`  | collaboration sync/awareness                          |
 
 Keeping these external means a host that already uses React or Yjs shares a single instance with the editor instead of loading a private, possibly mismatched copy — no duplicate payload, and no "Invalid hook call" or cross-instance-document errors.
+
+Use the `@tumaet/apollon/model` entry for model-only code. Starting in 5.6 it
+exports `UMLDiagramType` and `getAssessmentNameForArtemis` alongside
+`importDiagram`. Existing root imports continue to work. React Flow 12.11.1
+uses the same `@xyflow/system` release as the standalone routing worker.
 
 ### Non-React hosts (Angular, Vue, Svelte, vanilla)
 

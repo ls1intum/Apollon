@@ -120,6 +120,7 @@ describe("EdgeEndpointMarkers", () => {
   it("uses a larger invisible hit target for endpoint dragging", () => {
     const { container } = renderEndpointMarkers({
       onEndpointPointerDown: vi.fn(),
+      targetPoint: { x: 130, y: 120 },
     })
     const sourceHandle = container.querySelector(
       ".edge-endpoint-handle--source"
@@ -128,33 +129,39 @@ describe("EdgeEndpointMarkers", () => {
       ".edge-endpoint-handle--target"
     )
 
-    expect(sourceHandle).toHaveAttribute("width", "44")
+    expect(sourceHandle).toHaveAttribute("width", "24")
     expect(sourceHandle).toHaveAttribute("height", "44")
-    expect(sourceHandle).toHaveAttribute("x", "10")
+    expect(sourceHandle).toHaveAttribute("x", "20")
     expect(sourceHandle).toHaveAttribute("y", "-2")
-    expect(targetHandle).toHaveAttribute("x", "66")
+    expect(targetHandle).toHaveAttribute("x", "96")
     expect(targetHandle).toHaveAttribute("y", "98")
   })
 
-  it("leaves a node-handle gap only for straight-edge endpoint dragging", () => {
-    const { container } = renderEndpointMarkers({
-      onEndpointPointerDown: vi.fn(),
-      sourcePoint: { x: 0, y: 0 },
-      targetPoint: { x: 100, y: 0 },
-      straight: true,
-    })
-    const sourceHandle = container.querySelector(
-      ".edge-endpoint-handle--source"
-    )
-    const targetHandle = container.querySelector(
-      ".edge-endpoint-handle--target"
-    )
+  it.each([
+    { straight: false, hitWidth: "24", targetX: "66" },
+    { straight: true, hitWidth: "44", targetX: "46" },
+  ])(
+    "leaves room for an occupied node port (straight: $straight)",
+    ({ straight, hitWidth, targetX }) => {
+      const { container } = renderEndpointMarkers({
+        onEndpointPointerDown: vi.fn(),
+        sourcePoint: { x: 0, y: 0 },
+        targetPoint: { x: 100, y: 0 },
+        straight,
+      })
+      const sourceHandle = container.querySelector(
+        ".edge-endpoint-handle--source"
+      )
+      const targetHandle = container.querySelector(
+        ".edge-endpoint-handle--target"
+      )
 
-    expect(sourceHandle).toHaveAttribute("x", "10")
-    expect(sourceHandle).toHaveAttribute("y", "-22")
-    expect(targetHandle).toHaveAttribute("x", "46")
-    expect(targetHandle).toHaveAttribute("y", "-22")
-  })
+      expect(sourceHandle).toHaveAttribute("x", "10")
+      expect(sourceHandle).toHaveAttribute("width", hitWidth)
+      expect(targetHandle).toHaveAttribute("x", targetX)
+      expect(targetHandle).toHaveAttribute("width", hitWidth)
+    }
+  )
 
   it("anchors the visible endpoint grips to the endpoints, just clear of the heads", () => {
     // The grip hugs the endpoint (offset by half its length + the marker

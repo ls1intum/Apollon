@@ -30,9 +30,9 @@ const OVERLAP_MODEL = {
       id: "beta-0000-0000-0000-0000000000002",
       type: "class",
       width: 300,
-      height: 200,
-      position: { x: 250, y: 250 },
-      measured: { width: 300, height: 200 },
+      height: 40,
+      position: { x: 250, y: 365 },
+      measured: { width: 300, height: 40 },
       data: { name: "Beta", attributes: [], methods: [] },
     },
   ],
@@ -77,6 +77,14 @@ test("the toolbar's empty area does not block the node beneath it", async ({
     const r = tb.getBoundingClientRect()
     return { x: r.x + 1, y: r.y + r.height / 2 }
   })
+  expect(
+    await page.evaluate(
+      ({ x, y }) =>
+        document.elementFromPoint(x, y)?.closest(".react-flow__node")
+          ?.textContent,
+      target
+    )
+  ).toContain("Beta")
   await page.mouse.click(target.x, target.y)
   const beta = page.locator(".react-flow__node").filter({ hasText: "Beta" })
   await expect(beta).toHaveClass(/selected/)

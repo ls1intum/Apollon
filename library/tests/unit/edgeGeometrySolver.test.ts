@@ -14,6 +14,7 @@ import {
   STRAIGHT_HOOK_EDGE_TYPES,
   STRAIGHT_PATH_STEP_EDGE_TYPES,
 } from "@/edges/edgeRoutingBehavior"
+import { diagramEdgeTypes } from "@/edges/types"
 import { routeConflictScore } from "@/utils/geometry/orthogonalRouter"
 import { getPerfCounters } from "@/sync/perfCounters"
 import { INTERFACE } from "@/constants"
@@ -92,10 +93,117 @@ const crossesInterior = (
   })
 
 describe("computeAllEdgeGeometry", () => {
+  it.each(Object.keys(diagramEdgeTypes))(
+    "compares automatic and authored routes for %s",
+    (type) => {
+      const source = makeNode("source", 0, 0, 100, 60)
+      const block = { x: 180, y: -100, width: 50, height: 260 }
+      const straight = STRAIGHT_HOOK_EDGE_TYPES.has(type)
+      const authoredBends = straight
+        ? [{ x: 200, y: 130 }]
+        : [
+            { x: 140, y: 30 },
+            { x: 140, y: 130 },
+            { x: 260, y: 130 },
+            { x: 260, y: 30 },
+          ]
+      const storedPoints = straight
+        ? authoredBends
+        : [{ x: 100, y: 30 }, ...authoredBends, { x: 300, y: 30 }]
+
+      const solve = (
+        y: number,
+        obstructed = false,
+        points?: { x: number; y: number }[]
+      ) => {
+        const target = makeNode("target", 300, y, 100, 60)
+        const entries = [source, target]
+        if (obstructed) {
+          entries.push(
+            makeNode("block", block.x, block.y, block.width, block.height)
+          )
+        }
+        return computeAllEdgeGeometry({
+          nodes: entries.map(({ node }) => node),
+          nodeLookup: new Map(
+            entries.map(({ node, internal }) => [node.id, internal])
+          ),
+          connectionMode: ConnectionMode.Loose,
+          edges: [
+            {
+              id: "edge",
+              source: "source",
+              target: "target",
+              type,
+              data: {
+                points,
+                ...(straight || points
+                  ? {
+                      sourceAnchor: { side: Position.Right, ratio: 0.5 },
+                      targetAnchor: { side: Position.Left, ratio: 0.5 },
+                    }
+                  : {}),
+              },
+            },
+          ],
+          straightPathTypes: STRAIGHT_PATH_STEP_EDGE_TYPES,
+          straightHookTypes: STRAIGHT_HOOK_EDGE_TYPES,
+        }).routeById.edge
+      }
+
+      const aligned = solve(0)
+      expect(aligned, "clear aligned controls").toHaveLength(2)
+      expect(isOrthogonal(aligned)).toBe(true)
+
+      const offset = solve(12)
+      expect(
+        offset,
+        "slight offset where a sliding port can align"
+      ).toHaveLength(2)
+      expect(isOrthogonal(offset)).toBe(!straight)
+
+      const diagonal = solve(180)
+      if (straight) {
+        expect(diagonal).toEqual([
+          { x: 100, y: 30 },
+          { x: 300, y: 210 },
+        ])
+      } else {
+        expect(diagonal.length).toBeGreaterThan(2)
+        expect(isOrthogonal(diagonal)).toBe(true)
+        expect(
+          crossesInterior(diagonal, { x: 0, y: 0, width: 100, height: 60 })
+        ).toBe(false)
+        expect(
+          crossesInterior(diagonal, { x: 300, y: 180, width: 100, height: 60 })
+        ).toBe(false)
+      }
+
+      const obstructed = solve(0, true)
+      if (straight) {
+        // Direct families deliberately keep their line geometry.
+        expect(obstructed).toEqual(aligned)
+      } else {
+        expect(obstructed.length).toBeGreaterThan(2)
+        expect(isOrthogonal(obstructed)).toBe(true)
+        expect(crossesInterior(obstructed, block)).toBe(false)
+      }
+
+      const before = structuredClone(storedPoints)
+      const authored = solve(0, false, storedPoints)
+      expect(authored.slice(1, -1)).toEqual(authoredBends)
+      expect(isOrthogonal(authored)).toBe(!straight)
+      expect(storedPoints).toEqual(before)
+    }
+  )
+
   it.each([
     "ComponentRequiredInterface",
     "ComponentRequiredQuarterInterface",
     "ComponentRequiredThreeQuarterInterface",
+    "DeploymentRequiredInterface",
+    "DeploymentRequiredQuarterInterface",
+    "DeploymentRequiredThreeQuarterInterface",
   ])("joins %s lines to a pinned interface socket", (type) => {
     const source = makeNode("source", 0, 0)
     const target = makeNode(
@@ -104,7 +212,9 @@ describe("computeAllEdgeGeometry", () => {
       15,
       INTERFACE.SIZE,
       INTERFACE.SIZE,
-      "componentInterface"
+      type.startsWith("Deployment")
+        ? "deploymentInterface"
+        : "componentInterface"
     )
     const nodes = [source.node, target.node]
     const nodeLookup = new Map<string, InternalNode>([
@@ -603,6 +713,51 @@ describe("computeAllEdgeGeometry — auto anchor optimization", () => {
     )
     expect(routeById["e1"].length).toBe(2)
     expect(exitSide(routeById["e1"])).toBe("R")
+  })
+
+  it.each([
+    ["activityActionNode", "activityMergeNode", "ActivityControlFlow"],
+    ["flowchartProcess", "flowchartDecision", "FlowChartFlowline"],
+    ["bpmnTask", "bpmnGateway", "BPMNSequenceFlow"],
+  ])(
+    "aligns a free %s port to a fixed %s midpoint in both directions",
+    (free, fixed, type) => {
+      const a = makeNode("free", 180, 132, 140, 80, free)
+      const b = makeNode("fixed", 510, 156, 60, 40, fixed)
+      for (const [source, target] of [
+        ["free", "fixed"],
+        ["fixed", "free"],
+      ]) {
+        const { routeById } = computeAllEdgeGeometry(
+          base([a, b], [{ id: "alignment", source, target, type }])
+        )
+        expect(routeById.alignment.map(({ y }) => y)).toEqual([176, 176])
+      }
+    }
+  )
+
+  it("faces a wide Condition along the free port's axis in either direction", () => {
+    const action = makeNode("action", 0, 0, 100, 150, "activityActionNode")
+    const condition = makeNode(
+      "condition",
+      120,
+      87,
+      300,
+      50,
+      "activityMergeNode"
+    )
+    for (const [source, target] of [
+      ["action", "condition"],
+      ["condition", "action"],
+    ]) {
+      const { routeById } = computeAllEdgeGeometry(
+        base(
+          [action, condition],
+          [{ id: "route", source, target, type: "ActivityControlFlow" }]
+        )
+      )
+      expect(routeById.route.map(({ y }) => y)).toEqual([112, 112])
+    }
   })
 
   it("keeps a flowchart's aligned decision branch straight as the graph is optimized", () => {

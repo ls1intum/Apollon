@@ -11,13 +11,14 @@
    resolver reliably inlines the precompiled dist file. */
 @import "../../../packages/ui/dist/components.css";
 
-/* Single source of truth for the app font. The editor self-hosts Inter in its
-   bundled stylesheet, so the app shell and diagram canvas can share one
-   deterministic family without contacting a third-party font service. */
+/* Single source of truth for the app font. The editor self-hosts Inter under
+   the family name "Apollon Inter" (its global rules come with the editor's
+   stylesheet), so the app shell and diagram canvas share one deterministic
+   family without contacting a third-party font service. */
 @theme {
   --font-sans:
-    "Inter", "Avenir Next", "Avenir", "Segoe UI", "Helvetica Neue", Arial,
-    sans-serif;
+    "Apollon Inter", "Avenir Next", "Avenir", "Segoe UI", "Helvetica Neue",
+    Arial, sans-serif;
 }
 
 /* Accent bridge — webapp root scope ONLY (the published library default must not
@@ -185,8 +186,8 @@ body,
     var(--home-surface-base);
   color: var(--home-text-primary);
   font-family:
-    "Inter", "Avenir Next", "Avenir", "Segoe UI", "Helvetica Neue", Arial,
-    sans-serif;
+    "Apollon Inter", "Avenir Next", "Avenir", "Segoe UI", "Helvetica Neue",
+    Arial, sans-serif;
   transition:
     background-color 220ms ease,
     color 220ms ease;

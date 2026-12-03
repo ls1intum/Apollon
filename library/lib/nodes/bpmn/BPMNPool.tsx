@@ -2,6 +2,7 @@ import { NodeProps, type Node } from "@xyflow/react"
 import { usePopoverAnchor } from "@/hooks/usePopoverAnchor"
 import { DefaultNodeWrapper, NodeResizer } from "../wrappers"
 import { useHandleOnResize } from "@/hooks"
+import { BPMN_POOL_MIN_SIZE } from "@/constants"
 import { PopoverManager } from "@/components/popovers/PopoverManager"
 import { useDiagramModifiable } from "@/hooks/useDiagramModifiable"
 import { BPMNPoolProps } from "@/types"
@@ -30,8 +31,8 @@ export function BPMNPool({
       <NodeResizer
         isVisible={isDiagramModifiable}
         onResize={onResize}
-        minHeight={120}
-        minWidth={200}
+        minHeight={BPMN_POOL_MIN_SIZE.height}
+        minWidth={BPMN_POOL_MIN_SIZE.width}
       />
       <div ref={anchorRef}>
         <BPMNPoolNodeSVG

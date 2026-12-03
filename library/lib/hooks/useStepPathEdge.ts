@@ -28,7 +28,6 @@ import {
 import { useShallow } from "zustand/shallow"
 import {
   getEdgeMarkerStyles,
-  getMarkerSegmentPath,
   preserveOrthogonalEdgePoints,
   getBendLaneBounds,
   normalizeOrthogonalEdgePoints,
@@ -64,7 +63,11 @@ import {
 } from "@/utils/geometry/edgeLabelLayout"
 import { useEdgeState } from "../edges/GenericEdge"
 import { useDiagramModifiable } from "./useDiagramModifiable"
-import { useEdgeLineJumps, buildEdgePath } from "./useEdgeLineJumps"
+import {
+  useEdgeLineJumps,
+  buildEdgePath,
+  trimOverlayEndpoints,
+} from "./useEdgeLineJumps"
 import {
   resolveEdgeGeometryNodes,
   createNearbySettledNodeGeometrySelector,
@@ -282,12 +285,7 @@ export const useStepPathEdge = ({
   } = endpointNodeGeometry ?? {}
 
   const edgeMarkerStyles = getEdgeMarkerStyles(type)
-  const {
-    markerPadding,
-    markerStart,
-    strokeDashArray,
-    offset = 0,
-  } = edgeMarkerStyles
+  const { markerPadding, markerStart, strokeDashArray } = edgeMarkerStyles
   const markerEnd =
     isTargetEndpointDetached && detachedTargetMarkerType
       ? getEdgeMarkerStyles(detachedTargetMarkerType).markerEnd
@@ -676,14 +674,10 @@ export const useStepPathEdge = ({
     [renderPoints, lineJumps]
   )
 
-  const markerSegmentPath = useMemo(
-    () => getMarkerSegmentPath(renderPoints, offset, renderTargetPosition),
-    [renderPoints, offset, renderTargetPosition]
+  const overlayPath = useMemo(
+    () => buildEdgePath(trimOverlayEndpoints(renderPoints), lineJumps),
+    [renderPoints, lineJumps]
   )
-
-  const overlayPath = useMemo(() => {
-    return `${currentPath} ${markerSegmentPath}`
-  }, [currentPath, markerSegmentPath])
 
   const bendHandles = useMemo(() => {
     if (!allowMidpointDragging) return []
