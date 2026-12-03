@@ -100,24 +100,22 @@ describe("obstacle-aware routing", () => {
       ).toBe(false)
   })
 
-  it("escapes a closed corridor without overlapping an existing perimeter edge", () => {
+  it("escapes a closed corridor without overlapping existing perimeter edges", () => {
     const walls = [
       { ...node("wall", 125, -100), width: 250, height: 600 },
       { ...node("upper", 125, -200), width: 250, height: 110 },
       { ...node("lower", 125, 490), width: 250, height: 110 },
       { ...node("outer-upper", 125, -325), width: 250, height: 135 },
-      { ...node("outer-lower", 125, 590), width: 250, height: 70 },
-      { ...node("beside-lower-escape", 125, 670), width: 250, height: 75 },
+      { ...node("outer-lower", 125, 590), width: 250, height: 90 },
+      { ...node("beside-lower-escape", 125, 690), width: 250, height: 95 },
     ]
     const nodes = [node("a", 0, 0), node("b", 400, 0), ...walls]
     const start = { x: 50, y: 0 }
     const end = { x: 450, y: 0 }
-    const neighbors = [
-      [
-        { x: 75, y: -350 },
-        { x: 425, y: -350 },
-      ],
-    ]
+    const neighbors = [-350, -360, -370].map((y) => [
+      { x: 75, y },
+      { x: 425, y },
+    ])
     const route = routeAroundObstacles(
       start,
       end,

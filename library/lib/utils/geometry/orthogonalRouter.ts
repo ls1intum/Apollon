@@ -1,5 +1,9 @@
 import { Position, type Rect } from "@xyflow/system"
-import { CANVAS, EDGES } from "@/utils/geometry/routingConstants"
+import {
+  CANVAS,
+  EDGES,
+  EDGE_ROUTING_CORRIDOR_PAD_PX,
+} from "@/utils/geometry/routingConstants"
 import type { IPoint } from "@/edges/Connection"
 import { recordRouterSearch } from "@/sync/perfCounters"
 import type { ObstacleRect } from "@/utils/geometry/obstacles"
@@ -379,7 +383,9 @@ export const neighborsWithinReach = (
   obstacles: readonly ObstacleRect[],
   neighborEdges: readonly IPoint[][]
 ): NeighborSegment[] => {
-  const reach = 4 * CANVAS.SNAP_TO_GRID_PX + EDGES.NODE_CLEARANCE_PX
+  const reach = obstacles.some((o) => o.outer === "escape")
+    ? EDGE_ROUTING_CORRIDOR_PAD_PX
+    : 4 * CANVAS.SNAP_TO_GRID_PX + EDGES.NODE_CLEARANCE_PX
   const laneObstacles = obstacles.filter((o) => o.outer !== "collision")
   const xs = [sourcePoint.x, ...targetPoints.map((p) => p.x)]
   const ys = [sourcePoint.y, ...targetPoints.map((p) => p.y)]
@@ -1356,15 +1362,28 @@ export const routeAroundObstaclesBetweenCandidates = (
       ...escapeObstacles.map((o) => o[axis] + o[size])
     )
     const lanes: number[] = []
-    // Keep an alternative outside the crowding band when the usual clearance
-    // lane is already occupied. The full neighbor field prices both lanes.
+    // Sample the fixed-width strip outside each blocker. A row of committed
+    // edges can fill the usual clearance lane and the one beside it. The strip
+    // leaves a full clearance outside the furthest lane for collision and
+    // proximity checks, and adds a bounded number of coordinates per side.
+    const farthestLaneOffset = EDGE_ROUTING_CORRIDOR_PAD_PX - idealClearance
     if (outerLow < low) {
-      const lane = Math.floor((outerLow - idealClearance) / grid) * grid
-      lanes.push(lane, lane - crowdingClearance)
+      const start = Math.floor((outerLow - idealClearance) / grid) * grid
+      for (
+        let lane = start;
+        lane >= outerLow - farthestLaneOffset;
+        lane -= grid
+      )
+        lanes.push(lane)
     }
     if (outerHigh > high) {
-      const lane = Math.ceil((outerHigh + idealClearance) / grid) * grid
-      lanes.push(lane, lane + crowdingClearance)
+      const start = Math.ceil((outerHigh + idealClearance) / grid) * grid
+      for (
+        let lane = start;
+        lane <= outerHigh + farthestLaneOffset;
+        lane += grid
+      )
+        lanes.push(lane)
     }
     return lanes
   }

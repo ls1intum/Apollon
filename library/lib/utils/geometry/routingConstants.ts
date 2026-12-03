@@ -95,3 +95,7 @@ export const EDGES = Object.freeze({
    * and endpoint targets retain distinct grab centres. */
   WAYPOINT_GHOST_MIN_SEGMENT_PX: 64,
 } as const)
+
+/** Local detour margin, including room to check obstacles beyond the last lane. */
+export const EDGE_ROUTING_CORRIDOR_PAD_PX =
+  2 * EDGES.STUB_LENGTH + EDGES.NODE_CLEARANCE_PX

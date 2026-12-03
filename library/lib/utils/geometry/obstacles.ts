@@ -1,5 +1,5 @@
 import type { Node, Rect } from "@xyflow/react"
-import { EDGES } from "@/utils/geometry/routingConstants"
+import { EDGE_ROUTING_CORRIDOR_PAD_PX } from "@/utils/geometry/routingConstants"
 import {
   getRoutingPositionOnCanvas,
   isRoutingParentNodeType,
@@ -220,7 +220,7 @@ export const getEdgeObstacles = (
   // be in its way. The window GROWS to swallow what it catches: a node the edge must
   // detour around is itself part of the region the edge travels, and may push it
   // into the node beyond.
-  const pad = 2 * EDGES.STUB_LENGTH + EDGES.NODE_CLEARANCE_PX
+  const pad = EDGE_ROUTING_CORRIDOR_PAD_PX
   let left = Math.min(
     candidateBounds?.x ?? Math.min(sourcePoint.x, targetPoint.x),
     ...obstacles.map((rect) => rect.x)
