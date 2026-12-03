@@ -155,6 +155,10 @@ cookies keep working.
 The service owner must establish coverage before using either restore command.
 The host directory is `APOLLON_ERASURE_DIR` (default
 `/opt/apollon/erasures`). Keep it separate from the database volume and backups.
+Use the stable default on the TUM deployment. If a standalone deployment uses
+a custom directory, confirm both services still mount it before each app
+replacement or environment change. The startup guard can only see the
+directory mounted in the container.
 The directory stays under root control. The journal must be readable by the
 restore container and writable by the app's `node` user (GID 1000). Use a
 root-owned directory and journal, group 1000, with directory mode 0750 and
@@ -304,7 +308,8 @@ have deleted diagrams again, so restore from a backup instead (with the erased
 list):
 
 ```bash
-docker compose -f compose.db.yml stop db && docker compose -f compose.db.yml rm -f db
+docker compose -f compose.db.yml stop db db-backup
+docker compose -f compose.db.yml rm -f db db-backup
 docker volume rm "$VOL"
 docker compose -f compose.db.yml create db       # recreates the empty volume
 docker run --rm -v "${VOL}_pre_restore_$TS":/from:ro -v "$VOL":/to --entrypoint sh "$IMAGE" -c 'cp -a /from/. /to/'
@@ -322,7 +327,8 @@ stopped if either invocation fails or the second has to remove any diagrams.
 The rollback step requires evidence covering the temporary volume's timestamp,
 reapplies erasures and refreshes write-link generations on each successful run.
 After the owner verifies the result and approves reopening, remove
-`${VOL}_pre_restore_$TS` and resume the backup service.
+`${VOL}_pre_restore_$TS`, then run
+`docker compose -f compose.db.yml up -d db-backup` before reopening the app.
 
 > Do **not** restore by copying a backup to `/data/dump.rdb` and starting the
 > database normally. With `--appendonly yes` and no AOF files, Valkey ignores

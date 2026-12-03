@@ -657,9 +657,8 @@ describe("db-backup service", () => {
       expect(uncovered.code).not.toBe(0)
       expect(uncovered.stdout).toContain("does not cover the snapshot")
       expect(await db.exists(dashKeys[0]!)).toBe(1)
-      const prepared = await prepareRollback(
-        file.replace(/^apollon-db-/, "").replace(/\.rdb$/, "")
-      )
+      const timestamp = file.replace(/^apollon-db-/, "").replace(/\.rdb$/, "")
+      const prepared = await prepareRollback(timestamp)
       expect(prepared.code, prepared.stdout + prepared.stderr).toBe(0)
       expect(events(prepared.stdout)).toContainEqual(
         expect.objectContaining({ event: "rollback.prepared", reErased: 1 })
@@ -668,6 +667,15 @@ describe("db-backup service", () => {
       expect(await db.exists(dashKeys[0]!)).toBe(0)
       expect(await db.exists(dashKeys[3]!)).toBe(0)
       await db.quit()
+      await mustCompose(["restart", "db"])
+      await mustCompose(["up", "-d", "--wait", "db"])
+      const afterRestart = await prepareRollback(timestamp)
+      expect(afterRestart.code, afterRestart.stdout + afterRestart.stderr).toBe(
+        0
+      )
+      expect(events(afterRestart.stdout)).toContainEqual(
+        expect.objectContaining({ event: "rollback.prepared", reErased: 0 })
+      )
       const keysOf = async (id: string) => {
         const conn = await connectDb()
         try {
