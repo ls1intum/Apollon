@@ -46,15 +46,15 @@ export const GlassSurface: Story = {
   ),
   play: async ({ canvasElement }) => {
     const probe = within(canvasElement).getByTestId("glass-probe")
-    // The glass surface comes from the class, not inline styles — assert the
-    // browser actually resolved a non-empty backdrop-filter + border from the
-    // single-sourced chrome tokens (i.e. components.css reached the home).
+    // The shared chrome uses a tint and border. Backdrop blur defaults to
+    // none because Chrome can reuse a stale raster when the canvas zooms.
     const cs = getComputedStyle(probe)
     // `-webkit-backdrop-filter` via getPropertyValue: the camelCase
     // `webkitBackdropFilter` isn't on the TS `CSSStyleDeclaration` type.
     await expect(
       cs.backdropFilter || cs.getPropertyValue("-webkit-backdrop-filter")
-    ).not.toBe("none")
+    ).toBe("none")
+    await expect(cs.backgroundColor).not.toBe("rgba(0, 0, 0, 0)")
     await expect(cs.borderTopWidth).toBe("1px")
   },
 }

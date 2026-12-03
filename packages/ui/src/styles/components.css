@@ -101,7 +101,12 @@
   }
 
   [data-slot="button"][data-variant="link"] {
-    @apply text-primary underline-offset-4 hover:underline;
+    color: color-mix(
+      in srgb,
+      var(--apollon-primary) 80%,
+      var(--apollon-foreground)
+    );
+    @apply underline-offset-4 hover:underline;
   }
 
   /* sizes */

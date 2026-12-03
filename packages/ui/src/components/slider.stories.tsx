@@ -97,15 +97,14 @@ export const Dark: Story = {
 export const KeyboardInteraction: Story = {
   tags: ["test", "!autodocs", "!dev"],
   args: { defaultValue: [50] },
-  play: async ({ args, canvasElement }) => {
+  play: async ({ args, canvasElement, userEvent }) => {
     const canvas = within(canvasElement)
     const thumb = canvas.getByRole("slider", { name: /value/i })
     thumb.focus()
     await expect(thumb).toHaveFocus()
     await expect(thumb).toHaveAttribute("aria-valuenow", "50")
-    thumb.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })
-    )
+    await userEvent.keyboard("{ArrowRight}")
+    await expect(thumb).toHaveAttribute("aria-valuenow", "51")
     await expect(args.onValueChange).toHaveBeenCalled()
   },
 }
