@@ -82,8 +82,8 @@ const pdfBlob = await svgToPdf(svg, clip, { title: "diagram" })
 them explicitly only under `--omit=optional`); they load
 lazily, so importing the editor never pulls them in. Over-budget diagrams come
 back with `clamped: true` and a reduced `appliedScale`; an over-budget PNG throws
-`RasterTooLargeError`. Inter ships Regular + Bold only, so italics render upright
-— matching the server.
+`RasterTooLargeError`. Both helpers draw abstract classes and methods in Inter's
+real italic faces, as the server's conversion API does.
 
 ### Loading the resvg wasm per bundler
 
