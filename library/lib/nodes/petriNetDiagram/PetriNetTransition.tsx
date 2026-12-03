@@ -10,6 +10,7 @@ import { DefaultNodeProps } from "@/types"
 import { PopoverManager } from "@/components/popovers/PopoverManager"
 import { useDiagramModifiable } from "@/hooks/useDiagramModifiable"
 import { NodeToolbar } from "@/components/toolbars/NodeToolbar"
+import { PETRI_NET_TRANSITION_MIN_SIZE } from "@/constants"
 
 export function PetriNetTransition({
   id,
@@ -35,8 +36,8 @@ export function PetriNetTransition({
       <NodeToolbar elementId={id} />
       <NodeResizer
         isVisible={isDiagramModifiable}
-        minWidth={40}
-        minHeight={40}
+        minWidth={PETRI_NET_TRANSITION_MIN_SIZE.width}
+        minHeight={PETRI_NET_TRANSITION_MIN_SIZE.height}
       />
 
       <div ref={anchorRef}>

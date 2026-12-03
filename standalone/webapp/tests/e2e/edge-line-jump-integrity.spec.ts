@@ -2,7 +2,11 @@ import { test, expect, type Page } from "@playwright/test"
 import * as fs from "node:fs"
 import * as path from "node:path"
 import { fileURLToPath } from "node:url"
-import { waitForCanvasReady, openFixtureInLocalEditor } from "../helpers/canvas"
+import {
+  clickFitView,
+  waitForCanvasReady,
+  openFixtureInLocalEditor,
+} from "../helpers/canvas"
 import {
   nodeNearestViewportCenter,
   openLocalWithPerf,
@@ -214,8 +218,19 @@ async function checkIntegrity(page: Page, includePerf = false) {
 }
 
 async function loadFixture(page: Page, name: string) {
-  await openFixtureInLocalEditor(page, load(name))
+  const fixture = load(name)
+  await openFixtureInLocalEditor(page, fixture)
   await waitForCanvasReady(page)
+  await clickFitView(page)
+}
+
+async function showWholeFixture(page: Page, fixture: Record<string, unknown>) {
+  // Line jumps use the whole model. Check both edges at each crossing rather
+  // than parsing a viewport slice that may cull the other edge.
+  await clickFitView(page)
+  await expect(page.locator(".react-flow__edge-path")).toHaveCount(
+    (fixture.edges as unknown[]).length
+  )
 }
 
 test.describe("Line-jump geometry integrity", () => {
@@ -251,6 +266,9 @@ test.describe("Line-jump geometry integrity", () => {
     page,
   }) => {
     await loadFixture(page, "line-jump-complex.json")
+    await expect(page.locator(".react-flow__edge-path")).toHaveCount(
+      (load("line-jump-complex.json").edges as unknown[]).length
+    )
     const node = page.locator('.react-flow__node[data-id="B"]')
     const box = await node.boundingBox()
     if (!box) throw new Error("node B not found")
@@ -289,6 +307,7 @@ test.describe("Line-jump geometry integrity", () => {
     test.setTimeout(60_000)
     const fixture = load("perf-routing-30-nodes.json")
     await openLocalWithPerf(page, fixture)
+    await showWholeFixture(page, fixture)
     await page.waitForFunction(
       () =>
         (

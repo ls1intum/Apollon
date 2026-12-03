@@ -197,6 +197,9 @@ const expectStableFirstPaint = async (
 test("initial and replacement routes never paint provisional geometry", async ({
   page,
 }) => {
+  // Keep the entire fixture visible for the filmstrip without changing the
+  // viewport or the performance budget of the interaction test below.
+  await page.setViewportSize({ width: 1920, height: 1080 })
   const initialSelector = `#react-flow-library-${String(fixture.id)}`
   const expectedEdgeCount = (fixture.edges as unknown[]).length
   await page.addInitScript(
@@ -309,16 +312,22 @@ const beginContinuousNodeDrag = async (node: Locator, page: Page) => {
 test("dragging a node re-routes only the edges it can have moved", async ({
   page,
 }) => {
+  // Fit the fixture at the normal zoom so the fixed drag targets are mounted.
+  await page.setViewportSize({ width: 1920, height: 1080 })
   await openLocalWithPerf(page, fixture)
 
   const baseline = await readPerf(page)
   expect(baseline.nodesMapSize).toBe(30)
 
   const editor = page.locator(`#react-flow-library-${String(fixture.id)}`)
+  const reachable = await unobscuredNodesNearestViewportCenter(editor, 30)
   for (let i = 0; i < DRAG_COUNT; i++) {
-    const node = editor.locator(
-      `.react-flow__node[data-id="perf-node-${String(i % 30).padStart(2, "0")}"]`
-    )
+    const nodeId = `perf-node-${String(i).padStart(2, "0")}`
+    expect(
+      reachable,
+      `fixture must expose ${nodeId} as a drag target`
+    ).toContain(nodeId)
+    const node = editor.locator(`.react-flow__node[data-id="${nodeId}"]`)
     // Alternating, so the nodes stay on screen across the run.
     await dragNodeBy(node, page, i % 2 === 0 ? 40 : -40, i % 2 === 0 ? 30 : -30)
   }
@@ -348,7 +357,7 @@ test("dragging a node re-routes only the edges it can have moved", async ({
   // hundreds of edges will absorb it without moving.
   expect(
     after.edgeSearchesMaxExpansions,
-    `worst search cost ${after.edgeSearchesMaxExpansions} expansions — one edge is ` +
+    `worst search cost ${after.edgeSearchesMaxExpansions} expansions (initial ${baseline.edgeSearchesMaxExpansions}) — one edge is ` +
       `paying for a lattice the whole diagram built`
   ).toBeLessThan(MAX_EXPANSIONS_WORST_SEARCH)
 

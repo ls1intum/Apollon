@@ -6,6 +6,14 @@ import {
   getEdgeAnchorPoint,
 } from "@/utils/connectionModes"
 
+import { ColorDescriptionConfig, dropElementConfigs } from "@/constants"
+import { tryFindStraightPath } from "@/edges/Connection"
+import { diagramEdgeTypes } from "@/edges/types"
+import { diagramNodeTypes } from "@/nodes/types"
+import { getDefaultEdgeType } from "@/utils/edgeUtils"
+import { getNodeConnectionRect } from "@/utils/geometry/nodeGeometry"
+import type { UMLDiagramType } from "@/types"
+
 // center (180, 150), rx 80, ry 50
 const rect: Rect = { x: 100, y: 100, width: 160, height: 100 }
 const cx = rect.x + rect.width / 2
@@ -183,4 +191,106 @@ describe("none mode", () => {
     expect(getEdgeAnchorFromPoint("titleAndDesctiption", at, rect)).toBeNull()
     expect(getEdgeAnchorFromPoint("bpmnAnnotation", at, rect)).toBeNull()
   })
+})
+
+describe("registered diagram connection surfaces", () => {
+  const cases = Object.entries(dropElementConfigs).map(
+    ([diagram, palette]) => ({
+      diagram,
+      nodes: [
+        ...new Map(
+          [...palette, ColorDescriptionConfig].map((node) => [node.type, node])
+        ).values(),
+      ],
+    })
+  )
+
+  it("accounts for the mounted legacy title block outside the palettes", () => {
+    const paletteTypes = new Set<string>(
+      cases.flatMap(({ nodes }) => nodes.map(({ type }) => type))
+    )
+    expect(
+      Object.keys(diagramNodeTypes).filter((type) => !paletteTypes.has(type))
+    ).toEqual(["titleAndDesctiption"])
+    expect(
+      getEdgeAnchorFromPoint("titleAndDesctiption", { x: cx, y: cy }, rect)
+    ).toBeNull()
+  })
+
+  it.each(cases)(
+    "$diagram exposes valid facing ports for every ordered connectable pair",
+    ({ diagram, nodes }) => {
+      expect(
+        diagramEdgeTypes[getDefaultEdgeType(diagram as UMLDiagramType)]
+      ).toBeDefined()
+      for (const source of nodes) {
+        for (const target of nodes) {
+          const dims = (node: typeof source) => ({
+            width: node.dropWidth ?? node.width,
+            height: node.dropHeight ?? node.height,
+          })
+          const sourceRect = { ...dims(source), x: 500, y: 500 }
+          for (const [sourceSide, targetSide] of [
+            [Position.Right, Position.Left],
+            [Position.Bottom, Position.Top],
+          ] as const) {
+            const targetSize = dims(target)
+            const axis = sourceSide === Position.Right ? "y" : "x"
+            const size = axis === "y" ? "height" : "width"
+            const targetRect = { ...targetSize, x: 1500, y: 1500 }
+            // Align the centres of the actual connection rectangles (the UML
+            // package's raised tab is outside its connection rectangle).
+            const from = getNodeConnectionRect(source.type, sourceRect)
+            const to = getNodeConnectionRect(target.type, targetRect)
+            targetRect[axis] +=
+              from[axis] + from[size] / 2 - to[axis] - to[size] / 2
+            const a = getEdgeAnchorPoint(source.type, sourceRect, {
+              side: sourceSide,
+              ratio: 0.5,
+            }).point
+            const b = getEdgeAnchorPoint(target.type, targetRect, {
+              side: targetSide,
+              ratio: 0.5,
+            }).point
+            const sourceDrop = getEdgeAnchorFromPoint(
+              source.type,
+              a,
+              sourceRect
+            )
+            const targetDrop = getEdgeAnchorFromPoint(
+              target.type,
+              b,
+              targetRect
+            )
+            // BPMN annotations have native start handles and no incoming
+            // connection surface. The other non-targets have no start handles.
+            const annotationSource = source.type === "bpmnAnnotation"
+            if (getConnectionMode(target.type) === "none") {
+              expect(targetDrop).toBeNull()
+              continue
+            }
+            if (
+              !annotationSource &&
+              getConnectionMode(source.type) === "none"
+            ) {
+              expect(sourceDrop).toBeNull()
+              continue
+            }
+            if (!annotationSource)
+              expect(sourceDrop?.side, source.type).toBe(sourceSide)
+            expect(targetDrop?.side, target.type).toBe(targetSide)
+            expect(
+              tryFindStraightPath(
+                { ...sourceRect, position: sourceRect, direction: sourceSide },
+                { ...targetRect, position: targetRect, direction: targetSide },
+                0,
+                { sourceX: a.x, sourceY: a.y, targetX: b.x, targetY: b.y }
+              ),
+              `${source.type} → ${target.type} (${sourceSide})`
+            ).toEqual([a, b])
+          }
+        }
+      }
+    }
+  )
 })

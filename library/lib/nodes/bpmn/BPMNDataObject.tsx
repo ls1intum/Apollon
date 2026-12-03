@@ -2,6 +2,7 @@ import { NodeProps, type Node } from "@xyflow/react"
 import { usePopoverAnchor } from "@/hooks/usePopoverAnchor"
 import { DefaultNodeWrapper, NodeResizer } from "../wrappers"
 import { useHandleOnResize } from "@/hooks"
+import { BPMN_DATA_OBJECT_MIN_SIZE } from "@/constants"
 import { PopoverManager } from "@/components/popovers/PopoverManager"
 import { useDiagramModifiable } from "@/hooks/useDiagramModifiable"
 import { BPMNDataObjectProps } from "@/types"
@@ -30,8 +31,8 @@ export function BPMNDataObject({
       <NodeResizer
         isVisible={isDiagramModifiable}
         onResize={onResize}
-        minHeight={50}
-        minWidth={60}
+        minHeight={BPMN_DATA_OBJECT_MIN_SIZE.height}
+        minWidth={BPMN_DATA_OBJECT_MIN_SIZE.width}
       />
       <div ref={anchorRef}>
         <BPMNDataObjectNodeSVG
