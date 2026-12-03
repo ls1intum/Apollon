@@ -4,16 +4,23 @@ import { expect, within } from "storybook/test"
 import { PlaygroundDefaultModel } from "@/constants/playgroundDefaultDiagram"
 import { EditorProvider } from "@/contexts/EditorContext"
 import { usePersistenceModelStore } from "@/stores/usePersistenceModelStore"
-import { makeNode } from "../../stories/_support/editor"
 import { resetPersistenceStore } from "../../stories/_support/persistence"
 import { AssessmentDataBox } from "./AssessmentDataBox"
 
+const nodeSize = { width: 200, height: 110 }
 const feedbackModel: UMLModel = {
   ...PlaygroundDefaultModel,
   nodes: [
-    makeNode("account", "class", { name: "Account" }),
-    makeNode("ledger", "class", { name: "Ledger" }),
-  ],
+    { id: "account", name: "Account" },
+    { id: "ledger", name: "Ledger" },
+  ].map<UMLModel["nodes"][number]>(({ id, name }, index) => ({
+    id,
+    type: "class",
+    position: { x: index * 250, y: 0 },
+    ...nodeSize,
+    measured: nodeSize,
+    data: { name },
+  })),
   assessments: {
     account: {
       modelElementId: "account",
