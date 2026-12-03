@@ -33,6 +33,14 @@ export default defineConfig({
   // Keep the editor on Vite's source resolution path so its workspace-relative
   // imports use apollonAliasResolver instead of the dependency scanner.
   optimizeDeps: {
+    // Browser stories load through virtual modules. Scan their actual source
+    // and the editor entry up front to avoid reloading workers mid-suite.
+    entries: [
+      ".storybook/vitest.setup.ts",
+      "src/**/*.stories.{ts,tsx}",
+      "../../packages/ui/src/**/*.stories.{ts,tsx}",
+      "../../library/lib/index.tsx",
+    ],
     exclude: ["@tumaet/apollon"],
   },
   // Browser mode serves files via Vite; the editor source lives outside the
