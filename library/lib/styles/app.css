@@ -8,7 +8,7 @@
 /* NOTE: this file is inlined verbatim into the headless-export CSS chunk
    (see lib/utils/exportStyles.ts). Keep it free of `@font-face`, `url(...)`,
    and `@import`, or those assets leak into that chunk. The Inter font ships
-   separately (lib/styles/fonts.css + lib/utils/exportFonts.ts). */
+   separately (lib/styles/fonts.css + lib/fonts/diagramFont.ts). */
 
 /* The shared chrome token system (--apollon-chrome-*: glass, the surface/border/
    text ramp, the btn/pad/island dimensional system, motion) is the SINGLE source
