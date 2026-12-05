@@ -134,7 +134,7 @@
   "devDependencies": {
     "@eslint-react/eslint-plugin": "catalog:",
     "@eslint/js": "catalog:",
-    "@microsoft/api-extractor": "7.60.1",
+    "@microsoft/api-extractor": "7.60.2",
     "@size-limit/file": "catalog:",
     "@testing-library/jest-dom": "catalog:",
     "@testing-library/react": "catalog:",
@@ -156,7 +156,7 @@
     "react": "catalog:",
     "react-dom": "catalog:",
     "size-limit": "catalog:",
-    "subset-font": "2.9.0",
+    "subset-font": "2.10.0",
     "typescript": "catalog:",
     "typescript-eslint": "catalog:",
     "typescript-json-schema": "0.68.0",
