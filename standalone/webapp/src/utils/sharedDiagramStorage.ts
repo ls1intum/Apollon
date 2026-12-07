@@ -124,8 +124,7 @@ export const subscribeToSharedDiagramChange = (
 export const getSharedDiagramEntries = (): SharedDiagramEntry[] =>
   readStore().entries
 
-// Capabilities the server rejected in this page session. A rejected `#access`
-// token stays in the address bar, so it must be skipped instead of deleted.
+// Rejected link capabilities stay in the URL and are skipped for this session.
 const rejectedWriteTokens = new Set<string>()
 
 // Capabilities are compact JWS tokens. Anything else (for example a damaged
@@ -138,18 +137,40 @@ const usableWriteToken = (token: string | null | undefined) =>
     ? token
     : undefined
 
-export const getSharedDiagramWriteToken = (
-  diagramId: string
-): string | undefined => {
-  if (typeof window === "undefined") return undefined
-  if (window.location.pathname === `/shared/${encodeURIComponent(diagramId)}`) {
-    const fromLink = usableWriteToken(
+const getLinkWriteToken = (diagramId: string): string | undefined => {
+  if (
+    typeof window !== "undefined" &&
+    window.location.pathname === `/shared/${encodeURIComponent(diagramId)}`
+  )
+    return usableWriteToken(
       new URLSearchParams(window.location.hash.slice(1)).get("access")
     )
-    if (fromLink) return fromLink
-  }
-  return usableWriteToken(
+}
+
+export const getSharedDiagramWriteToken = (diagramId: string) =>
+  getLinkWriteToken(diagramId) ??
+  usableWriteToken(
     readStore().entries.find((entry) => entry.id === diagramId)?.writeToken
+  )
+
+export function removeConfirmedWriteTokenFromUrl(
+  diagramId: string,
+  token: string
+): void {
+  if (getLinkWriteToken(diagramId) !== token) return
+  const { location, history } = window
+  // Keep the original encoding and order of unrelated fragment entries.
+  const parts = location.hash.slice(1).split("&")
+  const index = parts.findIndex((part, i) =>
+    new URLSearchParams(i === 0 ? part : `?${part}`).has("access")
+  )
+  if (index < 0) return
+  parts.splice(index, 1)
+  const rest = parts.join("&")
+  history.replaceState(
+    history.state,
+    "",
+    `${location.pathname}${location.search}${rest ? `#${rest}` : ""}`
   )
 }
 
