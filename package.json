@@ -70,13 +70,13 @@
   "devDependencies": {
     "@changesets/changelog-github": "0.7.0",
     "@changesets/cli": "2.31.1",
-    "@commitlint/cli": "21.2.4",
-    "@commitlint/config-conventional": "21.2.4",
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
     "@types/node": "catalog:",
-    "concurrently": "10.0.7",
+    "concurrently": "10.1.0",
     "husky": "9.1.7",
-    "knip": "6.46.1",
-    "lint-staged": "17.6.1",
+    "knip": "6.54.0",
+    "lint-staged": "17.7.0",
     "prettier": "3.8.5",
     "semver": "catalog:",
     "yaml": "2.9.1"
