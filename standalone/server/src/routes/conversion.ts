@@ -7,6 +7,7 @@ import {
 } from "../resources/conversion-resource.js"
 import { Errors } from "../http/errors.js"
 import type { ConversionFormat } from "../workers/conversion-worker-thread.js"
+import { SERVER_VERSION } from "../version.js"
 
 interface Deps {
   /**
@@ -74,7 +75,10 @@ export function mountConversionRoutes({ getResource }: Deps): Hono<AppEnv> {
     }
   }
 
-  router.get("/converter/status", (c) => c.text("OK", 200))
+  // Health check for the clients of the converter (Artemis shows `version` on its admin health page).
+  router.get("/converter/status", (c) =>
+    c.json({ status: "OK", version: SERVER_VERSION }, 200)
+  )
   router.post("/converter/svg", convert("svg"))
   router.post("/converter/png", convert("png"))
   router.post("/converter/pdf", convert("pdf"))

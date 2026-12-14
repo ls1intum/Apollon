@@ -23,12 +23,12 @@ default `http://localhost:8000`. TUM also runs a public instance at
 **`https://apollon.aet.cit.tum.de`**; swap that base URL into any example to try
 the API without self-hosting.
 
-| Method | Path                    | Response `Content-Type` | Body                 |
-| ------ | ----------------------- | ----------------------- | -------------------- |
-| `GET`  | `/api/converter/status` | —                       | `200 OK` healthcheck |
-| `POST` | `/api/converter/svg`    | `image/svg+xml`         | the SVG document     |
-| `POST` | `/api/converter/png`    | `image/png`             | the PNG bytes        |
-| `POST` | `/api/converter/pdf`    | `application/pdf`       | a one-page PDF       |
+| Method | Path                    | Response `Content-Type` | Body                                                    |
+| ------ | ----------------------- | ----------------------- | ------------------------------------------------------- |
+| `GET`  | `/api/converter/status` | `application/json`      | `200` healthcheck: `{ "status": "OK", "version": "…" }` |
+| `POST` | `/api/converter/svg`    | `image/svg+xml`         | the SVG document                                        |
+| `POST` | `/api/converter/png`    | `image/png`             | the PNG bytes                                           |
+| `POST` | `/api/converter/pdf`    | `application/pdf`       | a one-page PDF                                          |
 
 ## Request
 
