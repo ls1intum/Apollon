@@ -1,5 +1,20 @@
 # @tumaet/server
 
+## 5.7.0
+
+### Minor Changes
+
+- [#923](https://github.com/ls1intum/Apollon/pull/923) [`4f6da42`](https://github.com/ls1intum/Apollon/commit/4f6da42862f0fa24019db3914a488287202acc4b) Thanks [@krusche](https://github.com/krusche)! - Operators and connected systems such as the Artemis admin health page can now see which Apollon server version is running, because the converter status check reports it.
+
+### Patch Changes
+
+- [#909](https://github.com/ls1intum/Apollon/pull/909) [`cd4f039`](https://github.com/ls1intum/Apollon/commit/cd4f03916f7851a6d9d3bb2180ff4743e25f21d3) Thanks [@FelixTJDietrich](https://github.com/FelixTJDietrich)! - Deployments can take verified daily database backups and remove older copies after a successful backup. Recovery keeps erased diagrams, versions and version notes out of the restored data and requires new write links.
+
+- [#909](https://github.com/ls1intum/Apollon/pull/909) [`cd4f039`](https://github.com/ls1intum/Apollon/commit/cd4f03916f7851a6d9d3bb2180ff4743e25f21d3) Thanks [@FelixTJDietrich](https://github.com/FelixTJDietrich)! - Restrict shared diagram deletion to its creator, allow creators to reset write links through the API, and remove confirmed write tokens from the address bar.
+
+- Updated dependencies []:
+  - @tumaet/apollon@5.7.0
+
 ## 5.6.0
 
 ### Patch Changes
