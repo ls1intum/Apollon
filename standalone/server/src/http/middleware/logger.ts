@@ -1,4 +1,5 @@
 import { createMiddleware } from "hono/factory"
+import { routePath } from "hono/route"
 import type { AppEnv } from "../env.js"
 import { logger } from "../../logger.js"
 
@@ -8,11 +9,9 @@ interface HttpLoggerOptions {
 }
 
 /**
- * Per-request access logging using the shared pino `logger`. Replaces
- * `pino-http`: it emits one `info` record per completed request with the same
- * `req`/`res` shape pino's serializers produced, so the logger's redact paths
- * (`req.headers.cookie`, `req.headers.authorization`, `res.headers["set-cookie"]`)
- * still apply, and carries the correlation id from the requestId middleware.
+ * Per-request access logging with route templates and the request ID.
+ * The raw path contains diagram IDs, and request headers can contain IP
+ * addresses and client identifiers. Keep those out of the access log.
  *
  * The record is emitted AFTER `next()` resolves. Hono's `onError` runs inside
  * the dispatch and resolves the chain normally (it does not re-throw), so even
@@ -32,12 +31,10 @@ export function httpLogger({ autoLogging = true }: HttpLoggerOptions = {}) {
       {
         req: {
           method: c.req.method,
-          url: c.req.path,
-          headers: Object.fromEntries(c.req.raw.headers),
+          url: routePath(c, -1),
         },
         res: {
           statusCode: c.res.status,
-          headers: Object.fromEntries(c.res.headers),
         },
         responseTime,
         requestId: c.get("requestId"),

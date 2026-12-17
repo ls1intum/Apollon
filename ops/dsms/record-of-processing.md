@@ -92,24 +92,34 @@ None. All processing on TUM/AET infrastructure in Germany.
 ```
 On AET-operated VMs on TUM premises (Boltzmannstraße 3, 85748 Garching bei München, Germany).
 
-- User-shared diagrams persist in a Redis instance with native time-based eviction.
+- User-shared diagrams persist in a Valkey database with native time-based eviction.
+- A daily backup of that database is kept on the same VM (root-only directory). Backups older than 14 days are deleted automatically each time a new backup succeeds; while backing up fails, existing backups are kept until it succeeds again.
+- Erasure evidence consists of the diagram ID and time on a separate host mount. Authorized operators keep restore decisions and outcomes in a restricted operations record.
 - Live-collaboration data (display name, cursor, selection) is held only in the WebSocket relay's working memory while a participant is connected; never persisted.
 - IP address and user-agent are visible to the reverse proxy only for the duration of an HTTP request; never persisted.
 
-No off-host backups of personal data exist. No personal data leaves the EU.
+No personal data leaves the EU.
 ```
 
 :::
+
+When the TUM system administration starts copying the backups off-host, add
+the storage location and its retention here and in the privacy statement (§5)
+before the copy goes live. The copy must stay in the EU.
 
 **Retention**
 
 :::tip Paste-ready — DSMS "Custom Erasure Time"
 
 ```
-- Diagram content (Redis): 120 days from the last access (opening, embedding, or editing the diagram), enforced by a native database TTL that is extended on each access.
+- Diagram content (Valkey database): about 120 days after the last open, embed or edit, enforced by a database TTL. Read-based extension is rate-limited to once a day.
 - Live-collaboration data (display name, cursor, selection): held only while the user is connected; dropped from server memory on disconnect.
 - IP address and user-agent: visible to the server only for the duration of an HTTP request; not persistently stored.
-- Operational events about the service (no personal data by design): size-bounded ring buffer, ~250 MB per container.
+- Daily database backups (contain diagram content): deleted once older than 14 days, each time a new backup succeeds; a deleted or expired diagram can remain in backups made before that. While backing up fails, existing backups are kept until it succeeds again (the failure is visible to the operators as an unhealthy backup service).
+- Temporary rollback copies: retained through verification or closure of the recovery by the service owner.
+- Erasure evidence: removed at the next approved retention review after all eligible recovery copies that could contain the erased data are retired. This includes backups kept after failed runs and temporary rollback copies. The service owner and privacy contact approve the review interval, removal procedure and retention of restricted restore records.
+- Saved versions and notes: when erasure recording is enabled, the journal stores the time and identifiers for deleted versions and obsolete note revisions. It stores no version or note content. Full restore, single-diagram restore and rollback apply these records before reopening, and preserve notes with a different revision.
+- Operational events about the service: size-bounded ring buffer, ~250 MB per container. Routine HTTP access logs use route templates and omit raw headers. Diagnostic events can contain diagram identifiers.
 ```
 
 :::
@@ -119,7 +129,7 @@ No off-host backups of personal data exist. No personal data leaves the EU.
 :::tip Paste-ready — DSMS "Reasoning for the erasure time"
 
 ```
-Diagram data is retained for 120 days from the last access (opening, embedding, or editing the diagram) to support editing across teaching iterations and stable embeds in course materials. Each access resets the window; after 120 days of inactivity, deletion is performed automatically by the Redis engine. Operational events about the service are kept free of personal data by data minimisation at source (Art. 5(1)(c) + Art. 25 GDPR); a time-based retention period under Art. 5(1)(e) GDPR is therefore not required.
+Diagram data is retained for about 120 days after the last open, embed or edit to support editing across teaching iterations and stable embeds in course materials. Read-based extension is rate-limited to once a day. The database automatically deletes inactive diagrams. Routine access logs omit request and response headers and record the route template, response status, duration and request ID. The responsible privacy contact approves retention for restricted restore records and any diagnostic entries that can contain diagram IDs.
 ```
 
 :::
@@ -154,13 +164,14 @@ Day-to-day technical deletion: AET operations (ls1.admin@in.tum.de). Subject-rig
 Pseudonymisation and encryption (Art. 32(1)(a))
 - Diagrams are stored under a cryptographically random diagram ID with no link to an identifying user.
 - TLS in transit at the Traefik edge with HSTS; WebSocket via wss://.
-- Redis at-rest encryption is not separately enabled by the application; compensating controls are the internal-only network binding and the host-level disk protection in the AET operational baseline.
+- Database (Valkey) at-rest encryption is not separately enabled by the application; compensating controls are the internal-only network binding and the host-level disk protection in the AET operational baseline. Backup files are readable by root only (0700 directory, read-only 0400 files) on the same host.
 
 Confidentiality (Art. 32(1)(b))
 - Access to a shared diagram is gated by a UUIDv4 share link (~122 bits of entropy).
 - Host access: SSH-only with key-based authentication; password auth disabled.
-- Redis is bound to the internal Docker network; no external port.
-- The application stack containers (webapp, server, db) run with no-new-privileges; webapp and server additionally drop all Linux capabilities, and the server runs with a read-only root filesystem and a small tmpfs.
+- The database (Valkey) is bound to the internal Docker network; no external port.
+- The journal directory and file are root-owned with restricted group access for the app. The app records erasures on the separate host mount and the backup and restore containers mount it read-only. Operators use the journal only to perform and verify erasures and restores.
+- The application stack containers (webapp, server, db, db-backup) run with no-new-privileges; webapp, server and db-backup additionally drop all Linux capabilities, and the server runs with a read-only root filesystem and a small tmpfs.
 
 Integrity (Art. 32(1)(b))
 - Container images are pinned to the source-commit SHA at deploy time.
@@ -172,7 +183,7 @@ Availability and resilience (Art. 32(1)(b))
 - Single-host deployment with no automated failover. Risk accepted: free public modelling editor, no special-category data, no employee-monitoring use case, 120-day retention window.
 
 Recovery (Art. 32(1)(c))
-- No off-host backup of personal data exists; if Redis is lost, current shared diagrams cannot be restored. The risk is accepted on the same grounds as above; users retain their share link and can re-author.
+- A daily backup is verified in an isolated database and kept on the VM. Backups older than 14 days are removed after the next successful snapshot. The target recovery point is 24 hours during normal operation. Full restore and rollback remove erased diagrams. Single-diagram restore refuses erased IDs. All recovery paths exclude deleted saved versions and obsolete note revisions and rotate write-link generations before reopening. Recovery requires continuous evidence from the host journal and verified supplemental operator records, where applicable. The named service owner or delegate approves the operation and reopening. The authorized operator records the backup, reason, time, parties, outcome and erasure counts in the approved restricted operations record. Off-host backup requires a separate approved storage location and retention.
 
 Testing and evaluation (Art. 32(1)(d))
 - Dependency vulnerability scanning runs on CI.

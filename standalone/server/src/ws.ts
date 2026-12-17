@@ -11,7 +11,10 @@ import {
 } from "y-protocols/awareness"
 import * as Y from "yjs"
 import * as decoding from "lib0/decoding"
-import { isTrustedOrigin, verifyWriteToken } from "./http/middleware/access.js"
+import {
+  isTrustedOrigin,
+  verifyWriteTokenGeneration,
+} from "./http/middleware/access.js"
 
 const AWARENESS_MSG_TYPE = 3
 // A reader may only ask peers for presence (a one-byte AwarenessSync request).
@@ -25,13 +28,11 @@ type RoomAwarenessState = {
   awareness: Awareness
 }
 
-interface ExtendedWebSocket extends WebSocket {
-  diagramId?: string
-}
-
 interface RelayServer {
   /** Publish a typed control event to every client in a diagram's room. */
   publishControl: (diagramId: string, control: ControlEvent) => void
+  /** Close active writers and in-flight write handshakes for this diagram. */
+  revokeWrites: (diagramId: string) => void
   /** Close all underlying sockets and stop the server. */
   close: () => Promise<void>
   /** Number of rooms currently active (test/inspection helper). */
@@ -42,7 +43,7 @@ interface StartOptions {
   port: number
   host?: string
   ownerSecret: string
-  diagramExists: (diagramId: string) => Promise<boolean>
+  readWriteGeneration: (diagramId: string) => Promise<string | null>
   allowedOrigins?: string[]
   /** Override the per-room socket cap; integration tests use a smaller value. */
   maxSocketsPerRoom?: number
@@ -59,7 +60,7 @@ const HEARTBEAT_INTERVAL_MS = 30_000
 // any realistic team size for a single diagram.
 const DEFAULT_MAX_SOCKETS_PER_ROOM = 100
 
-interface ExtendedWebSocketWithAlive extends ExtendedWebSocket {
+interface ExtendedWebSocket extends WebSocket {
   isAlive?: boolean
 }
 
@@ -75,6 +76,7 @@ export function startRelayServer(opts: StartOptions): RelayServer {
     perMessageDeflate: false,
   })
   const rooms: Map<string, Set<ExtendedWebSocket>> = new Map()
+  const writeDiagramBySocket = new WeakMap<WebSocket, string>()
   const roomAwarenessStates: Map<string, RoomAwarenessState> = new Map()
   const awarenessClientIdsBySocket = new WeakMap<
     ExtendedWebSocket,
@@ -176,8 +178,11 @@ export function startRelayServer(opts: StartOptions): RelayServer {
 
   wss.on(
     "connection",
-    (ws: ExtendedWebSocketWithAlive, request: IncomingMessage) => {
-      const url = new URL(request.url ?? "", `http://${request.headers.host}`)
+    (ws: ExtendedWebSocket, upgradeRequest: IncomingMessage) => {
+      const url = new URL(
+        upgradeRequest.url ?? "",
+        `http://${upgradeRequest.headers.host}`
+      )
       const diagramId = url.searchParams.get("diagramId")
       if (!diagramId || !DIAGRAM_ID_RE.test(diagramId)) {
         ws.close(1008, "Invalid diagramId")
@@ -185,8 +190,8 @@ export function startRelayServer(opts: StartOptions): RelayServer {
       }
       if (
         !isTrustedOrigin(
-          request.headers.origin,
-          request.headers.host,
+          upgradeRequest.headers.origin,
+          upgradeRequest.headers.host,
           opts.allowedOrigins ?? []
         )
       ) {
@@ -209,6 +214,7 @@ export function startRelayServer(opts: StartOptions): RelayServer {
       accessTimeout.unref()
 
       ws.on("message", (raw: WebSocket.RawData) => {
+        if (ws.readyState !== WebSocket.OPEN) return
         const message =
           typeof raw === "string"
             ? raw
@@ -236,13 +242,23 @@ export function startRelayServer(opts: StartOptions): RelayServer {
             return
           }
           access = "checking"
+          if (token !== undefined) writeDiagramBySocket.set(ws, diagramId)
           void (async () => {
-            const canWrite =
-              token !== undefined &&
-              (await verifyWriteToken(token, diagramId, opts.ownerSecret))
+            const generation =
+              token === undefined
+                ? null
+                : await verifyWriteTokenGeneration(
+                    token,
+                    diagramId,
+                    opts.ownerSecret
+                  )
+            const current =
+              token !== undefined && generation === null
+                ? null
+                : await opts.readWriteGeneration(diagramId)
             if (
-              (token !== undefined && !canWrite) ||
-              !(await opts.diagramExists(diagramId))
+              current === null ||
+              (token !== undefined && current !== generation)
             ) {
               ws.close(1008, "Invalid write capability or diagram")
               return
@@ -262,9 +278,9 @@ export function startRelayServer(opts: StartOptions): RelayServer {
               return
             }
             room.add(ws)
-            ws.diagramId = diagramId
             awarenessClientIdsBySocket.set(ws, new Set())
             getOrCreateAwarenessState(diagramId)
+            const canWrite = token !== undefined
             access = canWrite ? "write" : "read"
             clearTimeout(accessTimeout)
             ws.send(JSON.stringify({ kind: "access", canWrite }))
@@ -354,16 +370,15 @@ export function startRelayServer(opts: StartOptions): RelayServer {
   const heartbeatInterval = setInterval(() => {
     for (const room of rooms.values()) {
       for (const client of room) {
-        const alive = client as ExtendedWebSocketWithAlive
-        if (alive.isAlive === false) {
-          alive.terminate()
+        if (client.isAlive === false) {
+          client.terminate()
           continue
         }
-        alive.isAlive = false
+        client.isAlive = false
         try {
-          alive.ping()
+          client.ping()
         } catch {
-          alive.terminate()
+          client.terminate()
         }
       }
     }
@@ -375,6 +390,15 @@ export function startRelayServer(opts: StartOptions): RelayServer {
     broadcast(rooms, diagramId, message, null)
     if (control.type === "DIAGRAM_DELETED") {
       for (const client of rooms.get(diagramId) ?? []) client.close(1008)
+      revokeWrites(diagramId)
+    }
+  }
+
+  function revokeWrites(diagramId: string): void {
+    for (const client of wss.clients) {
+      if (writeDiagramBySocket.get(client) === diagramId) {
+        client.close(1008, "Write access revoked")
+      }
     }
   }
 
@@ -403,6 +427,7 @@ export function startRelayServer(opts: StartOptions): RelayServer {
 
   return {
     publishControl,
+    revokeWrites,
     close,
     roomCount: () => rooms.size,
   }
