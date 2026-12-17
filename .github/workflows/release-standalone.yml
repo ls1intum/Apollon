@@ -98,7 +98,7 @@ jobs:
           # the v2 CLI surface. Cosign v3 changed the verify bundle
           # format; bumping requires cosign-installer@v4 AND updating
           # the verify instructions in the release-notes body below.
-          cosign-release: v2.6.5
+          cosign-release: v2.6.6
 
       - name: Retag and sign images
         env:

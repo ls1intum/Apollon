@@ -6,6 +6,7 @@ import path from "node:path"
 import { pathToFileURL } from "node:url"
 import { buildApp } from "../http/app.js"
 import { loadConfig } from "../config.js"
+import { SERVER_VERSION } from "../version.js"
 import { getRedis } from "./setup.js"
 import {
   ConversionResource,
@@ -154,6 +155,14 @@ describe("POST /api/converter", () => {
   })
   afterAll(() => {
     delete process.env.CONVERTER_WORKER_PATH
+  })
+
+  it("reports its status and the server version", async () => {
+    const res = await request(app).get("/api/converter/status")
+    expect(res.status).toBe(200)
+    expect(res.headers["content-type"]).toMatch(/application\/json/)
+    expect(res.body).toEqual({ status: "OK", version: SERVER_VERSION })
+    expect(SERVER_VERSION).toMatch(/^\d+\.\d+\.\d+/)
   })
 
   it("returns svg for a valid model", async () => {

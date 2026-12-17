@@ -1,5 +1,16 @@
 # @tumaet/server
 
+## 5.6.0
+
+### Patch Changes
+
+- [#901](https://github.com/ls1intum/Apollon/pull/901) [`2ffb56c`](https://github.com/ls1intum/Apollon/commit/2ffb56c3b36eeea0f00ecc1442bd015a4199eadb) Thanks [@krusche](https://github.com/krusche)! - Self-hosted servers can now store diagrams in Valkey with its JSON module (for example the `valkey/valkey-bundle` image) as well as in Redis Stack.
+
+- [#907](https://github.com/ls1intum/Apollon/pull/907) [`36860d1`](https://github.com/ls1intum/Apollon/commit/36860d1d801a7c22f9097a4cb1d584af2b60aaba) Thanks [@FelixTJDietrich](https://github.com/FelixTJDietrich)! - PDF exports from the conversion API now show diagram text in the editor's font, Inter, instead of Roboto, so labels keep the widths their boxes were sized for. Abstract classes and methods are now measured and drawn in Inter's italic faces in both PDF and PNG exports.
+
+- Updated dependencies [[`79f256a`](https://github.com/ls1intum/Apollon/commit/79f256adf0a0c83692becd6b4c900bf39d401f41), [`a5246ca`](https://github.com/ls1intum/Apollon/commit/a5246ca6b32f0df533f8fd994b56dcf0e156bb03), [`c91dbcc`](https://github.com/ls1intum/Apollon/commit/c91dbcc8bd7a6d4a2c3c366150fe04a9f239ed12), [`96858fa`](https://github.com/ls1intum/Apollon/commit/96858fa14c16c5480aa4932a831d837aed84b0bd), [`9bb48a4`](https://github.com/ls1intum/Apollon/commit/9bb48a46ab38cfc96771373af42026b14cb75d6e), [`1844b98`](https://github.com/ls1intum/Apollon/commit/1844b980776b90b837dbcc47e249076f306c3a88), [`97ae21b`](https://github.com/ls1intum/Apollon/commit/97ae21b26f81065a5976aa1eaa9ab2ad33600499)]:
+  - @tumaet/apollon@5.6.0
+
 ## 5.5.1
 
 ### Patch Changes
