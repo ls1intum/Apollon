@@ -6,7 +6,7 @@ services:
     # /usr/lib/valkey (json, search, bf, ldap) when the command starts with
     # `valkey-server`, so no --loadmodule flags are needed. The service name
     # stays `db` (REDIS_URL=redis://db:6379 is unchanged).
-    image: valkey/valkey-bundle:9.2.0-alpine@sha256:005117314f1af146684ecf55ac3d0553135917048b2572f8d0c34e41007b6cb0
+    image: valkey/valkey-bundle:9.2.2-alpine@sha256:b0e28eda23c938c1fccd0ca889a185cfa04dbec212516418de2b3519545e89f3
     restart: unless-stopped
     expose:
       - "6379"
@@ -54,7 +54,7 @@ services:
   # (it does not notice changed `configs` content). The entrypoint writes it to
   # /tmp/apollon-backup and runs it. `$$` is Compose's escape for a literal `$`.
   db-backup:
-    image: valkey/valkey-bundle:9.2.0-alpine@sha256:005117314f1af146684ecf55ac3d0553135917048b2572f8d0c34e41007b6cb0
+    image: valkey/valkey-bundle:9.2.2-alpine@sha256:b0e28eda23c938c1fccd0ca889a185cfa04dbec212516418de2b3519545e89f3
     restart: unless-stopped
     init: true
     entrypoint:
@@ -616,7 +616,7 @@ services:
   # db service's persistence flags before reporting success.
   db-restore:
     profiles: ["restore"]
-    image: valkey/valkey-bundle:9.2.0-alpine@sha256:005117314f1af146684ecf55ac3d0553135917048b2572f8d0c34e41007b6cb0
+    image: valkey/valkey-bundle:9.2.2-alpine@sha256:b0e28eda23c938c1fccd0ca889a185cfa04dbec212516418de2b3519545e89f3
     entrypoint:
       - sh
       - -c

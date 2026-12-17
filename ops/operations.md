@@ -15,7 +15,7 @@ description: Required infrastructure, environment variables, durability posture,
     development and the integration suite pin.
   - **Valkey with valkey-json** — the module registers as `json` (not
     `ReJSON`), version ≥ 1.0.3. The `valkey/valkey-bundle` image loads it
-    by default (`valkey/valkey-bundle:9.2.0-alpine` ships valkey-json 1.1.0).
+    by default (`valkey/valkey-bundle:9.2.2-alpine` ships valkey-json 1.1.0).
 
   The image used for a deployed database is pinned in
   `docker/compose.db.yml`.
