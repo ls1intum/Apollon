@@ -5,11 +5,15 @@ services:
     restart: unless-stopped
     networks:
       - apollon-network
+      - docker-socket-network
+    depends_on:
+      - docker-socket-proxy
     ports:
       - "80:80"
       - "443:443"
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # No Docker socket here: Traefik reads the container list through the
+      # docker-socket-proxy below, which only allows read access to containers.
       - ./letsencrypt:/letsencrypt
     command:
       - "--ping=true"
@@ -27,6 +31,7 @@ services:
       - "--entryPoints.http.http2.maxConcurrentStreams=50"
       - "--entryPoints.https.http2.maxConcurrentStreams=50"
       - "--providers.docker=true"
+      - "--providers.docker.endpoint=tcp://docker-socket-proxy:2375"
       - "--providers.docker.exposedbydefault=false"
       - "--providers.docker.network=apollon-network"
       - "--certificatesresolvers.letsencrypt.acme.httpchallenge=true"
@@ -55,6 +60,29 @@ services:
       options:
         max-size: "50m"
         max-file: "5"
+
+  # The only container that touches the Docker socket. A compromised Traefik
+  # (the internet-facing process) used to hold a bind mount of the daemon socket,
+  # which is root on the host even with `:ro`. Now it talks to this proxy over an
+  # internal network, and the proxy allows `GET` on containers, events, ping and
+  # version only: no exec, no create, no images, no volumes, no POST at all.
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy:lts@sha256:411fc62cb99f22a1f50d65d8afee6d8c45de5924fa716d1897bcadb5b8bbe19f
+    restart: unless-stopped
+    environment:
+      CONTAINERS: "1"
+      POST: "0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - docker-socket-network
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   maintenance:
     image: nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
@@ -107,6 +135,9 @@ networks:
   apollon-network:
     name: apollon-network
     driver: bridge
+  # Traefik <-> docker-socket-proxy only; internal, so nothing on it has a route out.
+  docker-socket-network:
+    internal: true
 
 configs:
   nginx-default-config:
