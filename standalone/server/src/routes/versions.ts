@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto"
 import { Hono } from "hono"
 import { z } from "zod"
 import { ulid } from "ulid"
@@ -16,6 +17,10 @@ import type { RelayHook } from "../http/app.js"
 import { Errors } from "../http/errors.js"
 import { validate } from "../http/middleware/validate.js"
 import { logger } from "../logger.js"
+import {
+  LEGACY_NOTE_REVISION,
+  recordErasure,
+} from "../services/erasureJournal.js"
 import { readDiagram, saveHead } from "./diagrams.js"
 import {
   DiagramBody,
@@ -28,6 +33,16 @@ interface Deps {
   config: Config
   redis: Redis
 }
+
+// Do not replace a note whose predecessor was changed after we read it, or
+// recreate the metadata of a version deleted in the meantime.
+const UPDATE_VERSION_META = `
+  if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
+  local revision = redis.call('HGET', KEYS[1], 'descriptionRevision') or ARGV[1]
+  if revision ~= ARGV[2] then return -1 end
+  redis.call('HSET', KEYS[1], unpack(ARGV, 3))
+  return 1
+`
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -476,42 +491,51 @@ export function mountVersionRoutes(
         }),
       },
       async (c, { params, body }) => {
-        const existing = await readVersionMeta(
-          redis,
-          params.diagramId,
-          params.versionId
-        )
-        if (!existing) throw Errors.notFound("version not found")
-
-        const updates: Record<string, string> = {}
-        if (body.name !== undefined) updates.name = body.name
-        if (body.description !== undefined)
-          updates.description = body.description
-        // When the user gives a name to an auto-snapshot (kind !== "user"),
-        // promote it so it is treated as a named milestone: shown without
-        // collapse, protected from eviction priority, labelled in the UI.
-        if (body.name?.trim() && existing.kind !== "user") {
-          updates.kind = "user"
+        const { diagramId, versionId } = params
+        const metaKey = k.versionMeta(diagramId, versionId)
+        for (let attempt = 0; ; attempt++) {
+          const current = await redis.hGetAll(metaKey)
+          if (Object.keys(current).length === 0)
+            throw Errors.notFound("version not found")
+          const oldNote = current.description ?? ""
+          const revision = current.descriptionRevision ?? LEGACY_NOTE_REVISION
+          const updates: Record<string, string> = {}
+          if (body.name !== undefined) updates.name = body.name
+          if (body.name?.trim()) updates.kind = "user"
+          if (body.description !== undefined && body.description !== oldNote) {
+            if (oldNote && config.ERASURE_JOURNAL_PATH) {
+              await recordErasure(
+                config.ERASURE_JOURNAL_PATH,
+                diagramId,
+                versionId,
+                revision
+              )
+            }
+            updates.description = body.description
+            updates.descriptionRevision = randomBytes(16).toString("hex")
+          }
+          const fields = Object.entries(updates).flat()
+          if (fields.length === 0) break
+          const result = await redis.eval(UPDATE_VERSION_META, {
+            keys: [metaKey],
+            arguments: [LEGACY_NOTE_REVISION, revision, ...fields],
+          })
+          if (result === 1) break
+          if (result === 0) throw Errors.notFound("version not found")
+          if (attempt === 4)
+            throw Errors.internal("Version changed while saving. Try again.")
         }
-        if (Object.keys(updates).length === 0) {
-          return c.json(existing, 200)
-        }
 
-        await redis.hSet(
-          k.versionMeta(params.diagramId, params.versionId),
-          updates
-        )
-        const updated = await readVersionMeta(
-          redis,
-          params.diagramId,
-          params.versionId
-        )
+        const updated = await readVersionMeta(redis, diagramId, versionId)
+        if (!updated) throw Errors.notFound("version not found")
+        if (body.name === undefined && body.description === undefined)
+          return c.json(updated, 200)
 
         relay?.publishControl(params.diagramId, {
           type: "VERSION_RENAMED",
           versionId: params.versionId,
-          name: updated?.name ?? existing.name,
-          description: updated?.description ?? existing.description,
+          name: updated.name,
+          description: updated.description,
         })
 
         logger.info(
@@ -540,6 +564,14 @@ export function mountVersionRoutes(
       )
       if (!existing) throw Errors.notFound("version not found")
 
+      if (config.ERASURE_JOURNAL_PATH) {
+        await recordErasure(
+          config.ERASURE_JOURNAL_PATH,
+          params.diagramId,
+          params.versionId
+        )
+      }
+
       const multi = redis.multi()
       multi.del(k.versionBody(params.diagramId, params.versionId))
       multi.del(k.versionMeta(params.diagramId, params.versionId))
@@ -554,8 +586,6 @@ export function mountVersionRoutes(
       logger.info(
         {
           event: "version.deleted",
-          diagramId: params.diagramId,
-          versionId: params.versionId,
           requestId: c.get("requestId"),
         },
         "version.deleted"

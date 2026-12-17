@@ -22,6 +22,7 @@ import type { ControlEvent } from "../types.js"
 
 export interface RelayHook {
   publishControl: (diagramId: string, control: ControlEvent) => void
+  revokeWrites?: (diagramId: string) => void
 }
 
 export interface AppDeps {

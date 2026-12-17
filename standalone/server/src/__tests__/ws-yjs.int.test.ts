@@ -176,7 +176,7 @@ beforeEach(async () => {
     port,
     host: "127.0.0.1",
     ownerSecret: secret,
-    diagramExists: async () => true,
+    readWriteGeneration: async () => "0",
   })
 })
 

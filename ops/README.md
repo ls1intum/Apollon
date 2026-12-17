@@ -11,6 +11,7 @@ GDPR records that name individuals and describe production weaknesses.
 | [`operations.md`](./operations.md)             | Self-host deployment topology, environment variables, durability posture                |
 | [`runbook.md`](./runbook.md)                   | Production on-call procedures for the hosted instance                                   |
 | [`valkey-migration.md`](./valkey-migration.md) | Moving the database from Redis Stack to Valkey: backup, copy, verify, rollback          |
+| [`backups.md`](./backups.md)                   | Daily database backups: schedule, file contract for the off-host copy, restore          |
 | [`legal-pages.md`](./legal-pages.md)           | Configuring the in-app legal pages / `LEGAL_PROFILE`                                    |
 | [`dsms/`](./dsms/overview.md)                  | TUM DSMS data-protection records — Art. 30 record, DPIA pre-screen, processor checklist |
 

@@ -93,11 +93,16 @@ Steps:
 
 ## Backup posture
 
-Apollon Standalone holds only ephemeral diagram data with a 120-day TTL.
-Users export-as-JSON for permanent local copies. AOF (`appendfsync everysec`)
-is enabled, so up to ~1s of writes can be lost on a hard crash. Snapshot
-and restore endpoints do not call `WAIT` — see `operations.md → Durability`
-for the rationale.
+Shared diagrams expire 120 days after their last use. The database writes an
+AOF with `appendfsync everysec` (up to ~1s of writes lost on a hard crash), and
+the `db-backup` service removes verified backups older than 14 days from
+`/srv/backups/apollon` after a successful run. Failed runs leave the existing
+copies in place. Off-host backup remains a separate rollout. Snapshot and restore
+endpoints do not call `WAIT` — see `operations.md → Durability` for the
+rationale.
+
+If `db-backup` shows `(unhealthy)`, read its log and `status.json`; restoring
+one diagram or the whole database is described in [`backups.md`](./backups.md).
 
 ## Function reload
 
@@ -116,9 +121,24 @@ If the library is missing, restart the server (boot-load is idempotent).
 
 For GDPR right-to-erasure on a single diagram:
 
+Record the erasure in the host journal before issuing a direct database
+deletion. Use the same ID in both commands. Stop if journal recording fails.
+Keep the app server stopped for the operator append and deletion so the
+journal has one writer. Run operator erasures serially.
+
 ```bash
+ID='<id>'
+APP="docker compose -f /opt/apollon/app/compose.app.yml"
+$APP stop server
+$APP run --rm --no-deps -T --entrypoint node server --input-type=module -e '
+  import { recordErasure } from "./dist/src/services/erasureJournal.js"
+  await recordErasure(process.env.ERASURE_JOURNAL_PATH, process.argv[1])
+' "$ID" || exit 1
+
 # Delete the entire family (HEAD + meta + versions + bodies).
-redis-cli --scan --pattern 'diagram:{<id>}*' | xargs -r redis-cli DEL
+redis-cli --scan --pattern "diagram:{$ID}*" | xargs -r redis-cli DEL
 ```
 
-The webapp's `DELETE /api/diagrams/:id` does this automatically.
+Verify that the entire family is absent before restarting the app. The
+owner-authorized `DELETE /api/diagrams/:id` records and deletes the diagram in
+the same order.
