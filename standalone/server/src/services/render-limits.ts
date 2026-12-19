@@ -56,16 +56,44 @@ const entries = (collection: unknown): unknown[] =>
       ? Object.values(collection)
       : []
 
-/** Position and size of a v4 node (`position`, `width`) or v2/v3 element (`bounds`). */
-function boxOf(item: Record<string, unknown>) {
-  const source = isObject(item.bounds) ? item.bounds : item
-  const at = isObject(item.position) ? item.position : source
-  return {
-    x: isNumber(at.x) ? at.x : undefined,
-    y: isNumber(at.y) ? at.y : undefined,
-    width: isNumber(source.width) ? source.width : undefined,
-    height: isNumber(source.height) ? source.height : undefined,
+type Box = {
+  x: number | undefined
+  y: number | undefined
+  width: number | undefined
+  height: number | undefined
+}
+
+const num = (v: unknown) => (isNumber(v) ? v : undefined)
+
+/**
+ * Every position/size an item could be read from: a v4 node carries `position`
+ * plus `width`/`height`, a v2/v3 element carries `bounds`. Both are checked
+ * whatever the format, since the importer, not this check, decides which applies.
+ */
+function boxesOf(item: Record<string, unknown>): Box[] {
+  const boxes: Box[] = []
+  const position = isObject(item.position) ? item.position : undefined
+  boxes.push({
+    x: num(position?.x),
+    y: num(position?.y),
+    width: num(item.width),
+    height: num(item.height),
+  })
+  if (isObject(item.bounds)) {
+    boxes.push({
+      x: num(item.bounds.x),
+      y: num(item.bounds.y),
+      width: num(item.bounds.width),
+      height: num(item.bounds.height),
+    })
   }
+  return boxes
+}
+
+function assertCollection(collection: unknown, max: number, label: string) {
+  const items = entries(collection)
+  if (items.length > max) tooLarge(`more than ${max} ${label}`)
+  return items
 }
 
 /**
@@ -101,36 +129,41 @@ export function assertRenderableModel(model: unknown): void {
   }
 
   for (const level of modelLevels(model)) {
-    const edges = level.edges ?? level.relationships
-    if (entries(edges).length > RENDER_LIMITS.maxEdges) {
-      tooLarge(`more than ${RENDER_LIMITS.maxEdges} edges`)
-    }
-    const nodes = entries(level.nodes ?? level.elements)
-    if (nodes.length > RENDER_LIMITS.maxNodes) {
-      tooLarge(`more than ${RENDER_LIMITS.maxNodes} nodes`)
-    }
+    // Each collection is checked on its own: which one the importer reads
+    // depends on the format it detects, not on which field is present first.
+    assertCollection(level.edges, RENDER_LIMITS.maxEdges, "edges")
+    assertCollection(
+      level.relationships,
+      RENDER_LIMITS.maxEdges,
+      "relationships"
+    )
+    const nodeLike = [
+      ...assertCollection(level.nodes, RENDER_LIMITS.maxNodes, "nodes"),
+      ...assertCollection(level.elements, RENDER_LIMITS.maxNodes, "elements"),
+    ]
 
     let minX = Infinity
     let minY = Infinity
     let maxX = -Infinity
     let maxY = -Infinity
-    for (const node of nodes) {
+    for (const node of nodeLike) {
       if (!isObject(node)) continue
-      const { x, y, width, height } = boxOf(node)
-      for (const size of [width, height]) {
-        if (size !== undefined && size > RENDER_LIMITS.maxNodeSize) {
-          tooLarge(
-            `a node is wider or taller than ${RENDER_LIMITS.maxNodeSize}px`
-          )
+      for (const { x, y, width, height } of boxesOf(node)) {
+        for (const size of [width, height]) {
+          if (size !== undefined && size > RENDER_LIMITS.maxNodeSize) {
+            tooLarge(
+              `a node is wider or taller than ${RENDER_LIMITS.maxNodeSize}px`
+            )
+          }
         }
-      }
-      if (x !== undefined) {
-        minX = Math.min(minX, x)
-        maxX = Math.max(maxX, x + (width ?? 0))
-      }
-      if (y !== undefined) {
-        minY = Math.min(minY, y)
-        maxY = Math.max(maxY, y + (height ?? 0))
+        if (x !== undefined) {
+          minX = Math.min(minX, x)
+          maxX = Math.max(maxX, x + (width ?? 0))
+        }
+        if (y !== undefined) {
+          minY = Math.min(minY, y)
+          maxY = Math.max(maxY, y + (height ?? 0))
+        }
       }
     }
     if (
