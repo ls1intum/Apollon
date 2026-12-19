@@ -182,6 +182,18 @@ const preview: Preview = {
       // stories. These nodes are never author content and nothing we author can
       // fix them, so they are excluded globally rather than chased per story.
       context: { exclude: ["[data-base-ui-focus-guard]"] },
+      // `label-content-name-mismatch` (WCAG 2.5.3, on by default since
+      // axe-core 4.14) compares a control's accessible name with the text drawn
+      // inside it. Every control it flags here wraps a thumbnail of a diagram
+      // (palette previews, diagram cards) next to an explicit `aria-label`; the
+      // words in that drawing ("Lane 1", a class name) are artwork, not a label,
+      // and no markup lets axe treat them as such (`aria-hidden`, `role="img"`
+      // and `aria-label` variants all still trip it). Disable only this rule —
+      // the suite still fails on every other violation. Revisit when axe can
+      // skip graphical content.
+      config: {
+        rules: [{ id: "label-content-name-mismatch", enabled: false }],
+      },
     },
     options: {
       storySort: {
