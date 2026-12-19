@@ -64,7 +64,7 @@
   },
   "license": "MIT",
   "engines": {
-    "node": ">=24.22.3",
+    "node": ">=26.15.1",
     "pnpm": ">=12.8.1"
   },
   "devDependencies": {

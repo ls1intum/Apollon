@@ -4,7 +4,7 @@
   "version": "5.6.0",
   "type": "module",
   "engines": {
-    "node": ">=24.22.3"
+    "node": ">=26.15.1"
   },
   "scripts": {
     "start": "pnpm --filter @tumaet/ui run build:css && pnpm exec concurrently -k \"pnpm --filter @tumaet/ui run build:css:watch\" \"vite\"",
