@@ -23,6 +23,24 @@ type WorkerMessage =
 
 export class QueueFullError extends Error {}
 
+/**
+ * The renderer needs nothing from the server's environment (no database URL, no
+ * signing key), so hand it only what it reads: the runtime mode and the render
+ * limits the worker enforces itself. Add a variable here when the worker starts
+ * reading one, or an operator's override is silently ignored there.
+ */
+export function workerEnv(
+  env: NodeJS.ProcessEnv = process.env
+): Record<string, string> {
+  const out: Record<string, string> = {
+    NODE_ENV: env.NODE_ENV ?? "production",
+  }
+  if (env.CONVERTER_MAX_PIXELS !== undefined) {
+    out.CONVERTER_MAX_PIXELS = env.CONVERTER_MAX_PIXELS
+  }
+  return out
+}
+
 /** Approx resident memory of one warm worker on top of its heap cap (JSDOM). */
 const PER_WORKER_MB_BASE = 80
 /** A worker rendering longer than its format's deadline is treated as hung. */
@@ -47,7 +65,11 @@ function computePoolMax(workerHeapMb: number): number {
   // Leave a core for the event loop once there's enough to spare.
   const cpuDerived = cores >= 4 ? cores - 1 : cores
   const perWorkerMb = workerHeapMb + PER_WORKER_MB_BASE
-  const budgetMb = 0.6 * (os.totalmem() / 1e6) // reserve 40% for OS + main proc
+  // Inside a container os.totalmem() is the host's; honour the container's
+  // memory limit when there is one.
+  const limit = process.constrainedMemory()
+  const totalBytes = limit > 0 ? Math.min(limit, os.totalmem()) : os.totalmem()
+  const budgetMb = 0.6 * (totalBytes / 1e6) // reserve 40% for OS + main proc
   const memDerived = Math.max(1, Math.floor(budgetMb / perWorkerMb))
   const derived = clamp(Math.min(cpuDerived, memDerived), 1, 32)
   const override = Number(process.env.CONVERTER_POOL_MAX)
@@ -141,7 +163,7 @@ export class ConversionResource {
           : "../workers/conversion-worker-thread.js"
       )
     return new Worker(workerPath, {
-      env: { ...process.env },
+      env: workerEnv(),
       resourceLimits: {
         maxOldGenerationSizeMb: this.workerMaxOldGenerationMb,
         stackSizeMb: this.workerStackMb,

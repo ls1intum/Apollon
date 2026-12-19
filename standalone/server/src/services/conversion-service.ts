@@ -135,8 +135,7 @@ export class ConversionService {
       // eslint-disable-next-line no-console
       console.warn(
         `[apollon-export] ${unsupported.length} label(s) contain glyphs outside ` +
-          `the bundled font and may not match the editor: ` +
-          unsupported.slice(0, 5).join(" | ")
+          `the bundled font and may not match the editor`
       )
     }
 

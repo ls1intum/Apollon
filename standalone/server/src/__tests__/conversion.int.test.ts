@@ -214,6 +214,43 @@ describe("POST /api/converter", () => {
     expect(res.status).toBe(400)
   })
 
+  it("requires a JSON request", async () => {
+    const res = await request(app)
+      .post("/api/converter/svg")
+      .set("Content-Type", "text/plain")
+      .send(JSON.stringify({ model: loadModel() }))
+    expect(res.status).toBe(415)
+    expect(res.body.error).toBe("UNSUPPORTED_MEDIA_TYPE")
+  })
+
+  it("rejects an oversized diagram with 422 before it is queued", async () => {
+    const model = loadModel()
+    model.nodes[0].width = 1e7
+    const res = await request(app).post("/api/converter/svg").send({ model })
+    expect(res.status).toBe(422)
+    expect(res.body.error).toBe("INVALID_PARAMS")
+  })
+
+  it("rejects a diagram whose rendered area exceeds the cap with 422", async () => {
+    const model = loadModel()
+    const node = model.nodes[0]
+    node.width = node.height = 20_000
+    node.measured = { width: 20_000, height: 20_000 }
+    const res = await request(app).post("/api/converter/png").send({ model })
+    expect(res.status).toBe(422)
+    expect(res.body.message).toMatch(/too large/)
+  })
+
+  it("marks renders as plain downloads", async () => {
+    const res = await request(app)
+      .post("/api/converter/svg")
+      .send({ model: loadModel() })
+    expect(res.headers["x-content-type-options"]).toBe("nosniff")
+    expect(res.headers["content-security-policy"]).toContain(
+      "default-src 'none'"
+    )
+  })
+
   it("maps a full queue to a typed 503 RENDERER_BUSY with Retry-After", async () => {
     const busy = {
       render: () =>

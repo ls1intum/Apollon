@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { EventEmitter } from "node:events"
 import type { Worker } from "node:worker_threads"
-import { ConversionResource } from "./conversion-resource.js"
+import { ConversionResource, workerEnv } from "./conversion-resource.js"
 
 // Module-level so it survives the base constructor's spawn (subclass field
 // initializers only run after `super()`).
@@ -76,5 +76,18 @@ describe("ConversionResource worker lifecycle", () => {
     expect(fakes.length).toBe(spawnedSoFar)
     expect(liveWorkers()).toBe(1)
     expect(pool.crashes).toBe(1)
+  })
+})
+
+describe("workerEnv", () => {
+  it("passes the render limits but none of the server's other settings", () => {
+    expect(
+      workerEnv({
+        NODE_ENV: "production",
+        CONVERTER_MAX_PIXELS: "1000",
+        OWNER_SECRET: "s",
+        REDIS_URL: "redis://db",
+      })
+    ).toEqual({ NODE_ENV: "production", CONVERTER_MAX_PIXELS: "1000" })
   })
 })

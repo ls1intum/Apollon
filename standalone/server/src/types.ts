@@ -49,6 +49,7 @@ export type ApiErrorCode =
   | "NOT_FOUND"
   | "REVISION_MISMATCH"
   | "BODY_TOO_LARGE"
+  | "UNSUPPORTED_MEDIA_TYPE"
   | "NO_HEAD"
   | "REDIS_UNAVAILABLE"
   | "RENDERER_BUSY"
