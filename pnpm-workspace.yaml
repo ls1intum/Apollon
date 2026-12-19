@@ -87,7 +87,7 @@ catalog:
   # undefined under vitest and in the server's Node conversion path). Revisit
   # once upstream fixes the entry points.
   "svg2pdf.js": "2.7.0"
-  tailwind-merge: "3.7.3"
+  tailwind-merge: "3.7.1"
   tailwindcss: "4.3.5"
   # Held at 6.0.x: typescript-eslint (peer `typescript <6.1.0`) does not support
   # TypeScript 7 yet, so lint would break. Revisit when it widens its range.
