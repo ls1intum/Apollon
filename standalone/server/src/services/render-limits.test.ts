@@ -77,4 +77,40 @@ describe("assertRenderableModel", () => {
     for (let i = 0; i <= RENDER_LIMITS.maxDepth; i++) nested = { a: nested }
     rejects({ nodes: [node({ data: nested })] }, /nested too deeply/)
   })
+
+  it("applies the limits to a model nested under `model` wrappers", () => {
+    const tooMany = {
+      version: "4.0.0",
+      nodes: Array.from({ length: RENDER_LIMITS.maxNodes + 1 }, () => node()),
+      edges: [],
+    }
+    rejects({ model: tooMany }, /nodes/)
+    rejects({ model: { model: tooMany } }, /nodes/)
+    rejects({ model: { model: { nodes: [node({ width: 1e6 })] } } }, /wider/)
+  })
+
+  it("applies the limits to v2/v3 elements and relationships", () => {
+    const elements = Object.fromEntries(
+      Array.from({ length: RENDER_LIMITS.maxNodes + 1 }, (_, i) => [
+        `e${i}`,
+        { bounds: { x: 0, y: 0, width: 10, height: 10 } },
+      ])
+    )
+    rejects({ version: "3.0.0", elements, relationships: {} }, /nodes/)
+    rejects(
+      {
+        model: {
+          elements: [{ bounds: { x: 0, y: 0, width: 1e6, height: 1 } }],
+        },
+      },
+      /wider/
+    )
+  })
+
+  it("rejects a very wide array without walking all of it", () => {
+    const wide = new Array(2_000_000).fill(0)
+    const started = performance.now()
+    rejects({ nodes: [node({ data: { wide } })] }, /too many values/)
+    expect(performance.now() - started).toBeLessThan(500)
+  })
 })

@@ -7,9 +7,9 @@ import { Errors } from "../http/errors.js"
  * worker until its deadline.
  */
 export const RENDER_LIMITS = {
-  /** Nodes in a v4 model. */
+  /** Nodes (v4) or elements (v2/v3) in a model. */
   maxNodes: 1_000,
-  /** Edges in a v4 model. */
+  /** Edges (v4) or relationships (v2/v3) in a model. */
   maxEdges: 2_000,
   /** JSON nesting depth. */
   maxDepth: 32,
@@ -28,75 +28,116 @@ export const RENDER_LIMITS = {
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v)
 
+const isNumber = (v: unknown): v is number =>
+  typeof v === "number" && Number.isFinite(v)
+
 function tooLarge(what: string): never {
   throw Errors.invalidParams(`Diagram is too large to render: ${what}`)
 }
 
 /**
- * Cheap, shape-agnostic checks over the whole payload (so they also cover the
- * v2/v3 formats that `importDiagram` normalises later), followed by
- * geometry checks for v4 nodes.
+ * The renderer's importer accepts the model bare or wrapped under `model`, at
+ * any depth, so limits must apply to every level it could end up reading from.
+ */
+function modelLevels(model: unknown): Record<string, unknown>[] {
+  const levels: Record<string, unknown>[] = []
+  let current = model
+  while (isObject(current) && levels.length <= RENDER_LIMITS.maxDepth) {
+    levels.push(current)
+    current = current.model
+  }
+  return levels
+}
+
+const entries = (collection: unknown): unknown[] =>
+  Array.isArray(collection)
+    ? collection
+    : isObject(collection)
+      ? Object.values(collection)
+      : []
+
+/** Position and size of a v4 node (`position`, `width`) or v2/v3 element (`bounds`). */
+function boxOf(item: Record<string, unknown>) {
+  const source = isObject(item.bounds) ? item.bounds : item
+  const at = isObject(item.position) ? item.position : source
+  return {
+    x: isNumber(at.x) ? at.x : undefined,
+    y: isNumber(at.y) ? at.y : undefined,
+    width: isNumber(source.width) ? source.width : undefined,
+    height: isNumber(source.height) ? source.height : undefined,
+  }
+}
+
+/**
+ * Cheap, shape-agnostic checks over the whole payload, followed by count and
+ * geometry checks on every level the importer may read the model from.
  */
 export function assertRenderableModel(model: unknown): void {
-  const stack: Array<{ value: unknown; depth: number }> = [
-    { value: model, depth: 0 },
-  ]
-  let seen = 0
+  // The value budget is enforced as children are queued, so a huge array is
+  // rejected after at most `maxValues` entries instead of being copied whole.
+  const stack: Array<{ value: unknown; depth: number }> = []
+  let queued = 0
+  const enqueue = (value: unknown, depth: number) => {
+    if (++queued > RENDER_LIMITS.maxValues) tooLarge("too many values")
+    stack.push({ value, depth })
+  }
+  enqueue(model, 0)
   while (stack.length > 0) {
     const { value, depth } = stack.pop()!
-    if (++seen > RENDER_LIMITS.maxValues) tooLarge("too many values")
     if (typeof value === "string") {
       if (value.length > RENDER_LIMITS.maxStringLength) {
         tooLarge("a text value is too long")
       }
     } else if (typeof value === "object" && value !== null) {
       if (depth >= RENDER_LIMITS.maxDepth) tooLarge("nested too deeply")
-      const children = Array.isArray(value) ? value : Object.values(value)
-      for (const child of children)
-        stack.push({ value: child, depth: depth + 1 })
-    }
-  }
-
-  if (!isObject(model)) return
-  const { nodes, edges } = model
-  if (Array.isArray(edges) && edges.length > RENDER_LIMITS.maxEdges) {
-    tooLarge(`more than ${RENDER_LIMITS.maxEdges} edges`)
-  }
-  if (!Array.isArray(nodes)) return
-  if (nodes.length > RENDER_LIMITS.maxNodes) {
-    tooLarge(`more than ${RENDER_LIMITS.maxNodes} nodes`)
-  }
-
-  let minX = Infinity
-  let minY = Infinity
-  let maxX = -Infinity
-  let maxY = -Infinity
-  for (const node of nodes) {
-    if (!isObject(node)) continue
-    const { width, height, position } = node
-    for (const size of [width, height]) {
-      if (typeof size === "number" && size > RENDER_LIMITS.maxNodeSize) {
-        tooLarge(
-          `a node is wider or taller than ${RENDER_LIMITS.maxNodeSize}px`
-        )
+      if (Array.isArray(value)) {
+        for (const child of value) enqueue(child, depth + 1)
+      } else {
+        for (const key in value) {
+          enqueue((value as Record<string, unknown>)[key], depth + 1)
+        }
       }
     }
-    if (isObject(position)) {
-      const { x, y } = position
-      if (typeof x === "number" && Number.isFinite(x)) {
+  }
+
+  for (const level of modelLevels(model)) {
+    const edges = level.edges ?? level.relationships
+    if (entries(edges).length > RENDER_LIMITS.maxEdges) {
+      tooLarge(`more than ${RENDER_LIMITS.maxEdges} edges`)
+    }
+    const nodes = entries(level.nodes ?? level.elements)
+    if (nodes.length > RENDER_LIMITS.maxNodes) {
+      tooLarge(`more than ${RENDER_LIMITS.maxNodes} nodes`)
+    }
+
+    let minX = Infinity
+    let minY = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
+    for (const node of nodes) {
+      if (!isObject(node)) continue
+      const { x, y, width, height } = boxOf(node)
+      for (const size of [width, height]) {
+        if (size !== undefined && size > RENDER_LIMITS.maxNodeSize) {
+          tooLarge(
+            `a node is wider or taller than ${RENDER_LIMITS.maxNodeSize}px`
+          )
+        }
+      }
+      if (x !== undefined) {
         minX = Math.min(minX, x)
-        maxX = Math.max(maxX, x + (typeof width === "number" ? width : 0))
+        maxX = Math.max(maxX, x + (width ?? 0))
       }
-      if (typeof y === "number" && Number.isFinite(y)) {
+      if (y !== undefined) {
         minY = Math.min(minY, y)
-        maxY = Math.max(maxY, y + (typeof height === "number" ? height : 0))
+        maxY = Math.max(maxY, y + (height ?? 0))
       }
     }
-  }
-  if (
-    maxX - minX > RENDER_LIMITS.maxExtent ||
-    maxY - minY > RENDER_LIMITS.maxExtent
-  ) {
-    tooLarge(`the diagram spans more than ${RENDER_LIMITS.maxExtent}px`)
+    if (
+      maxX - minX > RENDER_LIMITS.maxExtent ||
+      maxY - minY > RENDER_LIMITS.maxExtent
+    ) {
+      tooLarge(`the diagram spans more than ${RENDER_LIMITS.maxExtent}px`)
+    }
   }
 }
