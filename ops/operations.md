@@ -57,6 +57,21 @@ runs `FLUSHDB` after every test — use a throwaway instance).
 | `VERSION_TTL_SECONDS`           | `10454400`               | Version body+meta TTL (121 d)              |
 | `AUTO_VERSION_INTERVAL_SECONDS` | `1800`                   | Marker TTL = auto-version cadence (30 min) |
 
+### Deployment limits (`docker/compose.app.yml`)
+
+Read by Compose when the app stack is deployed; all optional.
+
+| Variable                                          | Default   | Purpose                                                       |
+| ------------------------------------------------- | --------- | ------------------------------------------------------------- |
+| `SERVER_MEM_LIMIT`                                | `4g`      | Server container memory (the render pool sizes itself to it)  |
+| `SERVER_PIDS_LIMIT`                               | `1024`    | Server container process/thread cap                           |
+| `CONVERTER_RATE_AVERAGE` / `CONVERTER_RATE_BURST` | `20`/`60` | Converter requests per second per client IP (sustained/burst) |
+| `CONVERTER_MAX_INFLIGHT`                          | `16`      | Concurrent converter requests per client IP                   |
+| `DIAGRAM_CREATE_RATE_AVERAGE` / `…_BURST`         | `10`/`50` | Diagram creations per second per client IP                    |
+
+A single integration (for example an LMS) that renders in large bursts from one
+address may need `CONVERTER_RATE_*` raised.
+
 ## Durability
 
 Valkey (`docker/compose.db.yml`) is configured with:

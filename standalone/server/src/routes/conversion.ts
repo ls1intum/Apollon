@@ -8,6 +8,7 @@ import {
 import { Errors } from "../http/errors.js"
 import type { ConversionFormat } from "../workers/conversion-worker-thread.js"
 import { SERVER_VERSION } from "../version.js"
+import { assertRenderableModel } from "../services/render-limits.js"
 
 interface Deps {
   /**
@@ -41,6 +42,10 @@ export function mountConversionRoutes({ getResource }: Deps): Hono<AppEnv> {
   const router = new Hono<AppEnv>()
 
   const convert = (format: ConversionFormat) => async (c: Context<AppEnv>) => {
+    const contentType = c.req.header("content-type")?.split(";")[0]?.trim()
+    if (contentType?.toLowerCase() !== "application/json") {
+      throw Errors.unsupportedMediaType()
+    }
     let body: unknown
     try {
       body = await c.req.json()
@@ -51,6 +56,8 @@ export function mountConversionRoutes({ getResource }: Deps): Hono<AppEnv> {
     if (!model) {
       return c.json({ error: "Model must be defined!" }, 400)
     }
+    // Reject oversized or implausible models before they take a queue slot.
+    assertRenderableModel(model)
 
     const scale =
       format === "png"
@@ -60,6 +67,10 @@ export function mountConversionRoutes({ getResource }: Deps): Hono<AppEnv> {
     try {
       const { mime, data } = await getResource().render(format, model, scale)
       c.header("content-type", mime)
+      // The result is a download, never a page: keep browsers from sniffing it
+      // into something else or giving it any capabilities.
+      c.header("x-content-type-options", "nosniff")
+      c.header("content-security-policy", "default-src 'none'; sandbox")
       // The worker hands back a Node `Buffer` (a `Uint8Array`) or a string;
       // both are valid Response bodies at runtime, but Hono's `c.body` Data
       // type wants `Uint8Array<ArrayBuffer>`, so widen the Buffer's nominal

@@ -32,7 +32,7 @@ the API without self-hosting.
 
 ## Request
 
-`Content-Type: application/json` is required. Send the
+`Content-Type: application/json` is required (anything else gets `415`). Send the
 [Apollon model](./model-contract) either as the whole body or wrapped under a
 `model` key — both are accepted:
 
@@ -80,14 +80,15 @@ curl -X POST http://localhost:8000/api/converter/pdf \
 
 ## Status codes
 
-| Status | When                                                                            |
-| ------ | ------------------------------------------------------------------------------- |
-| `200`  | success — the body is the rendered file                                         |
-| `400`  | no model in the request body                                                    |
-| `413`  | request body exceeds the size limit (`BODY_TOO_LARGE`)                          |
-| `422`  | a node is missing valid geometry, e.g. width/height (`INVALID_PARAMS`)          |
-| `500`  | the worker could not render the model, e.g. an unsupported format (`INTERNAL`)  |
-| `503`  | the render pipeline is busy / queue full (`RENDERER_BUSY`) — retry with backoff |
+| Status | When                                                                             |
+| ------ | -------------------------------------------------------------------------------- |
+| `200`  | success — the body is the rendered file                                          |
+| `400`  | no model in the request body                                                     |
+| `413`  | request body exceeds the size limit (`BODY_TOO_LARGE`)                           |
+| `415`  | the request is not `application/json` (`UNSUPPORTED_MEDIA_TYPE`)                 |
+| `422`  | a node is missing valid geometry, or the diagram is too large (`INVALID_PARAMS`) |
+| `500`  | the worker could not render the model, e.g. an unsupported format (`INTERNAL`)   |
+| `503`  | the render pipeline is busy / queue full (`RENDERER_BUSY`) — retry with backoff  |
 
 Most errors return the server's standard JSON body —
 `{ "error": "<CODE>", "message": "…", "requestId": "…" }`. A `503` additionally
@@ -105,14 +106,22 @@ sheds excess load with `503` + `Retry-After`, and recycles workers to bound
 memory. Every value below has a derived default; override only to constrain a
 shared host.
 
-| Variable                             | Default                 | Meaning                                          |
-| ------------------------------------ | ----------------------- | ------------------------------------------------ |
-| `MAX_SNAPSHOT_BYTES`                 | `5242880` (5 MiB)       | max request body size                            |
-| `CONVERTER_POOL_MAX`                 | _calibrated_            | max render workers (`min(cores−1, memBudget)`)   |
-| `CONVERTER_POOL_MIN`                 | `1`                     | always-warm workers                              |
-| `CONVERTER_MAX_QUEUE_LENGTH`         | `8 × poolMax`           | queued requests before `503`                     |
-| `CONVERTER_MAX_QUEUE_WAIT_MS`        | `10000`                 | drop a job that has waited longer (it's a ghost) |
-| `CONVERTER_TIMEOUT_{SVG,PNG,PDF}_MS` | `10000`/`15000`/`30000` | per-format render deadline                       |
+| Variable                             | Default                 | Meaning                                                  |
+| ------------------------------------ | ----------------------- | -------------------------------------------------------- |
+| `MAX_SNAPSHOT_BYTES`                 | `5242880` (5 MiB)       | max request body size                                    |
+| `CONVERTER_MAX_PIXELS`               | `40000000`              | largest rendered area (px²); PNG scale is lowered to fit |
+| `CONVERTER_POOL_MAX`                 | _calibrated_            | max render workers (`min(cores−1, memBudget)`)           |
+| `CONVERTER_POOL_MIN`                 | `1`                     | always-warm workers                                      |
+| `CONVERTER_MAX_QUEUE_LENGTH`         | `8 × poolMax`           | queued requests before `503`                             |
+| `CONVERTER_MAX_QUEUE_WAIT_MS`        | `10000`                 | drop a job that has waited longer (it's a ghost)         |
+| `CONVERTER_TIMEOUT_{SVG,PNG,PDF}_MS` | `10000`/`15000`/`30000` | per-format render deadline                               |
+
+Models are checked before they are queued: up to 1,000 nodes, 2,000 edges, 32
+levels of nesting, 100,000 characters per text value, nodes up to 20,000 px per
+side, and a diagram spanning at most 50,000 px per axis. A larger diagram gets
+a `422` with a message saying what was exceeded. A PNG whose pixels would exceed
+`CONVERTER_MAX_PIXELS` at the requested `scale` is rendered at a lower scale
+instead.
 
 The embed surface additionally serves identical revisions from an in-process
 render cache with single-flight, so a fan-out of viewers (e.g. GitHub Camo)

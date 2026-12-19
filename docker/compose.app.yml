@@ -82,6 +82,10 @@ services:
       - "${APOLLON_ERASURE_DIR:-/opt/apollon/erasures}:/erasures"
     networks:
       - apollon-network
+    # Bound what the render workers and WebSocket relay can take from the host.
+    # The converter sizes its worker pool from this memory limit.
+    mem_limit: ${SERVER_MEM_LIMIT:-4g}
+    pids_limit: ${SERVER_PIDS_LIMIT:-1024}
     read_only: true
     tmpfs:
       - /tmp:noexec,nosuid,size=64m
@@ -92,6 +96,36 @@ services:
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=apollon-network"
+      # Per-client request limits (by source IP) for the two endpoints that do
+      # real work per request: rendering and diagram creation. Generous by
+      # default; tune with the CONVERTER_* / DIAGRAM_CREATE_* variables.
+      # Every middleware names its source criterion: Traefik's inflightreq
+      # otherwise counts all clients together (verified on v3.8.2), which would
+      # turn the per-client figure into a global one.
+      - "traefik.http.middlewares.converter-rate.ratelimit.average=${CONVERTER_RATE_AVERAGE:-20}"
+      - "traefik.http.middlewares.converter-rate.ratelimit.period=1s"
+      - "traefik.http.middlewares.converter-rate.ratelimit.burst=${CONVERTER_RATE_BURST:-60}"
+      - "traefik.http.middlewares.converter-rate.ratelimit.sourcecriterion.ipstrategy.depth=0"
+      - "traefik.http.middlewares.converter-inflight.inflightreq.amount=${CONVERTER_MAX_INFLIGHT:-16}"
+      - "traefik.http.middlewares.converter-inflight.inflightreq.sourcecriterion.ipstrategy.depth=0"
+      - "traefik.http.middlewares.diagram-create-rate.ratelimit.average=${DIAGRAM_CREATE_RATE_AVERAGE:-10}"
+      - "traefik.http.middlewares.diagram-create-rate.ratelimit.period=1s"
+      - "traefik.http.middlewares.diagram-create-rate.ratelimit.burst=${DIAGRAM_CREATE_RATE_BURST:-50}"
+      - "traefik.http.middlewares.diagram-create-rate.ratelimit.sourcecriterion.ipstrategy.depth=0"
+      - "traefik.http.routers.https-server-converter.entryPoints=https"
+      - "traefik.http.routers.https-server-converter.middlewares=secure-headers,converter-rate,converter-inflight"
+      - "traefik.http.routers.https-server-converter.rule=Host(`${APP_HOSTNAME}`) && PathPrefix(`/api/converter`)"
+      - "traefik.http.routers.https-server-converter.service=https-server-api"
+      - "traefik.http.routers.https-server-converter.tls=true"
+      - "traefik.http.routers.https-server-converter.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.https-server-converter.priority=30"
+      - "traefik.http.routers.https-server-create.entryPoints=https"
+      - "traefik.http.routers.https-server-create.middlewares=secure-headers,diagram-create-rate"
+      - "traefik.http.routers.https-server-create.rule=Host(`${APP_HOSTNAME}`) && Method(`POST`) && Path(`/api/diagrams`)"
+      - "traefik.http.routers.https-server-create.service=https-server-api"
+      - "traefik.http.routers.https-server-create.tls=true"
+      - "traefik.http.routers.https-server-create.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.https-server-create.priority=30"
       # HTTP API: /api (no stripprefix — server mounts routes under /api internally)
       - "traefik.http.routers.http-server-api.entryPoints=http"
       - "traefik.http.routers.http-server-api.middlewares=redirect-to-https"
