@@ -23,6 +23,24 @@ type WorkerMessage =
 
 export class QueueFullError extends Error {}
 
+/**
+ * The renderer needs nothing from the server's environment (no database URL, no
+ * signing key), so hand it only what it reads: the runtime mode and the render
+ * limits the worker enforces itself. Add a variable here when the worker starts
+ * reading one, or an operator's override is silently ignored there.
+ */
+export function workerEnv(
+  env: NodeJS.ProcessEnv = process.env
+): Record<string, string> {
+  const out: Record<string, string> = {
+    NODE_ENV: env.NODE_ENV ?? "production",
+  }
+  if (env.CONVERTER_MAX_PIXELS !== undefined) {
+    out.CONVERTER_MAX_PIXELS = env.CONVERTER_MAX_PIXELS
+  }
+  return out
+}
+
 /** Approx resident memory of one warm worker on top of its heap cap (JSDOM). */
 const PER_WORKER_MB_BASE = 80
 /** A worker rendering longer than its format's deadline is treated as hung. */
@@ -145,9 +163,7 @@ export class ConversionResource {
           : "../workers/conversion-worker-thread.js"
       )
     return new Worker(workerPath, {
-      // The renderer needs nothing from the server's environment (no database
-      // URL, no signing key), so hand it only what the runtime itself reads.
-      env: { NODE_ENV: process.env.NODE_ENV ?? "production" },
+      env: workerEnv(),
       resourceLimits: {
         maxOldGenerationSizeMb: this.workerMaxOldGenerationMb,
         stackSizeMb: this.workerStackMb,
