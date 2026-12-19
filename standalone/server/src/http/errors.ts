@@ -25,6 +25,8 @@ export const Errors = {
   // body-parser path produced.
   bodyTooLarge: (msg = "Request body exceeds the configured size limit") =>
     new ApiError(413, "BODY_TOO_LARGE", msg),
+  unsupportedMediaType: (msg = "Content-Type must be application/json") =>
+    new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", msg),
   notFound: (msg = "Not found") => new ApiError(404, "NOT_FOUND", msg),
   noHead: (msg = "Diagram does not exist") => new ApiError(404, "NO_HEAD", msg),
   revisionMismatch: (currentHeadRev: number) =>

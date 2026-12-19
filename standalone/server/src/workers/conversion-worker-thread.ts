@@ -9,6 +9,8 @@ import { Canvas, loadImage } from "canvas"
 import type { UMLModel } from "@tumaet/apollon"
 import { ConversionService } from "../services/conversion-service.js"
 import { INTER_FACES, interFacePath } from "./interFonts.js"
+import { InvalidModelGeometryError } from "../services/node-geometry.js"
+import { RENDER_LIMITS } from "../services/render-limits.js"
 
 export type ConversionFormat = "svg" | "png" | "pdf"
 
@@ -83,14 +85,28 @@ async function render(
 ): Promise<{ mime: string; data: string | Uint8Array }> {
   const { svg, clip } = await service.convertToSvg(model)
 
+  // Bound the output size: a diagram spanning an enormous area would otherwise
+  // allocate a matching bitmap or page. Reported as a 422 via the geometry code.
+  const area = clip.width * clip.height
+  if (!Number.isFinite(area) || area > RENDER_LIMITS.maxPixels) {
+    throw new InvalidModelGeometryError(
+      `Diagram is too large to render (${Math.ceil(clip.width)}×${Math.ceil(clip.height)}px).`
+    )
+  }
+
   if (format === "svg") {
     return { mime: "image/svg+xml", data: svg }
   }
 
   if (format === "png") {
-    const factor = Number.isFinite(scale)
+    const requested = Number.isFinite(scale)
       ? Math.min(PNG_MAX_SCALE, Math.max(PNG_MIN_SCALE, scale as number))
       : PNG_DEFAULT_SCALE
+    // Lower the scale rather than fail when the bitmap would exceed the cap.
+    const factor =
+      area > 0
+        ? Math.min(requested, Math.sqrt(RENDER_LIMITS.maxPixels / area))
+        : requested
     const width = Math.ceil(clip.width * factor)
     const height = Math.ceil(clip.height * factor)
     const image = await loadImage(
