@@ -156,7 +156,7 @@
     "react": "catalog:",
     "react-dom": "catalog:",
     "size-limit": "catalog:",
-    "subset-font": "2.9.0",
+    "subset-font": "2.10.0",
     "typescript": "catalog:",
     "typescript-eslint": "catalog:",
     "typescript-json-schema": "0.68.0",
