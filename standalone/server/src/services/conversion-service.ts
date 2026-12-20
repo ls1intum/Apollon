@@ -120,13 +120,16 @@ export class ConversionService {
     }
   }
 
-  convertToSvg = async (model: UMLModel): Promise<SVG> => {
+  prepareModel(model: UMLModel): UMLModel {
     const imported = importDiagram(model)
     // Fail loud on corrupt geometry rather than fabricate a wrong-sized box in a
     // graded export (relayed to a 422 via the worker — see conversion-resource).
     assertValidNodeGeometry(imported)
-    const normalizedModel = this.normalizeModelForServerRender(imported)
+    return this.normalizeModelForServerRender(imported)
+  }
 
+  convertToSvg = async (model: UMLModel, embedFonts = true): Promise<SVG> => {
+    const normalizedModel = this.prepareModel(model)
     // Integrity signal for grading: text outside the bundled Latin Inter renders
     // in a fallback face and may not match the student's editor. Surface it so a
     // grader can review such a submission rather than trust a divergent image.
@@ -141,6 +144,8 @@ export class ConversionService {
 
     const svgExport = (await ApollonEditor.exportModelAsSvg(normalizedModel, {
       svgMode: "compat",
+      headless: true,
+      embedFonts,
     })) as SVG
 
     if (

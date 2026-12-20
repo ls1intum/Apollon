@@ -1,5 +1,6 @@
 import { AssessmentSelectableWrapper } from "@/components/wrapper/AssessmentSelectableWrapper"
 import { FeedbackDropzone } from "@/components/wrapper/FeedbackDropzone"
+import { HeadlessExportContext } from "@/export/headless"
 import { useDiagramModifiable } from "@/hooks/useDiagramModifiable"
 import { useMetadataStore } from "@/store/context"
 import {
@@ -15,7 +16,7 @@ import {
   useStore,
   useUpdateNodeInternals,
 } from "@xyflow/react"
-import { type CSSProperties, useEffect, useMemo } from "react"
+import { type CSSProperties, use, useEffect, useMemo } from "react"
 import { useShallow } from "zustand/shallow"
 
 // Handle IDs label the 9 connection points distributed across each side. The
@@ -118,7 +119,14 @@ interface Props {
   isConnectableEnd?: boolean
 }
 
-export function DefaultNodeWrapper({
+export function DefaultNodeWrapper(props: Props) {
+  // The headless caller supplies handle geometry directly to React Flow.
+  // Keep the node artwork, without mounting selection or drop targets.
+  if (use(HeadlessExportContext)) return props.children
+  return <InteractiveNodeWrapper {...props} />
+}
+
+function InteractiveNodeWrapper({
   elementId,
   children,
   hiddenHandles = [],

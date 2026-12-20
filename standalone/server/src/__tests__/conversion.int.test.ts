@@ -178,6 +178,65 @@ describe("POST /api/converter", () => {
     )
   })
 
+  it("negotiates SVG compression and preserves the standalone font data by default", async () => {
+    const download = (encoding: string, query = "") =>
+      request(app)
+        .post("/api/converter/svg" + query)
+        .set("Accept-Encoding", encoding)
+        .send(loadModel())
+        .buffer(true)
+        .parse(collectBinary)
+        .expect(200)
+    const full = await download("gzip;q=0, identity")
+    const compressed = await download("gzip")
+    expect(full.headers["content-encoding"]).toBeUndefined()
+    expect(full.headers.vary).toMatch(/Accept-Encoding/i)
+    expect(compressed.headers["content-encoding"]).toBe("gzip")
+    expect(asBuffer(compressed).equals(asBuffer(full))).toBe(true)
+    expect(asBuffer(full).toString()).toContain("@font-face")
+    const compact = await download("identity", "?embedFonts=false")
+    const svg = asBuffer(compact).toString()
+    expect(svg).not.toContain("@font-face")
+    expect(svg).toContain("Animal")
+    expect(svg).toContain("edge-inheritance-dog-animal")
+    expect(svg).toBe(
+      asBuffer(full)
+        .toString()
+        .replace(/<style[^>]*>\s*@font-face[\s\S]*?<\/style>/, "")
+    )
+    expect(asBuffer(await download("identity")).equals(asBuffer(full))).toBe(
+      true
+    )
+  })
+
+  it.each(["svg", "pdf", "png"])(
+    "renders each identical %s request independently",
+    async (format) => {
+      let renders = 0
+      const resource = {
+        render: async () => ({ mime: "text/plain", data: String(++renders) }),
+      } as unknown as ConversionResource
+      const api = buildApp({
+        config: loadConfig(),
+        redis: await getRedis(),
+        autoLogging: false,
+        conversionResource: resource,
+      })
+      const model = loadModel()
+      const convert = () =>
+        request(api)
+          .post("/api/converter/" + format)
+          .send(model)
+          .expect(200)
+      const pair = await Promise.all([convert(), convert()])
+      const results = [...pair, await convert()]
+      expect(results.map((res) => res.text).sort()).toEqual(["1", "2", "3"])
+      for (const res of results) {
+        expect(res.headers["cache-control"]).toBe("no-store")
+      }
+    }
+  )
+
   it("returns png for a valid model", async () => {
     const res = await request(app)
       .post("/api/converter/png")

@@ -1,13 +1,50 @@
-import { describe, it, expect, beforeEach } from "vitest"
-import { __testing } from "@/utils/exportUtils"
+import { describe, it, expect, beforeEach, vi } from "vitest"
+import { __testing, getSVG } from "@/utils/exportUtils"
+
+it("normalizes styled text and cumulative baselines without rescanning the SVG for each step", () => {
+  const container = document.createElement("div")
+  container.innerHTML = `<div class="react-flow__viewport">
+    <div class="react-flow__node">
+      <svg color="var(--apollon-primary)">
+        <text y="20" style="fill: currentColor; font-size: 20px" dominant-baseline="middle">
+          <tspan style="font-size: 50%" dy="-4">var(label)</tspan>
+          <tspan dy="15">Class</tspan>
+        </text>
+      </svg>
+    </div>
+  </div>`
+  const queries = vi.spyOn(Element.prototype, "querySelectorAll")
+  try {
+    const svg = getSVG(
+      container,
+      { x: 0, y: 0, width: 120, height: 60 },
+      {
+        svgMode: "compat",
+      }
+    )
+    const doc = new DOMParser().parseFromString(svg, "image/svg+xml")
+    expect(doc.querySelector("text")?.getAttribute("fill")).toBe("#3e8acc")
+    const [label, name] = doc.querySelectorAll("tspan")
+    expect(label.textContent).toBe("var(label)")
+    expect(label.getAttribute("font-size")).toBe("10px")
+    expect(label.getAttribute("y")).toBe("18.5")
+    expect(name.getAttribute("y")).toBe("36")
+    expect(doc.querySelector("[dy], [dominant-baseline]")).toBeNull()
+    for (const tag of ["text", "tspan"]) {
+      expect(
+        queries.mock.calls.filter(([selector]) => selector === tag).length
+      ).toBeLessThanOrEqual(1)
+    }
+  } finally {
+    queries.mockRestore()
+  }
+})
 
 const {
   extractPathPoints,
   extractStyles,
   resolveCSSVariable,
-  replaceCSSVariables,
-  convertStyleToAttributes,
-  removeMarkerElements,
+  normalizeCompatSvg,
   mergeBounds,
   getNodeOverflowBoundsFromDOM,
 } = __testing
@@ -197,7 +234,7 @@ describe("replaceCSSVariables", () => {
     rect.setAttribute("fill", "var(--apollon-primary)")
     svg.appendChild(rect)
 
-    replaceCSSVariables(svg)
+    normalizeCompatSvg(svg)
     expect(rect.getAttribute("fill")).toBe("#3e8acc")
   })
 
@@ -206,7 +243,7 @@ describe("replaceCSSVariables", () => {
     path.setAttribute("stroke", "var(--apollon-foreground)")
     svg.appendChild(path)
 
-    replaceCSSVariables(svg)
+    normalizeCompatSvg(svg)
     expect(path.getAttribute("stroke")).toBe("#000000")
   })
 
@@ -215,7 +252,7 @@ describe("replaceCSSVariables", () => {
     rect.setAttribute("fill", "currentColor")
     svg.appendChild(rect)
 
-    replaceCSSVariables(svg)
+    normalizeCompatSvg(svg)
     // Default inherited color is STROKE_COLOR (#000000)
     expect(rect.getAttribute("fill")).toBe("#000000")
   })
@@ -228,7 +265,7 @@ describe("replaceCSSVariables", () => {
     g.appendChild(rect)
     svg.appendChild(g)
 
-    replaceCSSVariables(svg)
+    normalizeCompatSvg(svg)
     expect(rect.getAttribute("fill")).toBe("#ff0000")
   })
 
@@ -237,7 +274,7 @@ describe("replaceCSSVariables", () => {
     path.setAttribute("fill", "context-stroke")
     svg.appendChild(path)
 
-    replaceCSSVariables(svg)
+    normalizeCompatSvg(svg)
     expect(path.getAttribute("fill")).toBe("#000000")
   })
 
@@ -246,7 +283,7 @@ describe("replaceCSSVariables", () => {
     path.setAttribute("stroke", "context-fill")
     svg.appendChild(path)
 
-    replaceCSSVariables(svg)
+    normalizeCompatSvg(svg)
     expect(path.getAttribute("stroke")).toBe("#000000")
   })
 
@@ -255,7 +292,7 @@ describe("replaceCSSVariables", () => {
     text.setAttribute("font-family", "Inter, sans-serif")
     svg.appendChild(text)
 
-    replaceCSSVariables(svg)
+    normalizeCompatSvg(svg)
     expect(text.getAttribute("font-family")).toBe("Inter, sans-serif")
   })
 
@@ -264,7 +301,7 @@ describe("replaceCSSVariables", () => {
     text.setAttribute("font-size", "16")
     svg.appendChild(text)
 
-    replaceCSSVariables(svg)
+    normalizeCompatSvg(svg)
     expect(text.getAttribute("font-size")).toBe("16px")
   })
 
@@ -273,7 +310,7 @@ describe("replaceCSSVariables", () => {
     text.setAttribute("font-size", "16px")
     svg.appendChild(text)
 
-    replaceCSSVariables(svg)
+    normalizeCompatSvg(svg)
     expect(text.getAttribute("font-size")).toBe("16px")
   })
 
@@ -282,7 +319,7 @@ describe("replaceCSSVariables", () => {
     rect.setAttribute("pointer-events", "all")
     svg.appendChild(rect)
 
-    replaceCSSVariables(svg)
+    normalizeCompatSvg(svg)
     expect(rect.hasAttribute("pointer-events")).toBe(false)
   })
 
@@ -291,7 +328,7 @@ describe("replaceCSSVariables", () => {
     text.textContent = "variable var(x) usage"
     svg.appendChild(text)
 
-    replaceCSSVariables(svg)
+    normalizeCompatSvg(svg)
     expect(text.textContent).toBe("variable var(x) usage")
   })
 
@@ -304,7 +341,7 @@ describe("replaceCSSVariables", () => {
     g.appendChild(innerG)
     svg.appendChild(g)
 
-    replaceCSSVariables(svg)
+    normalizeCompatSvg(svg)
     expect(rect.getAttribute("fill")).toBe("#ffffff")
   })
 })
@@ -331,7 +368,7 @@ describe("swatch color export (issue #828)", () => {
     rect.setAttribute("stroke", "var(--apollon-swatch-red)")
     svg.appendChild(rect)
 
-    replaceCSSVariables(svg)
+    normalizeCompatSvg(svg)
     expect(rect.getAttribute("stroke")).toBe("#dc2626")
   })
 
@@ -340,7 +377,7 @@ describe("swatch color export (issue #828)", () => {
     rect.setAttribute("stroke", "#123456")
     svg.appendChild(rect)
 
-    replaceCSSVariables(svg)
+    normalizeCompatSvg(svg)
     expect(rect.getAttribute("stroke")).toBe("#123456")
   })
 })
@@ -353,7 +390,7 @@ describe("convertStyleToAttributes", () => {
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path")
     path.setAttribute("style", "stroke: #000; stroke-width: 2")
 
-    convertStyleToAttributes(path)
+    normalizeCompatSvg(path)
     expect(path.getAttribute("stroke")).toBe("#000")
     expect(path.getAttribute("stroke-width")).toBe("2")
     expect(path.hasAttribute("style")).toBe(false) // all style props promoted
@@ -363,7 +400,7 @@ describe("convertStyleToAttributes", () => {
     const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect")
     rect.setAttribute("style", "fill: red; fill-opacity: 0.5")
 
-    convertStyleToAttributes(rect)
+    normalizeCompatSvg(rect)
     expect(rect.getAttribute("fill")).toBe("red")
     expect(rect.getAttribute("fill-opacity")).toBe("0.5")
   })
@@ -372,7 +409,7 @@ describe("convertStyleToAttributes", () => {
     const elem = document.createElementNS("http://www.w3.org/2000/svg", "g")
     elem.setAttribute("style", "stroke: black; cursor: pointer")
 
-    convertStyleToAttributes(elem)
+    normalizeCompatSvg(elem)
     expect(elem.getAttribute("stroke")).toBe("black")
     expect(elem.getAttribute("style")).toBe("cursor: pointer")
   })
@@ -381,7 +418,7 @@ describe("convertStyleToAttributes", () => {
     const elem = document.createElementNS("http://www.w3.org/2000/svg", "rect")
     elem.setAttribute("style", "transition: all 0.3s; fill: blue")
 
-    convertStyleToAttributes(elem)
+    normalizeCompatSvg(elem)
     expect(elem.getAttribute("fill")).toBe("blue")
     // transition should be silently dropped
     expect(elem.hasAttribute("style")).toBe(false)
@@ -391,7 +428,7 @@ describe("convertStyleToAttributes", () => {
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path")
     path.setAttribute("style", "stroke-dasharray: 0")
 
-    convertStyleToAttributes(path)
+    normalizeCompatSvg(path)
     expect(path.hasAttribute("stroke-dasharray")).toBe(false)
   })
 
@@ -399,7 +436,7 @@ describe("convertStyleToAttributes", () => {
     const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect")
     rect.setAttribute("style", "opacity: 1")
 
-    convertStyleToAttributes(rect)
+    normalizeCompatSvg(rect)
     // opacity: 1 must be explicitly set as an attribute for non-browser SVG renderers
     // (resvg, Inkscape) that may not default to fully opaque, causing overlap artifacts
     expect(rect.hasAttribute("opacity")).toBe(true)
@@ -411,7 +448,7 @@ describe("convertStyleToAttributes", () => {
     path.setAttribute("stroke", "red")
     path.setAttribute("style", "stroke: blue")
 
-    convertStyleToAttributes(path)
+    normalizeCompatSvg(path)
     // Existing attribute takes precedence
     expect(path.getAttribute("stroke")).toBe("red")
   })
@@ -422,14 +459,14 @@ describe("convertStyleToAttributes", () => {
     rect.setAttribute("style", "fill: green")
     g.appendChild(rect)
 
-    convertStyleToAttributes(g)
+    normalizeCompatSvg(g)
     expect(rect.getAttribute("fill")).toBe("green")
   })
 
   it("handles element with no style attribute", () => {
     const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect")
     // Should not throw
-    convertStyleToAttributes(rect)
+    normalizeCompatSvg(rect)
     expect(rect.hasAttribute("style")).toBe(false)
   })
 })
@@ -449,7 +486,7 @@ describe("removeMarkerElements", () => {
     defs.appendChild(marker)
     svg.appendChild(defs)
 
-    removeMarkerElements(svg)
+    normalizeCompatSvg(svg)
     expect(svg.querySelectorAll("marker")).toHaveLength(0)
   })
 
@@ -459,7 +496,7 @@ describe("removeMarkerElements", () => {
     path.setAttribute("marker-start", "url(#arrow)")
     svg.appendChild(path)
 
-    removeMarkerElements(svg)
+    normalizeCompatSvg(svg)
     expect(path.hasAttribute("marker-start")).toBe(false)
   })
 
@@ -469,7 +506,7 @@ describe("removeMarkerElements", () => {
     path.setAttribute("marker-end", "url(#triangle)")
     svg.appendChild(path)
 
-    removeMarkerElements(svg)
+    normalizeCompatSvg(svg)
     expect(path.hasAttribute("marker-end")).toBe(false)
   })
 
@@ -479,7 +516,7 @@ describe("removeMarkerElements", () => {
     svg.appendChild(rect)
 
     // Should not throw
-    removeMarkerElements(svg)
+    normalizeCompatSvg(svg)
     expect(svg.querySelectorAll("rect")).toHaveLength(1)
   })
 })
@@ -667,7 +704,7 @@ describe("resolveRelativeFontSizes", () => {
     text.appendChild(tspan)
     svg.appendChild(text)
 
-    __testing.resolveRelativeFontSizes(svg)
+    normalizeCompatSvg(svg)
     expect(tspan.getAttribute("font-size")).toBe("13.6px")
   })
 
@@ -678,7 +715,7 @@ describe("resolveRelativeFontSizes", () => {
     text.appendChild(tspan)
     svg.appendChild(text)
 
-    __testing.resolveRelativeFontSizes(svg)
+    normalizeCompatSvg(svg)
     expect(tspan.getAttribute("font-size")).toBe("16px")
   })
 
@@ -689,7 +726,7 @@ describe("resolveRelativeFontSizes", () => {
     text.appendChild(tspan)
     svg.appendChild(text)
 
-    __testing.resolveRelativeFontSizes(svg)
+    normalizeCompatSvg(svg)
     expect(tspan.getAttribute("font-size")).toBe("8px") // 50% of the 16px default
   })
 
@@ -698,7 +735,7 @@ describe("resolveRelativeFontSizes", () => {
     const text = el("text", { "font-size": "13px" })
     svg.appendChild(text)
 
-    __testing.resolveRelativeFontSizes(svg)
+    normalizeCompatSvg(svg)
     expect(text.getAttribute("font-size")).toBe("13px")
   })
 })
@@ -716,7 +753,7 @@ describe("resolveTspanDy", () => {
     text.append(stereotype, name)
     svg.appendChild(text)
 
-    __testing.resolveTspanDy(svg)
+    normalizeCompatSvg(svg)
     expect(stereotype.getAttribute("y")).toBe("17")
     expect(stereotype.hasAttribute("dy")).toBe(false)
     expect(name.getAttribute("y")).toBe("35")
@@ -730,7 +767,7 @@ describe("resolveTspanDy", () => {
     text.appendChild(tspan)
     svg.appendChild(text)
 
-    __testing.resolveTspanDy(svg)
+    normalizeCompatSvg(svg)
     expect(tspan.hasAttribute("y")).toBe(false)
     expect(tspan.hasAttribute("dy")).toBe(false)
   })
@@ -750,7 +787,7 @@ describe("resolveDominantBaseline", () => {
     })
     svg.appendChild(text)
 
-    __testing.resolveDominantBaseline(svg)
+    normalizeCompatSvg(svg)
     expect(text.getAttribute("y")).toBe("104") // 100 + 0.25 * 16
     expect(text.hasAttribute("dominant-baseline")).toBe(false)
   })
@@ -764,7 +801,7 @@ describe("resolveDominantBaseline", () => {
     })
     svg.appendChild(text)
 
-    __testing.resolveDominantBaseline(svg)
+    normalizeCompatSvg(svg)
     expect(text.getAttribute("y")).toBe("60.5") // 50 + 0.75 * 14
     expect(text.hasAttribute("dominant-baseline")).toBe(false)
   })
@@ -777,7 +814,7 @@ describe("resolveDominantBaseline", () => {
     text.append(stereotype, name)
     svg.appendChild(text)
 
-    __testing.resolveDominantBaseline(svg)
+    normalizeCompatSvg(svg)
     expect(stereotype.getAttribute("y")).toBe("20.4") // 17 + 0.25 * 13.6
     expect(name.getAttribute("y")).toBe("39") // 35 + 0.25 * 16
   })
@@ -796,13 +833,13 @@ describe("resolveDominantBaseline", () => {
     text.appendChild(line)
     svg.appendChild(text)
 
-    __testing.resolveDominantBaseline(svg)
+    normalizeCompatSvg(svg)
     expect(line.getAttribute("y")).toBe("55.6")
     expect(text.hasAttribute("dominant-baseline")).toBe(false)
     expect(line.hasAttribute("dominant-baseline")).toBe(false)
 
     // The compat transform is safe to run again and cannot move the run twice.
-    __testing.resolveDominantBaseline(svg)
+    normalizeCompatSvg(svg)
     expect(line.getAttribute("y")).toBe("55.6")
   })
 
@@ -816,7 +853,7 @@ describe("resolveDominantBaseline", () => {
     text.appendChild(line)
     svg.appendChild(text)
 
-    __testing.resolveDominantBaseline(svg)
+    normalizeCompatSvg(svg)
     expect(line.getAttribute("y")).toBe("5")
     expect(line.hasAttribute("dominant-baseline")).toBe(false)
   })
@@ -826,7 +863,7 @@ describe("resolveDominantBaseline", () => {
     const text = el("text", { y: "10" })
     svg.appendChild(text)
 
-    __testing.resolveDominantBaseline(svg)
+    normalizeCompatSvg(svg)
     expect(text.getAttribute("y")).toBe("10")
   })
 })

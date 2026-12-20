@@ -4,6 +4,7 @@ import {
   useMetadataStore,
 } from "@/store/context"
 import { ApollonMode } from "@/typings"
+import { editorOnly } from "@/export/headless"
 import { useShallow } from "zustand/shallow"
 import { hasAssessmentToShow } from "@/utils/assessmentPresence"
 import {
@@ -359,11 +360,13 @@ interface PopoverManagerProps {
   type: PopoverType
 }
 
-export const PopoverManager = ({
+export const PopoverManager = editorOnly(InteractivePopoverManager)
+
+function InteractivePopoverManager({
   elementId,
   anchorEl,
   type,
-}: PopoverManagerProps) => {
+}: PopoverManagerProps) {
   const viewportCenter = useViewportCenter()
   const { nodes, getAssessment } = useDiagramStore(
     useShallow((state) => ({

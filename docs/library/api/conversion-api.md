@@ -11,9 +11,10 @@ image over HTTP: send it a model, get back an SVG, PNG, or PDF. You don't run a
 browser or the editor yourself, so it's a good fit when you already store models
 somewhere (an LMS, a grading pipeline) and just need a file.
 
-Each request renders the model with the same
-[headless renderer](./headless-rendering) the library uses, in a background
-worker; the PNG and PDF are drawn from that SVG. Its
+A background worker renders each request independently with the library’s
+[headless renderer](./headless-rendering). The converter sends
+`Cache-Control: no-store` on successful downloads and keeps no result cache.
+The worker draws PNG and PDF files from the SVG. The same
 [fidelity notes](./headless-rendering#fidelity-for-grading) apply here too.
 
 ## Endpoints
@@ -49,8 +50,14 @@ server's `CORS_ORIGIN` setting.
 
 ### SVG
 
+The default SVG includes the Inter fonts so it can travel with the diagram.
+Clients that already supply Inter can request `?embedFonts=false` to omit the
+font files while keeping the same geometry and resolved styles. Without Inter,
+the viewing application may substitute a font with different text widths.
+Use `curl --compressed` to negotiate compression and save the decoded SVG.
+
 ```bash
-curl -X POST http://localhost:8000/api/converter/svg \
+curl --compressed -X POST http://localhost:8000/api/converter/svg \
   -H 'Content-Type: application/json' \
   --data-binary @diagram.json \
   -o diagram.svg

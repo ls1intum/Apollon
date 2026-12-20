@@ -1,4 +1,5 @@
 import {
+  use,
   useState,
   useEffect,
   useCallback,
@@ -7,6 +8,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react"
 import { BaseEdge, Position, useStore } from "@xyflow/react"
+import { editorOnly, HeadlessExportContext } from "@/export/headless"
 import { useDiagramStore } from "@/store/context"
 import { ExtendedEdgeProps } from "./EdgeProps"
 import { CustomEdgeToolbar } from "@/components"
@@ -646,7 +648,7 @@ export const EdgeWaypointHandles = ({
  * their visible circles. Keeping the order here prevents use-case, syntax-tree,
  * and Petri-net edges from drifting into different hit-test behaviour.
  */
-export const StraightEdgeControls = ({
+const InteractiveStraightEdgeControls = ({
   route,
   interior,
   selectedWaypointIndex,
@@ -721,6 +723,8 @@ export const StraightEdgeControls = ({
   </>
 )
 
+export const StraightEdgeControls = editorOnly(InteractiveStraightEdgeControls)
+
 /**
  * The shared SVG body for every orthogonal (step-path) edge: the base path,
  * inline export markers, the interaction overlay, endpoint reconnect targets,
@@ -785,6 +789,8 @@ export const StepEdgeBody = ({
   ) => void
   children?: ReactNode
 }) => {
+  // Keep the measured overlay path for label placement even without controls.
+  const showControls = !use(HeadlessExportContext) && isDiagramModifiable
   return (
     <g className="edge-container">
       <BaseEdge
@@ -827,7 +833,7 @@ export const StepEdgeBody = ({
         style={{ opacity: isBendDragging ? 0 : 0.4 }}
       />
 
-      {isDiagramModifiable &&
+      {showControls &&
         allowMidpointDragging &&
         bendHandles
           .filter(
@@ -851,16 +857,18 @@ export const StepEdgeBody = ({
           bend handle overlap near a node, the later one wins the click, and it
           should be the endpoint: a mis-grabbed bend is undone by dragging it
           back, a mis-grabbed reconnect detaches the edge. */}
-      <EdgeEndpointMarkers
-        sourcePoint={sourcePoint}
-        targetPoint={targetPoint}
-        sourcePosition={sourcePosition}
-        targetPosition={targetPosition}
-        isDiagramModifiable={isDiagramModifiable}
-        canEditEndpoint={canEditEndpoint}
-        onEndpointPointerDown={handleEndpointPointerDown}
-        bendHandles={bendHandles}
-      />
+      {showControls && (
+        <EdgeEndpointMarkers
+          sourcePoint={sourcePoint}
+          targetPoint={targetPoint}
+          sourcePosition={sourcePosition}
+          targetPosition={targetPosition}
+          isDiagramModifiable={isDiagramModifiable}
+          canEditEndpoint={canEditEndpoint}
+          onEndpointPointerDown={handleEndpointPointerDown}
+          bendHandles={bendHandles}
+        />
+      )}
 
       {children}
     </g>

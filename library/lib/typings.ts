@@ -279,6 +279,13 @@ export type ExportOptions = {
    * - "compat": resolve CSS variables + inline attributes for PowerPoint/Inkscape
    */
   svgMode?: SvgExportMode
+  /** Omit embedded Inter files from compat SVGs when the host supplies the font. */
+  embedFonts?: boolean
+  /**
+   * For simulated DOMs with precomputed geometry, handles and registered fonts.
+   * Skip editor controls, layout CSS and simulated display frames.
+   */
+  headless?: boolean
 }
 
 export type SVG = {

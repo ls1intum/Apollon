@@ -11,6 +11,7 @@ import {
   useStore,
   type NodeResizerProps,
 } from "@xyflow/react"
+import { editorOnly } from "@/export/headless"
 
 // The drawn corner square (React Flow's own default is 5x5, too small to aim
 // at). `app.css` widens the ::before from this size to `--apollon-grab-target`,
@@ -57,7 +58,9 @@ const isAxisLocked = (min?: number, max?: number): boolean =>
  * Controls also require the node to be selected. Gating here rather than at the
  * call sites keeps every `isVisible={isDiagramModifiable}` site unchanged.
  */
-export function NodeResizer(props: NodeResizerProps) {
+export const NodeResizer = editorOnly(InteractiveNodeResizer)
+
+function InteractiveNodeResizer(props: NodeResizerProps) {
   const {
     isVisible = true,
     minWidth,

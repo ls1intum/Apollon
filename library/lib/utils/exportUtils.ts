@@ -214,15 +214,9 @@ export const getSVG = (
 
   // Process the SVG for compatibility with non-browser renderers
   if (svgMode === "compat") {
-    replaceCSSVariables(mainSVG)
-    convertStyleToAttributes(mainSVG)
-    ensureTextFontDefaults(mainSVG)
-    resolveRelativeFontSizes(mainSVG)
-    resolveTspanDy(mainSVG)
-    resolveDominantBaseline(mainSVG)
+    const underlined = normalizeCompatSvg(mainSVG)
     if (fontFaceCss) embedFontFaceCss(mainSVG, fontFaceCss)
-    removeMarkerElements(mainSVG)
-    replaceTextDecorationWithManualUnderline(mainSVG)
+    replaceTextDecorationWithManualUnderline(mainSVG, underlined)
   }
 
   return mainSVG.outerHTML
@@ -1206,82 +1200,90 @@ function resolveCurrentColor(
 }
 
 /**
- * Replace CSS variables and currentColor in all attributes of an element tree.
- *
- * @param node - The DOM node to process
- * @param inheritedColor - The inherited 'currentColor' value from parent elements
+ * Normalize the cloned SVG in one depth-first traversal. Color and size flow
+ * down from the parent. Position text on the way back up, once every run has
+ * its final font size. Leave user text (including literal "var(") untouched.
  */
-function replaceCSSVariables(
-  node: Element | ChildNode,
-  inheritedColor: string = STROKE_COLOR,
-  cssVarMap?: CSSVariableMap
-): void {
-  if (node.nodeType === Node.ELEMENT_NODE) {
-    const element = node as Element
+function normalizeCompatSvg(root: Element): Element[] {
+  const underlined: Element[] = []
 
-    // First, resolve the 'color' attribute if present (for currentColor inheritance)
-    const currentColor = resolveCurrentColor(element, inheritedColor, cssVarMap)
+  function visit(
+    element: Element,
+    inheritedColor: string,
+    inheritedPx: number,
+    parentRuns?: Element[]
+  ) {
+    const color = resolveCurrentColor(element, inheritedColor)
+    resolveAttributes(element, color)
+    convertStyleToAttributes(element)
 
-    // If element has a color attribute, resolve it first
-    const colorAttr = element.getAttribute("color")
-    if (colorAttr) {
-      const resolvedColor = resolveCSSVariable(colorAttr, cssVarMap)
-      if (resolvedColor !== colorAttr) {
-        element.setAttribute("color", resolvedColor)
+    const isText = element.localName === "text"
+    if (isText) {
+      for (const [attr, value] of TEXT_FONT_DEFAULTS) {
+        if (!element.hasAttribute(attr)) element.setAttribute(attr, value)
+      }
+      if (element.getAttribute("text-decoration") === "underline") {
+        underlined.push(element)
       }
     }
 
-    // Process all attributes (including 'style')
-    element.getAttributeNames().forEach((attr) => {
-      const attrValue = element.getAttribute(attr)
-      if (!attrValue) return
+    const fontSize = resolveFontSize(element, inheritedPx)
+    const runs = isText ? [] : parentRuns
+    if (element.localName === "tspan") runs?.push(element)
 
-      // Resolve CSS variables first
-      let resolvedValue = resolveCSSVariable(attrValue, cssVarMap)
+    let child = element.firstElementChild
+    while (child) {
+      const next = child.nextElementSibling
+      // Only inline arrow shapes are portable to PowerPoint and Keynote.
+      if (child.localName === "marker") child.remove()
+      else visit(child, color, fontSize, runs)
+      child = next
+    }
 
-      // Resolve 'currentColor' keyword
-      if (resolvedValue === "currentColor") {
-        resolvedValue = currentColor
-      } else if (resolvedValue.includes("currentColor")) {
-        resolvedValue = resolvedValue.replace(/currentColor/gi, currentColor)
-      }
-
-      // Resolve SVG2 context-stroke and context-fill (not supported by Inkscape/external renderers)
-      // These are used in markers to inherit stroke/fill from the referencing element
-      if (
-        resolvedValue === "context-stroke" ||
-        resolvedValue === "context-fill"
-      ) {
-        resolvedValue = currentColor
-      }
-
-      // Normalize font-size to always have px units
-      // Some renderers interpret unitless values differently (px vs pt)
-      if (attr === "font-size" || attr === "fontSize") {
-        // Check if it's a unitless number
-        if (/^\d+(\.\d+)?$/.test(resolvedValue)) {
-          resolvedValue = `${resolvedValue}px`
-        }
-      }
-
-      // Remove CSS-only attributes not valid for external SVG renderers
-      if (attr === "pointer-events" || attr === "pointerEvents") {
-        element.removeAttribute(attr)
-        return // Skip setting the attribute
-      }
-
-      if (resolvedValue !== attrValue) {
-        element.setAttribute(attr, resolvedValue)
-      }
-    })
-
-    // Recursively process children, passing down the resolved color
-    Array.from(element.childNodes).forEach((child) =>
-      replaceCSSVariables(child, currentColor, cssVarMap)
-    )
+    if (isText && runs) {
+      resolveTspanDy(element, runs)
+      resolveDominantBaseline(element, runs)
+    }
   }
-  // Text nodes are not processed — CSS variables only appear in attribute values,
-  // and processing text content would corrupt user-authored labels containing "var(".
+
+  visit(root, STROKE_COLOR, DEFAULT_FONT_SIZE)
+  return underlined
+}
+
+function resolveAttributes(element: Element, currentColor: string): void {
+  for (const attr of element.getAttributeNames()) {
+    if (
+      attr === "marker-start" ||
+      attr === "marker-end" ||
+      attr === "pointer-events" ||
+      attr === "pointerEvents"
+    ) {
+      element.removeAttribute(attr)
+      continue
+    }
+
+    const value = element.getAttribute(attr)
+    if (!value) continue
+    let resolved = resolveCSSVariable(value)
+    if (
+      resolved === "currentColor" ||
+      resolved === "context-stroke" ||
+      resolved === "context-fill"
+    ) {
+      resolved = currentColor
+    } else if (resolved.includes("currentColor")) {
+      resolved = resolved.replace(/currentColor/gi, currentColor)
+    }
+
+    // Some renderers treat a unitless size as points instead of pixels.
+    if (
+      (attr === "font-size" || attr === "fontSize") &&
+      /^\d+(\.\d+)?$/.test(resolved)
+    ) {
+      resolved += "px"
+    }
+    if (resolved !== value) element.setAttribute(attr, resolved)
+  }
 }
 
 /**
@@ -1308,12 +1310,7 @@ const SVG_STYLE_TO_ATTRIBUTE = [
  * Convert inline style properties to direct SVG attributes for better compatibility.
  * PowerPoint and some other applications don't properly parse CSS in style attributes.
  */
-function convertStyleToAttributes(node: Element | ChildNode): void {
-  if (node.nodeType !== Node.ELEMENT_NODE) {
-    return
-  }
-
-  const element = node as Element
+function convertStyleToAttributes(element: Element): void {
   const styleAttr = element.getAttribute("style")
 
   if (styleAttr) {
@@ -1354,9 +1351,6 @@ function convertStyleToAttributes(node: Element | ChildNode): void {
       element.removeAttribute("style")
     }
   }
-
-  // Recursively process children
-  Array.from(element.childNodes).forEach(convertStyleToAttributes)
 }
 
 /**
@@ -1365,60 +1359,26 @@ function convertStyleToAttributes(node: Element | ChildNode): void {
  * ensuring non-browser SVG renderers (resvg, Inkscape, PowerPoint) render
  * text identically to what the user sees on screen.
  */
-const TEXT_FONT_DEFAULTS = {
+const TEXT_FONT_DEFAULTS = Object.entries({
   "font-size": `${DEFAULT_FONT_SIZE}px`,
   "font-weight": "400",
   "font-family": FONT_FAMILY,
-} as const
+})
 
-/**
- * Ensure all <text> elements have explicit font-size, font-weight, and font-family.
- *
- * In the browser, text inherits these from CSS (:root font-family, default font-size).
- * In exported SVGs opened in non-browser renderers, missing attributes cause text to
- * render with the renderer's own defaults (often Times New Roman at an arbitrary size).
- *
- * This pass runs AFTER convertStyleToAttributes so any font props already extracted
- * from inline styles are present as attributes.
- */
-function ensureTextFontDefaults(svg: Element): void {
-  svg.querySelectorAll("text").forEach((textEl) => {
-    for (const [attr, defaultValue] of Object.entries(TEXT_FONT_DEFAULTS)) {
-      if (!textEl.hasAttribute(attr)) {
-        textEl.setAttribute(attr, defaultValue)
-      }
-    }
-  })
-}
-
-// --- compat resolution -----------------------------------------------------
-// `svgMode: "compat"` produces an SVG that renders identically in non-browser
-// engines (resvg, Skia, pdfmake, Inkscape, PowerPoint), which silently ignore
-// browser-only SVG features. Each pass below resolves one to an absolute value.
-
-/**
- * Resolve relative `font-size` (`%`, `em`) to px against the inherited size —
- * otherwise stereotypes (`font-size="85%"`) balloon over the class title. Walks
- * depth-first carrying the resolved px; runs after ensureTextFontDefaults so
- * every <text> already has a px size to inherit.
- */
-function resolveRelativeFontSizes(
-  el: Element,
-  inheritedPx = DEFAULT_FONT_SIZE
-) {
+/** Resolve % and em sizes against the inherited px size after promoting styles. */
+function resolveFontSize(el: Element, inheritedPx: number): number {
   let resolvedPx = inheritedPx
-  const raw = el.getAttribute("font-size")?.trim()
-  const match = raw?.match(/^(\d*\.?\d+)(%|em|px)?$/)
+  const raw = el.getAttribute("font-size")
+  const match = raw?.trim().match(/^(\d*\.?\d+)(%|em|px)?$/)
   if (match) {
     const value = parseFloat(match[1])
     if (match[2] === "%") resolvedPx = (inheritedPx * value) / 100
     else if (match[2] === "em") resolvedPx = inheritedPx * value
     else resolvedPx = value
-    el.setAttribute("font-size", `${resolvedPx}px`)
+    const px = `${resolvedPx}px`
+    if (px !== raw) el.setAttribute("font-size", px)
   }
-  for (const child of Array.from(el.children)) {
-    resolveRelativeFontSizes(child, resolvedPx)
-  }
+  return resolvedPx
 }
 
 /**
@@ -1426,23 +1386,21 @@ function resolveRelativeFontSizes(
  * tspans onto one line, overlapping a stereotype with its class name. Assumes
  * the flat `<text><tspan/></text>` shape Apollon emits (no nested tspans).
  */
-function resolveTspanDy(svg: Element): void {
-  svg.querySelectorAll("text").forEach((textEl) => {
-    let currentY = parseFloat(textEl.getAttribute("y") ?? "0") || 0
-    let seenDy = false
-    textEl.querySelectorAll("tspan").forEach((tspan) => {
-      const y = tspan.getAttribute("y")
-      if (y !== null) currentY = parseFloat(y) || currentY
-      const dy = tspan.getAttribute("dy")
-      if (dy !== null) {
-        currentY += parseFloat(dy) || 0
-        seenDy = true
-      }
-      if (seenDy) {
-        tspan.setAttribute("y", `${currentY}`)
-        tspan.removeAttribute("dy")
-      }
-    })
+function resolveTspanDy(textEl: Element, tspans: Element[]): void {
+  let currentY = parseFloat(textEl.getAttribute("y") ?? "0") || 0
+  let seenDy = false
+  tspans.forEach((tspan) => {
+    const y = tspan.getAttribute("y")
+    if (y !== null) currentY = parseFloat(y) || currentY
+    const dy = tspan.getAttribute("dy")
+    if (dy !== null) {
+      currentY += parseFloat(dy) || 0
+      seenDy = true
+    }
+    if (seenDy) {
+      tspan.setAttribute("y", `${currentY}`)
+      tspan.removeAttribute("dy")
+    }
   })
 }
 
@@ -1457,33 +1415,30 @@ function resolveTspanDy(svg: Element): void {
  * shifting its y while leaving `dominant-baseline` behind applies the centring
  * twice in renderers such as resvg.
  */
-function resolveDominantBaseline(svg: Element): void {
-  svg.querySelectorAll("text").forEach((textEl) => {
-    const parentBaseline = textEl.getAttribute("dominant-baseline")
-    const textFontSize =
-      parseFloat(textEl.getAttribute("font-size") ?? "") || DEFAULT_FONT_SIZE
-    const shift = (el: Element, fallbackY: number) => {
-      const baseline = el.getAttribute("dominant-baseline") ?? parentBaseline
-      const shiftEm = baseline ? BASELINE_SHIFT_EM[baseline] : undefined
-      if (shiftEm === undefined) return
+function resolveDominantBaseline(textEl: Element, tspans: Element[]): void {
+  const parentBaseline = textEl.getAttribute("dominant-baseline")
+  const textFontSize =
+    parseFloat(textEl.getAttribute("font-size") ?? "") || DEFAULT_FONT_SIZE
+  const shift = (el: Element, fallbackY: number) => {
+    const baseline = el.getAttribute("dominant-baseline") ?? parentBaseline
+    const shiftEm = baseline ? BASELINE_SHIFT_EM[baseline] : undefined
+    if (shiftEm === undefined) return
 
-      const fontSize =
-        parseFloat(el.getAttribute("font-size") ?? "") || textFontSize
-      const parsedY = parseFloat(el.getAttribute("y") ?? "")
-      const y = isNaN(parsedY) ? fallbackY : parsedY
-      el.setAttribute("y", `${y + shiftEm * fontSize}`)
-      el.removeAttribute("dominant-baseline")
-    }
+    const fontSize =
+      parseFloat(el.getAttribute("font-size") ?? "") || textFontSize
+    const parsedY = parseFloat(el.getAttribute("y") ?? "")
+    const y = isNaN(parsedY) ? fallbackY : parsedY
+    el.setAttribute("y", `${y + shiftEm * fontSize}`)
+    el.removeAttribute("dominant-baseline")
+  }
 
-    const tspans = Array.from(textEl.querySelectorAll("tspan"))
-    const textY = parseFloat(textEl.getAttribute("y") ?? "0") || 0
-    if (tspans.length) {
-      tspans.forEach((tspan) => shift(tspan, textY))
-    } else {
-      shift(textEl, 0)
-    }
-    textEl.removeAttribute("dominant-baseline")
-  })
+  const textY = parseFloat(textEl.getAttribute("y") ?? "0") || 0
+  if (tspans.length) {
+    tspans.forEach((tspan) => shift(tspan, textY))
+  } else {
+    shift(textEl, 0)
+  }
+  textEl.removeAttribute("dominant-baseline")
 }
 
 /**
@@ -1498,12 +1453,11 @@ function resolveDominantBaseline(svg: Element): void {
  *
  * The SVG must be temporarily attached to the DOM for `getBBox()` to work.
  */
-function replaceTextDecorationWithManualUnderline(svg: SVGSVGElement): void {
+function replaceTextDecorationWithManualUnderline(
+  svg: SVGSVGElement,
+  underlinedTexts: Element[]
+): void {
   const SVG_NS = "http://www.w3.org/2000/svg"
-  const underlinedTexts = svg.querySelectorAll(
-    'text[text-decoration="underline"]'
-  )
-
   if (underlinedTexts.length === 0) return
 
   // Temporarily attach to the DOM (off-screen) so getBBox() works
@@ -1558,20 +1512,6 @@ function embedFontFaceCss(svg: SVGSVGElement, css: string): void {
 }
 
 /**
- * Final safety pass: strip any legacy <marker> references that could sneak in
- * from third-party content. Keeps exports clean for PowerPoint/Keynote.
- */
-function removeMarkerElements(svg: Element): void {
-  svg.querySelectorAll("marker").forEach((el) => el.remove())
-  svg
-    .querySelectorAll("[marker-start]")
-    .forEach((el) => el.removeAttribute("marker-start"))
-  svg
-    .querySelectorAll("[marker-end]")
-    .forEach((el) => el.removeAttribute("marker-end"))
-}
-
-/**
  * @internal — Exported for unit testing only. Not part of the public API.
  */
 export const __testing = {
@@ -1581,14 +1521,7 @@ export const __testing = {
   extractPathPoints,
   extractStyles,
   resolveCSSVariable,
-  replaceCSSVariables,
-  convertStyleToAttributes,
-  ensureTextFontDefaults,
-  resolveRelativeFontSizes,
-  resolveTspanDy,
-  resolveDominantBaseline,
-  removeMarkerElements,
-  replaceTextDecorationWithManualUnderline,
+  normalizeCompatSvg,
   mergeBounds,
   getNodeBoundsFromDOM,
   getNodeOverflowBoundsFromDOM,

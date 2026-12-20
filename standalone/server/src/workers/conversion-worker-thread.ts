@@ -14,11 +14,15 @@ import { RENDER_LIMITS } from "../services/render-limits.js"
 
 export type ConversionFormat = "svg" | "png" | "pdf"
 
-type WorkerRequest = {
+export type ConversionOptions = {
+  scale?: number
+  embedFonts?: boolean
+}
+
+type WorkerRequest = ConversionOptions & {
   id: number
   model: UMLModel
   format: ConversionFormat
-  scale?: number
 }
 
 type WorkerResponse =
@@ -78,12 +82,17 @@ function prepareForPng(svg: string, width: number, height: number): string {
   return new XMLSerializer().serializeToString(doc)
 }
 
-async function render(
-  format: ConversionFormat,
-  model: UMLModel,
-  scale?: number
-): Promise<{ mime: string; data: string | Uint8Array }> {
-  const { svg, clip } = await service.convertToSvg(model)
+async function render({
+  format,
+  model,
+  scale,
+  embedFonts,
+}: WorkerRequest): Promise<{ mime: string; data: string | Uint8Array }> {
+  // PDF and PNG already have the Inter faces registered in this worker.
+  const { svg, clip } = await service.convertToSvg(
+    model,
+    format === "svg" && embedFonts !== false
+  )
 
   // Bound the output size: a diagram spanning an enormous area would otherwise
   // allocate a matching bitmap or page. Reported as a 422 via the geometry code.
@@ -136,11 +145,7 @@ async function render(
 parentPort?.on("message", async (message: WorkerRequest) => {
   let response: WorkerResponse
   try {
-    const { mime, data } = await render(
-      message.format,
-      message.model,
-      message.scale
-    )
+    const { mime, data } = await render(message)
     response = { id: message.id, ok: true, mime, data }
   } catch (error) {
     const code = (error as { code?: string })?.code

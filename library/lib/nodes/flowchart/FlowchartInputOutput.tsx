@@ -1,4 +1,5 @@
 import { NodeProps, type Node, Handle, Position } from "@xyflow/react"
+import { editorOnly } from "@/export/headless"
 import { usePopoverAnchor } from "@/hooks/usePopoverAnchor"
 import { DefaultNodeWrapper, NodeResizer } from "../wrappers"
 import { useHandleOnResize } from "@/hooks"
@@ -24,6 +25,55 @@ export function FlowchartInputOutput({
     return null
   }
 
+  return (
+    <DefaultNodeWrapper
+      width={width}
+      height={height}
+      elementId={id}
+      hiddenHandles={true}
+    >
+      <NodeToolbar elementId={id} />
+
+      <FlowchartInputOutputHandles
+        width={width}
+        height={height}
+        isDiagramModifiable={isDiagramModifiable}
+      />
+
+      <NodeResizer
+        isVisible={isDiagramModifiable}
+        onResize={onResize}
+        minHeight={50}
+        minWidth={50}
+      />
+      <div ref={anchorRef}>
+        <FlowchartInputOutputNodeSVG
+          width={width}
+          height={height}
+          id={id}
+          showAssessmentResults={!isDiagramModifiable}
+          data={data}
+        />
+      </div>
+
+      <PopoverManager
+        anchorEl={anchorEl}
+        elementId={id}
+        type="FlowchartInputOutput"
+      />
+    </DefaultNodeWrapper>
+  )
+}
+
+const FlowchartInputOutputHandles = editorOnly(function Handles({
+  width,
+  height,
+  isDiagramModifiable,
+}: {
+  width: number
+  height: number
+  isDiagramModifiable: boolean
+}) {
   const offset = 20
   const baseHandleStyle = {
     width: 8,
@@ -72,48 +122,15 @@ export function FlowchartInputOutput({
     },
   ]
 
-  return (
-    <DefaultNodeWrapper
-      width={width}
-      height={height}
-      elementId={id}
-      hiddenHandles={true}
-    >
-      <NodeToolbar elementId={id} />
-
-      {handles.map((handle) => (
-        <Handle
-          key={handle.id}
-          id={handle.id}
-          type="source"
-          position={handle.position}
-          className={handle.className}
-          style={handle.style}
-          isConnectable={isDiagramModifiable}
-        />
-      ))}
-
-      <NodeResizer
-        isVisible={isDiagramModifiable}
-        onResize={onResize}
-        minHeight={50}
-        minWidth={50}
-      />
-      <div ref={anchorRef}>
-        <FlowchartInputOutputNodeSVG
-          width={width}
-          height={height}
-          id={id}
-          showAssessmentResults={!isDiagramModifiable}
-          data={data}
-        />
-      </div>
-
-      <PopoverManager
-        anchorEl={anchorEl}
-        elementId={id}
-        type="FlowchartInputOutput"
-      />
-    </DefaultNodeWrapper>
-  )
-}
+  return handles.map((handle) => (
+    <Handle
+      key={handle.id}
+      id={handle.id}
+      type="source"
+      position={handle.position}
+      className={handle.className}
+      style={handle.style}
+      isConnectable={isDiagramModifiable}
+    />
+  ))
+})
