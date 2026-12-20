@@ -71,7 +71,7 @@ func prepare(d diagram, boxes map[string]box) (*scene, error) {
 	return sc, nil
 }
 func frame(t string) bool {
-	return t == "package" || t == "activity" || t == "activitySwimlane" || t == "useCaseSystem"
+	return t == "componentSubsystem" || t == "deploymentNode" || t == "bpmnPool" || t == "bpmnGroup" || t == "bpmnSubprocess" || t == "package" || t == "activity" || t == "activitySwimlane" || t == "useCaseSystem"
 }
 func (s *scene) ancestor(node, ancestor string) bool {
 	for id := s.nodes[node].ParentID; id != ""; id = s.nodes[id].ParentID {

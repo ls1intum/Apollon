@@ -9,7 +9,6 @@ import (
 	"math"
 	"os"
 	"strings"
-	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -17,7 +16,6 @@ import (
 	ot "github.com/go-text/typesetting/font"
 	"github.com/go-text/typesetting/segmenter"
 	"github.com/go-text/typesetting/shaping"
-	"golang.org/x/image/font/gofont/goregular"
 	"golang.org/x/image/math/fixed"
 	"golang.org/x/text/unicode/norm"
 )
@@ -31,6 +29,7 @@ type Fonts struct {
 type fontSource struct {
 	font  *ot.Font
 	style string
+	pdf   *fontProgram
 }
 
 // LoadFonts reads TTF, OTF or collection files in preference order. Provide
@@ -43,35 +42,37 @@ func LoadFonts(paths ...string) (*Fonts, error) {
 		if err != nil {
 			return nil, err
 		}
-		faces, err := ot.ParseTTC(bytes.NewReader(data))
-		if err != nil {
-			return nil, fmt.Errorf("read font %s: %w", path, err)
-		}
-		for _, face := range faces {
-			desc := face.Describe()
-			style := "normal"
-			if desc.Aspect.Style == ot.StyleItalic {
-				style = "italic"
-			} else if desc.Aspect.Weight >= ot.WeightBold {
-				style = "bold"
-			}
-			if !seen[desc.Family] {
-				seen[desc.Family] = true
-				set.families = append(set.families, "&quot;"+esc(strings.NewReplacer("\\", "\\\\", "\"", "\\\"").Replace(desc.Family))+"&quot;")
-			}
-			set.sources = append(set.sources, fontSource{face.Font, style})
+		if err := set.addFont(data, path, seen); err != nil {
+			return nil, err
 		}
 	}
 	return set, nil
 }
 
-var fallback = sync.OnceValue(func() *ot.Font {
-	f, err := ot.ParseTTF(bytes.NewReader(goregular.TTF))
+func (set *Fonts) addFont(data []byte, path string, seen map[string]bool) error {
+	faces, err := ot.ParseTTC(bytes.NewReader(data))
 	if err != nil {
-		panic(err)
+		return fmt.Errorf("read font %s: %w", path, err)
 	}
-	return f.Font
-})
+	for index, face := range faces {
+		desc := face.Describe()
+		style := "normal"
+		if desc.Aspect.Style == ot.StyleItalic {
+			style = "italic"
+			if desc.Aspect.Weight >= ot.WeightBold {
+				style = "bold-italic"
+			}
+		} else if desc.Aspect.Weight >= ot.WeightBold {
+			style = "bold"
+		}
+		if !seen[desc.Family] {
+			seen[desc.Family] = true
+			set.families = append(set.families, "&quot;"+esc(strings.NewReplacer("\\", "\\\\", "\"", "\\\"").Replace(desc.Family))+"&quot;")
+		}
+		set.sources = append(set.sources, fontSource{face.Font, style, newFontProgram(data, index)})
+	}
+	return nil
+}
 
 type typography struct {
 	pixelAlignedInk bool
@@ -115,13 +116,17 @@ func clusters(s string) []string {
 
 func (m *typography) selectStyle(style string) {
 	if m.faces == nil {
-		if m.fonts != nil {
-			for _, src := range m.fonts.sources {
-				m.faces = append(m.faces, ot.NewFace(src.font))
+		if m.fonts == nil || len(m.fonts.sources) == 0 {
+			// The built-in files are part of the binary. Their validity and
+			// agreement with the TypeScript server are checked at build time.
+			var err error
+			m.fonts, err = interFonts()
+			if err != nil {
+				panic(err)
 			}
 		}
-		if len(m.faces) == 0 {
-			m.faces = append(m.faces, ot.NewFace(fallback()))
+		for _, src := range m.fonts.sources {
+			m.faces = append(m.faces, ot.NewFace(src.font))
 		}
 	}
 	m.style = style
@@ -131,7 +136,10 @@ func (m *typography) selectStyle(style string) {
 // The advance positions the text. Glyph ink can extend past that advance when
 // the rasterizer rounds the individual glyph bounds to whole device pixels.
 func (m *typography) centeredBounds(s, style string) (float64, float64) {
-	advance := m.width(s, style)
+	return m.boundsAt(s, style, fontSize)
+}
+func (m *typography) boundsAt(s, style string, size float64) (float64, float64) {
+	advance := m.width(s, style) * size / fontSize
 	w := math.Ceil(advance*64) / 64
 	left, right := -w/2, -w/2
 	if !m.pixelAlignedInk || s == "" {
@@ -139,7 +147,7 @@ func (m *typography) centeredBounds(s, style string) (float64, float64) {
 	}
 	m.selectStyle(style)
 	runes := []rune(norm.NFC.String(s))
-	input := shaping.Input{Text: runes, RunEnd: len(runes), Direction: di.DirectionLTR, Size: fixed.I(4 * fontSize)}
+	input := shaping.Input{Text: runes, RunEnd: len(runes), Direction: di.DirectionLTR, Size: fixed.I(int(4 * size))}
 	pen := left
 	const units = 4 * 64.0
 	for _, run := range m.split.Split(input, m) {
@@ -231,11 +239,15 @@ func breakWords(s string) []string {
 }
 
 func (m *typography) linesFor(text string, w float64, limit int) []string {
+	return m.wrap(text, w, limit, "bold")
+}
+
+func (m *typography) wrap(text string, w float64, limit int, style string) []string {
 	var lines []string
 	for _, s := range strings.Split(text, "\n") {
 		var line string
 		for _, word := range breakWords(s) {
-			if line != "" && m.width(strings.TrimRight(line+word, " "), "bold") > w {
+			if line != "" && m.width(strings.TrimRight(line+word, " "), style) > w {
 				lines = append(lines, line)
 				line = ""
 			}
@@ -248,14 +260,14 @@ func (m *typography) linesFor(text string, w float64, limit int) []string {
 		lines = lines[:limit]
 	}
 	for i, line := range lines {
-		if !(extra && i == limit-1) && m.width(line, "bold") <= w {
+		if !(extra && i == limit-1) && m.width(line, style) <= w {
 			continue
 		}
 		parts := clusters(strings.TrimRight(line, " "))
 		lo, hi := 0, len(parts)
 		for lo < hi {
 			mid := (lo + hi + 1) / 2
-			if m.width(strings.Join(parts[:mid], "")+"…", "bold") <= w {
+			if m.width(strings.Join(parts[:mid], "")+"…", style) <= w {
 				lo = mid
 			} else {
 				hi = mid - 1
@@ -285,4 +297,69 @@ func (m *typography) checkCoverage(svg []byte) error {
 			}
 		}
 	}
+}
+
+// diamondLines tries progressively taller centered blocks, measuring the
+// narrowest point of each row. This mirrors layoutTextInDiamond's 8px
+// horizontal and 6px vertical padding and its limit of 32 rows.
+func (m *typography) diamondLines(text string, b box) []string {
+	if text == "" {
+		return nil
+	}
+	width, height := b.w-16, b.h-12
+	var words []string
+	for i, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		if i > 0 {
+			words = append(words, "\n")
+		}
+		words = append(words, breakWords(line)...)
+	}
+	var best []string
+	for count := 1; count <= 32 && float64(count*lineHeight) < height; count++ {
+		lines := make([]string, 0, count)
+		pending := words
+		rest := ""
+		for row := 0; row < count && (len(pending) > 0 || rest != ""); row++ {
+			edge := float64(max(count-2*row, 2*row-count+2)) * lineHeight
+			available := width * (1 - edge/height)
+			line := ""
+			for len(pending) > 0 || rest != "" {
+				if rest == "" {
+					rest, pending = pending[0], pending[1:]
+				}
+				if rest == "\n" {
+					rest = ""
+					break
+				}
+				candidate := line + rest
+				if m.width(strings.TrimRight(candidate, " "), "bold") <= available {
+					line, rest = candidate, ""
+					continue
+				}
+				if line == "" {
+					// A single unbreakable word can span several rows. Split at
+					// grapheme boundaries, always consuming at least one cluster.
+					for _, part := range clusters(rest) {
+						if line != "" && m.width(line+part, "bold") > available {
+							break
+						}
+						line += part
+					}
+					rest = rest[len(line):]
+				}
+				break
+			}
+			lines = append(lines, line)
+		}
+		if len(pending) == 0 && rest == "" {
+			return lines
+		}
+		best = lines
+	}
+	if len(best) == 0 {
+		return m.linesFor(text, width, 1)
+	}
+	last := len(best) - 1
+	best[last] = strings.TrimRight(best[last], " ") + "…"
+	return best
 }

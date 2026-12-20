@@ -1,6 +1,6 @@
-# Native Go SVG renderer
+# Native Go SVG and PDF renderer
 
-This experimental module turns Apollon v4 JSON into SVG. It runs without a browser, React, jsdom, Node.js or a result cache. The existing TypeScript server continues to handle production exports, including PNG and PDF.
+This experimental module converts all 13 Apollon v4 diagram types to SVG and searchable vector PDF. It runs in pure Go without a browser, JavaScript, C bindings or a result cache. Production exports still use the TypeScript server.
 
 ## Render a diagram
 
@@ -8,24 +8,38 @@ Use the Go version in [go.mod](go.mod). From this directory, run
 
 ```sh
 go run ./cmd/render ../standalone/webapp/tests/fixtures/flowchart.json > /tmp/flowchart.svg
+go run ./cmd/render -format pdf testdata/models/20.json > /tmp/classes.pdf
 ```
 
-The Go API is `diagram.Render(raw)` or `diagram.Options{Fonts: fonts, StrictGlyphs: true}.Render(raw)`. Both return SVG bytes and an error. Pass the JSON model directly or place it in a `model` field as an object or JSON string. The renderer rejects unsupported versions, diagram types, node types and relationship types. Inputs are limited to 4 MiB, 1,000 nodes and 2,000 edges.
+Use `diagram.Render(raw)` for SVG and `diagram.RenderPDF(raw)` for PDF. Both methods are also available on `diagram.Options` and return `([]byte, error)`. Pass the JSON model directly or place it in a `model` field as an object or JSON string. The renderer rejects unsupported versions, diagram types, node types and relationship types. Inputs are limited to 4 MiB, 1,000 nodes and 2,000 edges.
 
-| Model type        | [Example input](../standalone/webapp/tests/fixtures/) |
-| ----------------- | ----------------------------------------------------- |
-| ClassDiagram      | class-diagram.json                                    |
-| UseCaseDiagram    | use-case-diagram.json                                 |
-| ActivityDiagram   | activity-diagram.json                                 |
-| ObjectDiagram     | object-diagram.json                                   |
-| Flowchart         | flowchart.json                                        |
-| PetriNet          | petri-net.json                                        |
-| ReachabilityGraph | reachability-graph.json                               |
-| SyntaxTree        | syntax-tree.json                                      |
+| Model type           | [Example input](../standalone/webapp/tests/fixtures/) |
+| -------------------- | ----------------------------------------------------- |
+| ClassDiagram         | class-diagram.json                                    |
+| UseCaseDiagram       | use-case-diagram.json                                 |
+| ActivityDiagram      | activity-diagram.json                                 |
+| ObjectDiagram        | object-diagram.json                                   |
+| Flowchart            | flowchart.json                                        |
+| PetriNet             | petri-net.json                                        |
+| ReachabilityGraph    | reachability-graph.json                               |
+| SyntaxTree           | syntax-tree.json                                      |
+| CommunicationDiagram | communication-diagram.json                            |
+| ComponentDiagram     | component-diagram.json                                |
+| DeploymentDiagram    | deployment-diagram.json                               |
+| BPMN                 | bpmn.json                                             |
+| Sfc                  | sfc.json                                              |
 
-For local benchmarks, run `go run ./cmd/render -listen 127.0.0.1:8080` and POST JSON to `/api/converter/svg?embedFonts=false`. The benchmark endpoint has no authentication. Keep it on loopback and use trusted inputs.
+For local benchmarks, run `go run ./cmd/render -listen 127.0.0.1:8080` and POST JSON to `/api/converter/svg?embedFonts=false` or `/api/converter/pdf`. The benchmark endpoint has no authentication. Keep it on loopback and use trusted inputs.
 
-## Text and fonts
+## Vector PDF
+
+`RenderPDF` uses the SVG geometry produced by the same layout pass as `Render`. A streaming lexer reads only this internal SVG vocabulary. There is no public endpoint for arbitrary SVG input. The writer emits vector paths, selectable text and Unicode mappings. One diagram unit maps to one PDF point, with proportional scaling for pages exceeding 14,400 points on either axis.
+
+Regular, bold, italic and bold italic use the exact Inter 4.001 files from [the TypeScript server](../standalone/server/src/workers/interFonts.ts). The [font files](fonts) and their [license](fonts/LICENSE-InterFont) ship with this standalone module because Go embeds files inside the module. Tests check the four files byte for byte. When updating Inter, copy all four files and the license from `../standalone/server/assets/fonts/` and regenerate the measurements.
+
+The process shares immutable font data. Each PDF embeds only the glyphs it uses. Labels with contextual punctuation and complex scripts use OpenType shaping. Simple identifiers and member declarations use generated Inter advances and pair adjustments, verified against HarfBuzz. PDF rendering returns an error if no font covers a required glyph. For additional scripts, supply a licensed, embeddable font with TrueType outlines via `-font` or `Options.Fonts`. Color emoji fonts and CFF outlines are unsupported for PDF embedding.
+
+## SVG text and fonts
 
 Latin-1 measurements use generated Inter advances and kerning. For mixed scripts the renderer normalizes text for measurement, resolves bidirectional runs and shapes glyphs with go-text's HarfBuzz implementation. Wrapping and truncation use Unicode line and grapheme boundaries. The SVG retains text so it remains selectable.
 
@@ -38,9 +52,9 @@ go run ./cmd/render -strict-glyphs \
   -font "$fonts/Inter-Italic.ttf" ../standalone/webapp/tests/fixtures/class-diagram.json > /tmp/class.svg
 ```
 
-With no font files, the renderer uses Go Regular for shaping beyond Latin-1. Missing graphemes get an estimated width of one em. Use `-strict-glyphs` to fail on missing coverage. Fonts are external, as with `embedFonts=false`. The viewer needs matching fonts for consistent glyphs and line lengths. Coverage alone cannot guarantee identical shaping across platforms.
+Without explicit font files, layout uses the bundled Inter faces. Missing graphemes get an estimated width of one em. Use `-strict-glyphs` to fail on missing coverage. Fonts are external, as with `embedFonts=false`. The viewer needs matching fonts for consistent glyphs and line lengths. Coverage alone cannot guarantee identical shaping across platforms.
 
-Chromium on Linux can round the painted edges of glyphs outwards, affecting underlines and the exported viewBox. When targeting Linux Chromium with fractional advances (`--font-render-hinting=none`), use `-pixel-aligned-ink` or `Options.PixelAlignedInk` together with the font files. The browser check selects these settings on Linux. Default platform hinting can give different measurements.
+Chromium on Linux can round the painted edges of glyphs outwards, affecting underlines and the exported viewBox. When targeting Linux Chromium with fractional advances (`--font-render-hinting=none`), use `-pixel-aligned-ink` or `Options.PixelAlignedInk`. The browser check selects these settings on Linux. Default platform hinting can give different measurements.
 
 ## Routing and validation
 
@@ -51,9 +65,20 @@ From this directory, run the Go tests and check the generated metrics. Regenerat
 ```sh
 go test -race ./...
 go vet ./...
+go test -run '^
 go -C tools/layoutgen test ./...
 go -C tools/layoutgen run . -check
 ```
+
+To check every fixture with independent PDF tools, install Poppler, qpdf and HarfBuzz. The optional Devanagari test verifies that copying text recovers the original clusters.
+
+```sh
+APOLLON_CHECK_PDF=1 \
+APOLLON_DEVANAGARI_FONT=/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf \
+go test -count=1 -race ./...
+```
+
+The registry test requires fixtures for every diagram, node and connector in the TypeScript records. PDF tests check font identity, text extraction, page size, rounded geometry, rasterization, unsupported glyphs and concurrent rendering. Benchmarks include layout, conversion, subsetting and PDF serialization for each request. They exclude process startup and network overhead.
 
 After an intentional change to the editor's constants, handle definitions or Inter fonts, run `go generate .` and review [layout_gen.go](layout_gen.go). The generator reads the TypeScript sources and font files directly. The routing and drawing algorithms are maintained in Go.
 
@@ -67,3 +92,23 @@ node go-renderer/tools/check-browser.mjs
 ```
 
 The check exports each model through the live editor in Chromium and the Go CLI. It compares dimensions, viewBox, every connector path by ID and every rasterized pixel in the same browser. Inputs include the webapp fixtures, [additional models](testdata/models) and deterministic variants covering Unicode, colors, labels, obstacles, shifted nodes and all 16 self-loop side pairs. A missing connector fails the check even if both exports omitted it.
+-bench 'Benchmark(Render|PDF)' -benchmem
+go -C tools/layoutgen test ./...
+go -C tools/layoutgen run . -check
+
+````
+
+After an intentional change to the editor's constants, handle definitions or Inter fonts, run `go generate .` and review [layout_gen.go](layout_gen.go). The generator reads the TypeScript sources and font files directly. The routing and drawing algorithms are maintained in Go.
+
+The optional browser comparison uses the monorepo's JavaScript development dependencies. From the repository root, run
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build:lib
+pnpm --filter @tumaet/webapp exec node node_modules/@playwright/test/cli.js install chromium
+node go-renderer/tools/check-browser.mjs
+````
+
+The check exports each model through the live editor in Chromium and the Go CLI. It compares dimensions, viewBox, every connector path by ID and every rasterized pixel in the same browser. Inputs include the webapp fixtures, [additional models](testdata/models) and deterministic variants covering Unicode, colors, labels, obstacles, shifted nodes and all 16 self-loop side pairs. A missing connector fails the check even if both exports omitted it.
+
+The deployment fixture includes a legacy off-center handle on a four-port interface. The browser comparison uses the equivalent cardinal handle on the reference side to keep React Flow from discarding that edge. Go receives the unmodified model. The pixel comparison covers SVG. PDF rasterization can vary with font hinting and anti-aliasing in different viewers.

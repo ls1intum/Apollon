@@ -1,4 +1,4 @@
-// Package diagram converts Apollon v4 models to SVG in pure Go.
+// Package diagram converts Apollon v4 models to SVG and PDF in pure Go.
 package diagram
 
 //go:generate go -C tools/layoutgen run .
@@ -23,20 +23,27 @@ type lane struct {
 	ID, Name string
 	Size     float64
 }
+type actionRow struct{ Identifier, Name, FillColor, StrokeColor, TextColor string }
+type message struct{ Text, Direction string }
 type node struct {
+	labelSide          string
 	metrics            *typography
 	ID, Type, ParentID string
 	Position           point
 	Width, Height      float64
 	Data               struct {
-		Tokens                            int
-		Capacity                          json.RawMessage
-		IsInitialMarking                  bool
-		Name, Stereotype, Orientation     string
-		Lanes                             []lane
-		IsAbstract                        bool
-		Attributes, Methods               []member
-		FillColor, StrokeColor, TextColor string
+		Tokens                                                  int
+		EventType, GatewayType, TaskType, Marker                string
+		Title, Description                                      string
+		IsComponentHeaderShown, IsComponentSubsystemHeaderShown bool
+		ActionRows                                              []actionRow
+		Capacity                                                json.RawMessage
+		IsInitialMarking                                        bool
+		Name, Stereotype, Orientation                           string
+		Lanes                                                   []lane
+		IsAbstract                                              bool
+		Attributes, Methods                                     []member
+		FillColor, StrokeColor, TextColor                       string
 	}
 }
 type anchor struct {
@@ -46,6 +53,7 @@ type anchor struct {
 type edge struct {
 	ID, Type, Source, Target, SourceHandle, TargetHandle string
 	Data                                                 struct {
+		Messages                                                             []message
 		Points                                                               []point
 		Label, StrokeColor, TextColor                                        string
 		SourceAnchor, TargetAnchor                                           *anchor
@@ -89,7 +97,7 @@ func parse(raw []byte) (diagram, error) {
 		return d, errors.New("unsupported Apollon diagram type or version")
 	}
 	for _, n := range d.Nodes {
-		if n.Type != "colorDescription" && !slices.Contains(spec.nodes, n.Type) {
+		if n.Type != "titleAndDesctiption" && n.Type != "colorDescription" && !slices.Contains(spec.nodes, n.Type) {
 			return d, fmt.Errorf("unsupported %s node %q", d.Type, n.Type)
 		}
 	}
@@ -108,6 +116,9 @@ func parse(raw []byte) (diagram, error) {
 	// Early v4 exports used capitalized keywords and encoded abstractness as a stereotype.
 	for i := range d.Nodes {
 		c := &d.Nodes[i].Data
+		if d.Nodes[i].Type == "deploymentNode" {
+			continue
+		}
 		switch c.Stereotype {
 		case "Abstract":
 			c.IsAbstract = true
@@ -161,9 +172,6 @@ func (options Options) Render(raw []byte) ([]byte, error) {
 		return nil, err
 	}
 
-	if options.PixelAlignedInk && (options.Fonts == nil || len(options.Fonts.sources) == 0) {
-		return nil, errors.New("pixel-aligned ink requires font files")
-	}
 	m := &typography{fonts: options.Fonts, pixelAlignedInk: options.PixelAlignedInk}
 	for i := range d.Nodes {
 		d.Nodes[i].metrics = m
@@ -176,6 +184,7 @@ func (options Options) Render(raw []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	resolveInterfaces(d, boxes, routes)
 	minX, minY, maxX, maxY := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
 	for _, c := range d.Nodes {
 		b := boxes[c.ID]
@@ -190,6 +199,10 @@ func (options Options) Render(raw []byte) ([]byte, error) {
 				_, right := m.centeredBounds(capacity, "normal")
 				maxX = max(maxX, b.x+b.w+8+right)
 			}
+		}
+		if c.Type == "titleAndDesctiption" {
+			// The title card's visible border is inset by five on every side.
+			b = box{b.x + 5, b.y + 5, b.w - 10, b.h - 10}
 		}
 		if c.Type == "useCaseActor" {
 			b = m.actorBounds(b, c.Data.Name)
@@ -225,7 +238,7 @@ func (options Options) Render(raw []byte) ([]byte, error) {
 			expand(p)
 		}
 	}
-	body := drawing{metrics: m, minX: minX, minY: minY, maxX: maxX, maxY: maxY}
+	body := drawing{metrics: m, boxes: boxes, minX: minX, minY: minY, maxX: maxX, maxY: maxY}
 	for _, i := range paintOrder(d.Nodes) {
 		c := d.Nodes[i]
 		drawNode(&body, c, boxes[c.ID])

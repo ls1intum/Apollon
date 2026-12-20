@@ -26,7 +26,14 @@ jobs:
         with:
           go-version-file: go-renderer/go.mod
           cache-dependency-path: go-renderer/**/go.sum
+      - name: Install font and PDF verification tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libharfbuzz-bin qpdf poppler-utils fonts-noto-core
       - name: Test native rendering
+        env:
+          APOLLON_CHECK_PDF: "1"
+          APOLLON_DEVANAGARI_FONT: /usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf
         working-directory: go-renderer
         run: |
           test -z "$(gofmt -l .)"
@@ -36,8 +43,6 @@ jobs:
       - name: Check generated layout data against the editor
         working-directory: go-renderer
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libharfbuzz-bin
           go -C tools/layoutgen run . -check
       - uses: ./.github/actions/setup
       - name: Compare paths and pixels with the browser editor

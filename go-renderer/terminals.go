@@ -11,7 +11,7 @@ func (b box) surface(kind string) box {
 	return b
 }
 func cardinal(kind string) bool {
-	return kind == "petriNetPlace" || kind == "petriNetTransition" || kind == "flowchartDecision" || kind == "activityInitialNode" || kind == "activityFinalNode" || kind == "activityMergeNode"
+	return kind == "componentInterface" || kind == "deploymentInterface" || kind == "bpmnGateway" || kind == "bpmnStartEvent" || kind == "bpmnIntermediateEvent" || kind == "bpmnEndEvent" || kind == "sfcTransitionBranch" || kind == "petriNetPlace" || kind == "petriNetTransition" || kind == "flowchartDecision" || kind == "activityInitialNode" || kind == "activityFinalNode" || kind == "activityMergeNode"
 }
 func aimPoint(b box, s side, ratio float64) point {
 	p := b.port(s, ratio)

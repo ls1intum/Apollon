@@ -35,3 +35,24 @@ func TestEndpoint(t *testing.T) {
 		})
 	}
 }
+
+func TestPDFEndpoint(t *testing.T) {
+	input, err := os.ReadFile("../../testdata/models/20.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		body []byte
+		want int
+	}{{input, 200}, {[]byte("{}"), 422}, {make([]byte, 4<<20+1), 413}} {
+		r := httptest.NewRequest("POST", "/api/converter/pdf", bytes.NewReader(test.body))
+		w := httptest.NewRecorder()
+		renderer{}.servePDF(w, r)
+		if w.Code != test.want {
+			t.Fatalf("status %d, want %d", w.Code, test.want)
+		}
+		if test.want == 200 && (w.Header().Get("Content-Type") != "application/pdf" || w.Header().Get("Cache-Control") != "no-store" || !bytes.HasPrefix(w.Body.Bytes(), []byte("%PDF-1.7"))) {
+			t.Fatal("missing PDF headers or body")
+		}
+	}
+}

@@ -14,14 +14,19 @@ type notation struct {
 }
 
 var notations = map[string]notation{
-	"ClassDiagram":      {[]string{"class", "package", "useCase"}, []string{"ClassAggregation", "ClassInheritance", "ClassRealization", "ClassComposition", "ClassBidirectional", "ClassUnidirectional", "ClassDependency"}, false},
-	"ObjectDiagram":     {[]string{"objectName"}, []string{"ObjectLink"}, false},
-	"ActivityDiagram":   {[]string{"activity", "activityActionNode", "activityObjectNode", "activityInitialNode", "activityFinalNode", "activityForkNode", "activityForkNodeHorizontal", "activityMergeNode", "activitySwimlane"}, []string{"ActivityControlFlow"}, false},
-	"UseCaseDiagram":    {[]string{"useCase", "useCaseActor", "useCaseSystem"}, []string{"UseCaseAssociation", "UseCaseGeneralization", "UseCaseExtend", "UseCaseInclude"}, true},
-	"SyntaxTree":        {[]string{"syntaxTreeTerminal", "syntaxTreeNonterminal"}, []string{"SyntaxTreeLink"}, true},
-	"PetriNet":          {[]string{"petriNetPlace", "petriNetTransition"}, []string{"PetriNetArc"}, true},
-	"Flowchart":         {[]string{"flowchartProcess", "flowchartDecision", "flowchartFunctionCall", "flowchartInputOutput", "flowchartTerminal"}, []string{"FlowChartFlowline"}, false},
-	"ReachabilityGraph": {[]string{"reachabilityGraphMarking"}, []string{"ReachabilityGraphArc"}, false},
+	"CommunicationDiagram": {[]string{"communicationObjectName"}, []string{"CommunicationLink"}, false},
+	"ComponentDiagram":     {[]string{"component", "componentInterface", "componentSubsystem"}, []string{"ComponentDependency", "ComponentProvidedInterface", "ComponentRequiredInterface", "ComponentRequiredQuarterInterface", "ComponentRequiredThreeQuarterInterface"}, false},
+	"DeploymentDiagram":    {[]string{"deploymentNode", "deploymentComponent", "deploymentArtifact", "deploymentInterface"}, []string{"DeploymentDependency", "DeploymentAssociation", "DeploymentProvidedInterface", "DeploymentRequiredInterface", "DeploymentRequiredQuarterInterface", "DeploymentRequiredThreeQuarterInterface"}, false},
+	"BPMN":                 {[]string{"bpmnPool", "bpmnTask", "bpmnStartEvent", "bpmnIntermediateEvent", "bpmnEndEvent", "bpmnGateway", "bpmnAnnotation", "bpmnGroup", "bpmnDataObject", "bpmnDataStore", "bpmnTransaction", "bpmnCallActivity", "bpmnSubprocess"}, []string{"BPMNSequenceFlow", "BPMNMessageFlow", "BPMNAssociationFlow", "BPMNDataAssociationFlow"}, false},
+	"Sfc":                  {[]string{"sfcStart", "sfcStep", "sfcActionTable", "sfcTransitionBranch", "sfcJump"}, []string{"SfcDiagramEdge"}, false},
+	"ClassDiagram":         {[]string{"class", "package", "useCase"}, []string{"ClassAggregation", "ClassInheritance", "ClassRealization", "ClassComposition", "ClassBidirectional", "ClassUnidirectional", "ClassDependency"}, false},
+	"ObjectDiagram":        {[]string{"objectName"}, []string{"ObjectLink"}, false},
+	"ActivityDiagram":      {[]string{"activity", "activityActionNode", "activityObjectNode", "activityInitialNode", "activityFinalNode", "activityForkNode", "activityForkNodeHorizontal", "activityMergeNode", "activitySwimlane"}, []string{"ActivityControlFlow"}, false},
+	"UseCaseDiagram":       {[]string{"useCase", "useCaseActor", "useCaseSystem"}, []string{"UseCaseAssociation", "UseCaseGeneralization", "UseCaseExtend", "UseCaseInclude"}, true},
+	"SyntaxTree":           {[]string{"syntaxTreeTerminal", "syntaxTreeNonterminal"}, []string{"SyntaxTreeLink"}, true},
+	"PetriNet":             {[]string{"petriNetPlace", "petriNetTransition"}, []string{"PetriNetArc"}, true},
+	"Flowchart":            {[]string{"flowchartProcess", "flowchartDecision", "flowchartFunctionCall", "flowchartInputOutput", "flowchartTerminal"}, []string{"FlowChartFlowline"}, false},
+	"ReachabilityGraph":    {[]string{"reachabilityGraphMarking"}, []string{"ReachabilityGraphArc"}, false},
 }
 
 func drawBlock(out *drawing, c node, b box, stroke, fill, ink string) {
@@ -35,7 +40,8 @@ func drawBlock(out *drawing, c node, b box, stroke, fill, ink string) {
 	switch c.Type {
 	case "flowchartDecision":
 		fmt.Fprintf(out, `<polygon points="%g,0 %g,%g %g,%g 0,%g" fill="%s" stroke="%s" stroke-width="2"/>`, w/2, w, h/2, w/2, h, h/2, fill, stroke)
-		width *= math.Max(.4, 1-19/h)
+		label(out, c.metrics.diamondLines(c.Data.Name, b), w/2, h/2, weight, ink, false)
+		return
 	case "flowchartInputOutput":
 		fmt.Fprintf(out, `<path d="M20,0 L%g,0 L%g,%g L0,%g Z" stroke="%s" fill="%s" stroke-width="2"/>`, w, w-20, h, h, stroke, fill)
 		width = w - 48

@@ -46,13 +46,7 @@ func fixtures(t *testing.T) []string {
 				continue
 			}
 			name := strings.TrimSuffix(f.Name(), ".json")
-			var info struct{ Type string }
-			if err := json.Unmarshal(fixture(t, name), &info); err != nil {
-				t.Fatal(err)
-			}
-			if _, ok := notations[info.Type]; ok {
-				names = append(names, name)
-			}
+			names = append(names, name)
 		}
 	}
 	if len(names) < 100 {

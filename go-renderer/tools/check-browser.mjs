@@ -19,17 +19,6 @@ const { build } = createRequire(join(lib, "package.json"))("esbuild")
 const { chromium } = createRequire(join(web, "package.json"))(
   "@playwright/test"
 )
-const supported = new Set([
-  "ClassDiagram",
-  "ObjectDiagram",
-  "ActivityDiagram",
-  "UseCaseDiagram",
-  "Flowchart",
-  "PetriNet",
-  "ReachabilityGraph",
-  "SyntaxTree",
-])
-
 function corpus() {
   const inputs = new Map()
   for (const dir of [
@@ -40,7 +29,7 @@ function corpus() {
       .filter((n) => n.endsWith(".json"))
       .sort()) {
       const m = JSON.parse(readFileSync(join(dir, file), "utf8"))
-      if (supported.has(m.type)) inputs.set(basename(file, ".json"), m)
+      inputs.set(basename(file, ".json"), m)
     }
   }
   const variant = (name, base) => {
@@ -188,13 +177,101 @@ function corpus() {
         }
     }
   }
+  // Exercise the remaining notations with independent node sizes, layouts,
+  // communication directions, interface sockets and BPMN symbols.
+  for (const base of [
+    "communication-diagram",
+    "component-diagram",
+    "deployment-diagram",
+    "sfc",
+    "bpmn",
+  ]) {
+    for (let i = 1; i <= 20; i++) {
+      const m = variant(base + "-" + i, base)
+      if (m.type === "BPMN") {
+        // Mix task, event and gateway variants on the connected process.
+        const palette = m.nodes.slice(10)
+        m.nodes = m.nodes.slice(0, 10)
+        m.edges = m.edges.filter(
+          (e) =>
+            m.nodes.some((n) => n.id === e.source) &&
+            m.nodes.some((n) => n.id === e.target)
+        )
+        m.nodes.forEach((node, j) => {
+          const choices = palette.filter((n) => n.type === node.type)
+          if (choices.length) {
+            const data = choices[(i + j) % choices.length].data
+            node.data = {
+              ...data,
+              name: node.type === "bpmnTask" ? "Task " + (i + j) : data.name,
+            }
+          }
+        })
+      }
+      if (m.type === "CommunicationDiagram") {
+        for (const [j, e] of m.edges.entries()) {
+          e.data.messages = Array.from(
+            { length: 1 + ((i + j) % 3) },
+            (_, k) => ({
+              id: "m" + j + "-" + k,
+              direction: (i + k) % 2 ? "source" : "target",
+              text: k + 1 + ": read" + i + "()",
+            })
+          )
+        }
+      }
+      for (const [j, node] of m.nodes.entries()) {
+        if (!node.parentId) {
+          node.position.x += i * 5
+          node.position.y -= i * 5
+        }
+        if (m.type === "CommunicationDiagram" && j > 0)
+          node.position.x += i * 10
+        if (m.type === "Sfc" && node.type === "sfcActionTable")
+          node.data.actionRows[0].name = "Run " + i
+        if (m.type === "Sfc" && node.position.y > 200) node.position.y += i * 5
+        if (node.type === "component" || node.type === "deploymentComponent") {
+          node.data.isComponentHeaderShown = (i + j) % 3 !== 0
+          node.data.name = "Service " + (i + j)
+        }
+        if (
+          node.type === "componentInterface" ||
+          node.type === "deploymentInterface"
+        )
+          node.data.name = "API " + (i + j)
+        if (
+          i % 2 &&
+          !["sfcTransitionBranch", "sfcActionTable"].includes(node.type)
+        )
+          Object.assign(node.data, {
+            fillColor: "#f9d5a8",
+            strokeColor: "#255689",
+            textColor: "#115e42",
+          })
+      }
+      if (i % 4 === 0) for (const e of m.edges) e.data.strokeColor = "#255689"
+    }
+  }
   return inputs
 }
 
 async function compare({ model, actual }) {
   const { ApollonEditor, importDiagram } = window.Editor
+  // Old exports can store off-centre handle names on four-port interfaces.
+  // React Flow will drop those edges before the routing pass. Supply the
+  // equivalent cardinal handle to the browser. Go always gets the raw model.
+  const reference = structuredClone(model)
+  for (const node of reference.nodes.filter((n) =>
+    n.type.endsWith("Interface")
+  )) {
+    for (const edge of reference.edges)
+      for (const which of ["source", "target"]) {
+        if (edge[which] === node.id)
+          edge[which + "Handle"] = edge[which + "Handle"]?.split("-")[0]
+      }
+  }
   const { svg } = await ApollonEditor.exportModelAsSvg(
-    importDiagram(structuredClone(model)),
+    importDiagram(reference),
     { svgMode: "compat", embedFonts: false }
   )
   const docs = [svg, actual].map((s) =>
@@ -235,10 +312,7 @@ let browser
 try {
   const binary = join(dir, "render")
   execFileSync("go", ["build", "-o", binary, "./cmd/render"], { cwd: root })
-  const args = ["Regular", "Bold", "Italic"].flatMap((style) => [
-    "-font",
-    resolve(root, "../standalone/server/assets/fonts/Inter-" + style + ".ttf"),
-  ])
+  const args = []
   // Match fractional advances on both platforms. Linux Chromium still
   // rounds the ink bounds of each glyph outwards when computing getBBox().
   const linux = process.platform === "linux"
@@ -274,6 +348,11 @@ try {
     return route.abort()
   })
   await page.goto("http://localhost/")
+  // Give edge text the same measurement face as the exported SVG. An
+  // otherwise unstyled host page inherits the OS default serif font.
+  await page.addStyleTag({
+    content: 'body { font-family: "Apollon Inter", Inter, sans-serif }',
+  })
   const cases = corpus()
   let errors = 0,
     edges = 0

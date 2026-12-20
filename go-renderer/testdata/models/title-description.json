@@ -1,0 +1,57 @@
+{
+  "id": "order-model",
+  "version": "4.0.0",
+  "title": "Order model",
+  "type": "ClassDiagram",
+  "nodes": [
+    {
+      "id": "title-note",
+      "width": 260,
+      "height": 200,
+      "type": "titleAndDesctiption",
+      "position": {
+        "x": 40,
+        "y": 220
+      },
+      "data": {
+        "title": "Order model",
+        "description": "Customers can view orders and update their delivery address."
+      },
+      "measured": {
+        "width": 260,
+        "height": 200
+      }
+    },
+    {
+      "id": "order",
+      "width": 180,
+      "height": 100,
+      "type": "class",
+      "position": {
+        "x": 350,
+        "y": 260
+      },
+      "data": {
+        "name": "Order",
+        "attributes": [
+          {
+            "id": "id",
+            "name": "- number: int"
+          }
+        ],
+        "methods": [
+          {
+            "id": "view",
+            "name": "+ view()"
+          }
+        ]
+      },
+      "measured": {
+        "width": 180,
+        "height": 100
+      }
+    }
+  ],
+  "edges": [],
+  "assessments": {}
+}

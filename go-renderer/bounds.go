@@ -11,6 +11,8 @@ import (
 type drawing struct {
 	bytes.Buffer
 	metrics                *typography
+	snapText               bool
+	boxes                  map[string]box
 	origin                 point
 	minX, minY, maxX, maxY float64
 }
@@ -28,9 +30,9 @@ func (out *drawing) textBounds(value string, x, y, size float64, align, style st
 	if value == "" {
 		return
 	}
-	left, right := out.metrics.centeredBounds(value, style)
+	left, right := out.metrics.boundsAt(value, style, size)
 	if align != "middle" {
-		shift := math.Ceil(out.metrics.width(value, style)*64) / 128
+		shift := math.Ceil(out.metrics.width(value, style)*64*size/fontSize) / 128
 		if align == "end" {
 			shift = -shift
 		}
@@ -39,9 +41,17 @@ func (out *drawing) textBounds(value string, x, y, size float64, align, style st
 	}
 	scale := size / fontSize
 	sine, cosine := math.Sincos(angle * math.Pi / 180)
-	for _, dx := range []float64{left * scale, right * scale} {
-		for _, dy := range []float64{-10 * scale, 10 * scale} {
-			out.include(point{out.origin.X + x + dx*cosine - dy*sine, out.origin.Y + y + dx*sine + dy*cosine})
+	ascent, descent := 10*scale, 10*scale
+	if size == 14 {
+		ascent, descent = 9, 8
+	}
+	for _, dx := range []float64{left, right} {
+		for _, dy := range []float64{-ascent, descent} {
+			p := point{out.origin.X + x + dx*cosine - dy*sine, out.origin.Y + y + dx*sine + dy*cosine}
+			if out.snapText {
+				p = point{grid(p.X), grid(p.Y)}
+			}
+			out.include(p)
 		}
 	}
 }

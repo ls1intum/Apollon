@@ -185,6 +185,7 @@ func manual(t intent) (route, error) {
 			return nil, errors.New("manual segment is diagonal")
 		}
 	}
+	var start, end side
 	for _, source := range []bool{true, false} {
 		endpoint, h, ends, i, j := t.src, t.e.SourceHandle, t.starts, 0, 1
 		if !source {
@@ -224,11 +225,44 @@ func manual(t intent) (route, error) {
 			}
 		}
 		path[i] = p
+		if source {
+			start = s
+		} else {
+			end = s
+		}
+		// With only two points the adjacent point is the opposite endpoint.
+		// Resolve both independently before inserting any necessary bends.
+		if len(path) == 2 {
+			continue
+		}
 		if s.alongX() {
 			path[j].Y = p.Y
 		} else {
 			path[j].X = p.X
 		}
 	}
+	if len(path) == 2 || len(path) == 3 && start.alongX() == end.alongX() {
+		path = shortManual(path[0], path[len(path)-1], start, end)
+	}
 	return simplify(path), nil
+}
+
+func shortManual(p, q point, source, target side) route {
+	horizontal := source.alongX()
+	if horizontal != target.alongX() {
+		if horizontal {
+			return route{p, {q.X, p.Y}, q}
+		}
+		return route{p, {p.X, q.Y}, q}
+	}
+	a, b := p.axis(horizontal), q.axis(horizontal)
+	lane := midpoint(a, b)
+	if source == target {
+		sign := source.sign()
+		lane = sign * (max(sign*a, sign*b) + loopStub)
+	}
+	if horizontal {
+		return route{p, {lane, p.Y}, {lane, q.Y}, q}
+	}
+	return route{p, {p.X, lane}, {q.X, lane}, q}
 }

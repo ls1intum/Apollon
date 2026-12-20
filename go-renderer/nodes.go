@@ -63,7 +63,7 @@ func (c node) bounds() (box, error) {
 		}
 	}
 	switch c.Type {
-	case "class", "objectName":
+	case "class", "objectName", "communicationObjectName":
 		b.h = c.header() + attributeHeight*float64(len(d.Attributes)) + methodHeight*float64(len(d.Methods))
 		style := face(d.IsAbstract)
 		widest := c.metrics.width(d.Name, style)
@@ -76,14 +76,24 @@ func (c node) bounds() (box, error) {
 			}
 		}
 		b.w = max(b.w, extension*math.Ceil((widest+2*padding)/extension))
-	case "petriNetPlace", "petriNetTransition", "activityForkNode", "activityForkNodeHorizontal", "activityInitialNode", "activityFinalNode":
+	case "sfcActionTable":
+		for _, row := range d.ActionRows {
+			if paint(row.FillColor, "#fff") == "" || paint(row.StrokeColor, "#000") == "" || paint(row.TextColor, "#000") == "" {
+				return box{}, errors.New("invalid action row color")
+			}
+		}
+		b.h = 30 * float64(max(1, len(d.ActionRows)))
+	case "sfcJump":
+		b.h = 32
+		b.w = 10*math.Ceil((c.metrics.width(d.Name, "normal")+8+2*padding)/10) + 12
+	case "componentInterface", "deploymentInterface", "sfcTransitionBranch", "bpmnStartEvent", "bpmnIntermediateEvent", "bpmnEndEvent", "bpmnGateway", "petriNetPlace", "petriNetTransition", "activityForkNode", "activityForkNodeHorizontal", "activityInitialNode", "activityFinalNode":
 		if d.Tokens < 0 {
 			return box{}, errors.New("negative token count")
 		}
 		if b.w < 4 || b.h < 4 {
 			return box{}, errors.New("symbol too small")
 		}
-	case "flowchartProcess", "flowchartTerminal", "flowchartFunctionCall", "flowchartDecision", "flowchartInputOutput", "syntaxTreeTerminal", "syntaxTreeNonterminal", "reachabilityGraphMarking", "package", "colorDescription", "useCase", "useCaseActor", "useCaseSystem", "activity", "activityActionNode", "activityObjectNode", "activityMergeNode", "activitySwimlane":
+	case "component", "componentSubsystem", "deploymentNode", "deploymentComponent", "deploymentArtifact", "sfcStart", "sfcStep", "bpmnDataObject", "bpmnDataStore", "bpmnPool", "bpmnTask", "bpmnAnnotation", "bpmnSubprocess", "bpmnCallActivity", "bpmnTransaction", "bpmnGroup", "titleAndDesctiption", "flowchartProcess", "flowchartTerminal", "flowchartFunctionCall", "flowchartDecision", "flowchartInputOutput", "syntaxTreeTerminal", "syntaxTreeNonterminal", "reachabilityGraphMarking", "package", "colorDescription", "useCase", "useCaseActor", "useCaseSystem", "activity", "activityActionNode", "activityObjectNode", "activityMergeNode", "activitySwimlane":
 		if b.h < 20 || b.w < 40 {
 			return box{}, errors.New("shape too small")
 		}
@@ -160,14 +170,14 @@ func paintOrder(nodes []node) []int {
 func drawNode(out *drawing, c node, b box) {
 	out.origin = point{b.x, b.y}
 	height := b.h
-	if c.Type == "petriNetPlace" || c.Type == "petriNetTransition" {
+	if c.Type == "sfcTransitionBranch" || c.Type == "petriNetPlace" || c.Type == "petriNetTransition" {
 		height += attributeHeight
 	}
 
 	fmt.Fprintf(out, `<g transform="translate(%g, %g)"><svg width="%g" height="%g" viewBox="0 0 %g %g" overflow="visible">`, b.x, b.y, b.w, height, b.w, height)
 	stroke, fill, ink := paint(c.Data.StrokeColor, "#000000"), paint(c.Data.FillColor, "#ffffff"), paint(c.Data.TextColor, "#000000")
 	switch c.Type {
-	case "class", "objectName":
+	case "class", "objectName", "communicationObjectName":
 		drawClass(out, c, b, stroke, fill, ink)
 	case "petriNetPlace", "petriNetTransition":
 		drawPetri(out, c, b, stroke, fill, ink)
@@ -182,8 +192,18 @@ func drawNode(out *drawing, c node, b box) {
 	case "useCase":
 		fmt.Fprintf(out, `<ellipse cx="%g" cy="%g" rx="%g" ry="%g" stroke="%s" fill="%s" stroke-width="2"/>`, b.w/2, b.h/2, b.w/2, b.h/2, stroke, fill)
 		centered(out, b.w/2, b.h/2, c.metrics.ellipseLines(c.Data.Name, b), ink)
+	case "component", "componentSubsystem", "componentInterface", "deploymentNode", "deploymentComponent", "deploymentInterface", "deploymentArtifact":
+		drawComponent(out, c, b, stroke, fill, ink)
+	case "sfcStep", "sfcJump", "sfcTransitionBranch", "sfcStart", "sfcActionTable":
+		drawSFC(out, c, b, stroke, fill, ink)
+	case "titleAndDesctiption":
+		drawTitle(out, c, b)
 	default:
-		drawSymbol(out, c, b, stroke, fill, ink)
+		if strings.HasPrefix(c.Type, "bpmn") {
+			drawBPMN(out, c, b, stroke, fill, ink)
+		} else {
+			drawSymbol(out, c, b, stroke, fill, ink)
+		}
 	}
 	out.WriteString("</svg></g>")
 }
@@ -240,13 +260,13 @@ func drawClass(out *drawing, c node, b box, stroke, fill, ink string) {
 	}
 	out.textBounds(c.Data.Name, b.w/2, y-5.6, fontSize, "middle", "bold", 0)
 	fmt.Fprintf(out, `<tspan x="%g" font-style="%s" y="%g">%s</tspan></text>`, b.w/2, face(c.Data.IsAbstract), y, esc(c.Data.Name))
-	if c.Type == "objectName" && c.Data.Name != "" {
+	if c.Type != "class" && c.Data.Name != "" {
 		left, right := c.metrics.centeredBounds(c.Data.Name, "bold")
 		fmt.Fprintf(out, `<line x1="%g" x2="%g" y1="%g" y2="%g" stroke="%s" stroke-width="1.2"/>`, b.w/2+left, b.w/2+right, y+4, y+4, ink)
 	}
 	out.WriteString("</g>")
 	for k, rows := range [][]member{c.Data.Attributes, c.Data.Methods} {
-		if c.Type == "objectName" && len(rows) == 0 {
+		if c.Type != "class" && len(rows) == 0 {
 			continue
 		}
 		h := []int{attributeHeight, methodHeight}[k]
@@ -258,5 +278,15 @@ func drawClass(out *drawing, c node, b box, stroke, fill, ink string) {
 		}
 		out.WriteString("</g>")
 		head += float64(h * len(rows))
+	}
+}
+
+func drawTitle(out *drawing, c node, b box) {
+	fmt.Fprintf(out, `<rect x="5" y="5" width="%g" height="%g" stroke="#000000" stroke-width="2" fill="#ffffff"/><line x1="5" x2="%g" y1="40" y2="40" stroke="#000000" stroke-width="2"/>`, b.w-10, b.h-10, b.w-5)
+	out.text(c.Data.Title, b.w/2, 25, 16, "bold", "middle", "#000000")
+	for i, line := range c.metrics.wrap(c.Data.Description, (b.w-20)*16/14, max(1, int((b.h-62)/18)), "normal") {
+		y := 52 + 18*i
+		out.textBounds(line, 10, float64(y)+6.3, 14, "start", "normal", 0)
+		fmt.Fprintf(out, `<text x="10" y="%d" font-size="14px" fill="#000000" alignment-baseline="hanging" font-weight="400" %s>%s</text>`, y, font, esc(line))
 	}
 }

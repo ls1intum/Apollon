@@ -35,7 +35,7 @@ func drawEdges(out *drawing, edges []edge, paths []route) error {
 			drawLine(out, segment{path[j-1], path[j]}, all)
 		}
 		fmt.Fprintf(out, `" fill="none" stroke="%s" stroke-width="%d"`, stroke, edgeStroke)
-		if e.Type == "ClassDependency" || e.Type == "ClassRealization" {
+		if e.Type == "ClassRealization" || strings.HasSuffix(e.Type, "Dependency") || strings.HasPrefix(e.Type, "BPMN") && e.Type != "BPMNSequenceFlow" {
 			out.WriteString(` stroke-dasharray="10"`)
 		}
 		out.WriteString("/>")
@@ -44,8 +44,17 @@ func drawEdges(out *drawing, edges []edge, paths []route) error {
 			return err
 		}
 		ink := paint(e.Data.TextColor, "#000000")
-		if e.Data.Label != "" {
-			flowLabel(out, path, e.Data.Label, ink)
+		drawMessages(out, path, e.Data.Messages, ink)
+		if e.Type == "BPMNMessageFlow" {
+			p, q := path[0], path[1]
+			f := 6 / dist(p, q)
+			fmt.Fprintf(out, `<circle cx="%g" cy="%g" r="5.5" fill="#ffffff" stroke="%s" stroke-width="1.3"/>`, p.X+f*(q.X-p.X), p.Y+f*(q.Y-p.Y), stroke)
+		}
+		if e.Data.Label != "" && e.Type == "SfcDiagramEdge" {
+			_, p := midSegment(path)
+			out.text(e.Data.Label, p.X+30, p.Y-1.4, 14, "400", "start", ink)
+		} else if e.Data.Label != "" {
+			flowLabel(out, path, e.Data.Label, ink, all)
 		}
 		endLabels(out, path[0], path[1], e.Data.SourceRole, e.Data.SourceMultiplicity, ink)
 		endLabels(out, path[last], path[last-1], e.Data.TargetRole, e.Data.TargetMultiplicity, ink)
@@ -136,7 +145,12 @@ func markerPoints(kind string, r segment) []point {
 		return point{rounded(r.to.X - ux*back - uy*side), rounded(r.to.Y - uy*back + ux*side)}
 	}
 	const half = 18 * .866 / 2
+	if strings.HasSuffix(kind, "Interface") || kind == "SfcDiagramEdge" || kind == "CommunicationLink" || kind == "DeploymentAssociation" || kind == "BPMNAssociationFlow" {
+		return nil
+	}
 	switch kind {
+	case "BPMNSequenceFlow", "BPMNMessageFlow", "BPMNDataAssociationFlow":
+		return []point{p(0, 0), p(11, -5), p(11, 5)}
 	case "ObjectLink", "SyntaxTreeLink", "ClassBidirectional", "UseCaseAssociation":
 		return nil
 	case "ClassComposition", "ClassAggregation":
@@ -146,18 +160,25 @@ func markerPoints(kind string, r segment) []point {
 	}
 }
 func drawMarker(out *drawing, kind string, r segment, stroke string) error {
+	if socket(kind) {
+		drawSocket(out, r, stroke)
+		return nil
+	}
 	pts := markerPoints(kind, r)
+	if len(pts) == 0 {
+		return nil
+	}
 	p := func(i int) string { return fmt.Sprintf("%g,%g", pts[i].X, pts[i].Y) }
 	var path string
 	fill := "#ffffff"
 	switch kind {
 	case "ObjectLink", "SyntaxTreeLink", "ClassBidirectional", "UseCaseAssociation":
 		return nil
-	case "FlowChartFlowline", "ReachabilityGraphArc", "ClassDependency", "ClassUnidirectional", "ActivityControlFlow", "UseCaseInclude", "UseCaseExtend":
+	case "ComponentDependency", "DeploymentDependency", "BPMNDataAssociationFlow", "FlowChartFlowline", "ReachabilityGraphArc", "ClassDependency", "ClassUnidirectional", "ActivityControlFlow", "UseCaseInclude", "UseCaseExtend":
 		fmt.Fprintf(out, `<path d="M%s L%s L%s" stroke="%s" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>`, p(1), p(0), p(2), stroke)
 		return nil
-	case "PetriNetArc", "ClassInheritance", "ClassRealization", "UseCaseGeneralization":
-		if kind == "PetriNetArc" {
+	case "BPMNSequenceFlow", "BPMNMessageFlow", "PetriNetArc", "ClassInheritance", "ClassRealization", "UseCaseGeneralization":
+		if kind == "PetriNetArc" || kind == "BPMNSequenceFlow" {
 			fill = stroke
 		}
 		path = fmt.Sprintf("M%s L%s L%s Z", p(0), p(1), p(2))

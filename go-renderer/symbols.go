@@ -3,7 +3,6 @@ package diagram
 
 import (
 	"fmt"
-	"math"
 	"strings"
 )
 
@@ -52,7 +51,7 @@ func drawSymbol(out *drawing, c node, b box, stroke, fill, ink string) {
 		fmt.Fprintf(out, `<rect x="0" y="0" width="%g" height="%g" fill="%s"/>`, w, h, paint(c.Data.FillColor, "#000000"))
 	case "activityMergeNode":
 		fmt.Fprintf(out, `<polyline points="%g,0 %g,%g %g,%g 0,%g %g,0" fill="%s" stroke="%s" stroke-width="2"/>`, w/2, w, h/2, w/2, h, h/2, w/2, fill, stroke)
-		label(out, c.metrics.linesFor(name, (w-16)*math.Max(.4, 1-19/h), max(1, int((h-12)/lineHeight))), w/2, h/2, "bold", ink, false)
+		label(out, c.metrics.diamondLines(name, b), w/2, h/2, "bold", ink, false)
 	default:
 		curve := ""
 		if c.Type == "activity" || c.Type == "activityActionNode" {

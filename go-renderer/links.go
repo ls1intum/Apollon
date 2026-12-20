@@ -126,25 +126,11 @@ func drawStraightLink(out *drawing, e edge, r route, stroke string) error {
 		out.textBounds(value, x, y, 12, "middle", "bold", angle)
 		fmt.Fprintf(out, `<text x="%g" y="%g" text-anchor="middle" transform="rotate(%g %g %g)" font-size="12px" font-weight="700" font-style="%s" %s fill="%s">%s</text>`, x, y+4.2, angle, x, y, face, font, ink, esc(value))
 	}
-	if e.Data.Label != "" && e.Type != "UseCaseGeneralization" {
+	if e.Data.Label != "" && e.Type != "UseCaseGeneralization" && !(e.Type == "PetriNetArc" && e.Data.Label == "1") {
 		text(p.X-15*uy, p.Y+15*ux, e.Data.Label, "normal")
 	}
 	if tag != "" {
 		text(p.X, p.Y, "<<"+tag+">>", "italic")
 	}
 	return nil
-}
-
-func flowLabel(out *drawing, r route, name, ink string) {
-	i, p := midSegment(r)
-	align := "middle"
-	if r[i].X == r[i-1].X {
-		p.X += 14
-		p.Y += 3
-		align = "start"
-	} else {
-		p.Y -= 14
-	}
-	out.textBounds(name, p.X, p.Y-4.2, 12, align, "bold", 0)
-	fmt.Fprintf(out, `<text x="%g" y="%g" text-anchor="%s" font-size="12px" font-weight="700" %s fill="%s">%s</text>`, p.X, p.Y, align, font, ink, esc(name))
 }
