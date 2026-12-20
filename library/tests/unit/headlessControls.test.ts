@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { afterEach, expect, it, vi } from "vitest"
 import { ApollonEditor } from "@/apollon-editor"
+import { Position } from "@xyflow/react"
+import { withHeadlessHandles } from "@/export/headlessHandles"
 import { importDiagram } from "@/utils/versionConverter"
 
 afterEach(() => {
@@ -91,5 +93,45 @@ it.each(["class-diagram", "use-case-diagram", "flowchart"])(
     expect(server.svg).toContain(edge.id)
     expect(server.svg).toContain("<text")
     expect(server.svg).toEqual(browser.svg)
+  }
+)
+
+it.each(["source", "target"] as const)(
+  "reuses a supplied %s measurement for the opposite handle type",
+  (type) => {
+    const file = join(
+      import.meta.dirname,
+      "../../../standalone/webapp/tests/fixtures/use-case-diagram.json"
+    )
+    const model = importDiagram(JSON.parse(readFileSync(file, "utf8")))
+    const node = model.nodes.find((n) => n.type === "useCase")!
+    const measured = {
+      id: "left",
+      type,
+      position: Position.Left,
+      x: 17,
+      y: 22,
+      width: 12,
+      height: 10,
+    }
+    const handles = [measured]
+    const measuredNode = { ...node, handles }
+    const result = withHeadlessHandles({
+      ...model,
+      nodes: [measuredNode],
+      edges: [
+        {
+          ...model.edges[0],
+          source: "actor",
+          target: node.id,
+          targetHandle: "left",
+        },
+      ],
+    })
+    expect(result[0].handles).toEqual([
+      measured,
+      { ...measured, type: type === "source" ? "target" : "source" },
+    ])
+    expect(handles).toEqual([measured])
   }
 )

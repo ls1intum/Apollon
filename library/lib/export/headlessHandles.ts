@@ -42,6 +42,16 @@ export function withHeadlessHandles({ nodes, edges }: UMLModel) {
     const xs = getDistributedHandleOffsets(rect.width)
     const ys = getDistributedHandleOffsets(rect.height)
     for (const id of ids) {
+      // In loose connection mode either type can serve both ends. Preserve
+      // the caller's coordinates if React Flow prefers the opposite type.
+      const measured = supplied?.find((h) => h.id === id)
+      if (measured) {
+        const opposite = measured.type === "source" ? "target" : "source"
+        if (!supplied?.some((h) => h.id === id && h.type === opposite)) {
+          handles.push({ ...measured, type: opposite })
+        }
+        continue
+      }
       const slot = slots.get(id)
       if (slot === undefined) continue
       const position = id.split("-", 1)[0] as Position
@@ -61,17 +71,15 @@ export function withHeadlessHandles({ nodes, edges }: UMLModel) {
         y = rect.y + ys[position === Position.Right ? slot : 8 - slot]
       }
       for (const type of ["source", "target"] as const) {
-        if (!supplied?.some((h) => h.id === id && h.type === type)) {
-          handles.push({
-            id,
-            type,
-            position,
-            x: x - 4,
-            y: y - 4,
-            width: 8,
-            height: 8,
-          })
-        }
+        handles.push({
+          id,
+          type,
+          position,
+          x: x - 4,
+          y: y - 4,
+          width: 8,
+          height: 8,
+        })
       }
     }
     return { ...node, handles }
