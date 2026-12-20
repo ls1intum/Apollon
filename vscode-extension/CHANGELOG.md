@@ -1,5 +1,12 @@
 # apollon-extension
 
+## 5.7.0
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @tumaet/apollon@5.7.0
+
 ## 5.6.0
 
 ### Patch Changes
