@@ -1,0 +1,47 @@
+name: Go renderer
+on:
+  pull_request:
+    paths:
+      - "go-renderer/**"
+      - "library/lib/**"
+      - "standalone/webapp/tests/fixtures/**"
+      - "standalone/server/assets/fonts/**"
+      - ".github/workflows/go-renderer.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: go-renderer-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go-renderer/go.mod
+          cache-dependency-path: go-renderer/**/go.sum
+      - name: Test native rendering
+        working-directory: go-renderer
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test -race ./...
+          go -C tools/layoutgen test ./...
+      - name: Check generated layout data against the editor
+        working-directory: go-renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libharfbuzz-bin
+          go -C tools/layoutgen run . -check
+      - uses: ./.github/actions/setup
+      - name: Compare paths and pixels with the browser editor
+        run: |
+          pnpm build:lib
+          pnpm --filter @tumaet/webapp exec node node_modules/@playwright/test/cli.js install --with-deps chromium
+          node go-renderer/tools/check-browser.mjs

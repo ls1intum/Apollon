@@ -1,0 +1,298 @@
+// Optional differential test. The browser only supplies expected output.
+// Run after pnpm build:lib and installing Playwright's Chromium.
+import { execFileSync } from "node:child_process"
+import { createRequire } from "node:module"
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
+import { join, resolve, basename } from "node:path"
+import { tmpdir } from "node:os"
+
+const root = resolve(import.meta.dirname, "..")
+const lib = resolve(root, "../library")
+const web = resolve(root, "../standalone/webapp")
+const { build } = createRequire(join(lib, "package.json"))("esbuild")
+const { chromium } = createRequire(join(web, "package.json"))(
+  "@playwright/test"
+)
+const supported = new Set([
+  "ClassDiagram",
+  "ObjectDiagram",
+  "ActivityDiagram",
+  "UseCaseDiagram",
+  "Flowchart",
+  "PetriNet",
+  "ReachabilityGraph",
+  "SyntaxTree",
+])
+
+function corpus() {
+  const inputs = new Map()
+  for (const dir of [
+    join(web, "tests/fixtures"),
+    join(root, "testdata/models"),
+  ]) {
+    for (const file of readdirSync(dir)
+      .filter((n) => n.endsWith(".json"))
+      .sort()) {
+      const m = JSON.parse(readFileSync(join(dir, file), "utf8"))
+      if (supported.has(m.type)) inputs.set(basename(file, ".json"), m)
+    }
+  }
+  const variant = (name, base) => {
+    const model = structuredClone(inputs.get(base))
+    inputs.set(name, model)
+    return model
+  }
+  for (const base of [
+    "object-diagram",
+    "syntax-tree",
+    "flowchart",
+    "petri-net",
+    "reachability-graph",
+  ]) {
+    for (let i = 1; i < 20; i++) {
+      const m = variant(base + "-" + i, base)
+      m.nodes.forEach((n, j) => {
+        n.position.x += 5 * (((3 * j + 7 * i) % 9) - 4)
+        n.position.y += 5 * (((7 * j + 5 * i) % 9) - 4)
+        const d = n.data
+        if (i % 4 === 1)
+          Object.assign(d, {
+            fillColor: "#f9d5a8",
+            strokeColor: "#255689",
+            textColor: "#115e42",
+          })
+        if (n.type === "petriNetPlace") {
+          d.tokens = (i + j) % 9
+          if (i % 3 === 0) d.capacity = 12
+        } else if (n.type === "objectName") {
+          d.name = "item" + i + ": Type" + j
+          d.attributes = Array.from({ length: 1 + ((i + j) % 3) }, (_, k) => ({
+            id: j + "-a" + k,
+            name: "id = " + (k + i),
+          }))
+          if (i % 2 === 0) d.methods = [{ id: j + "-m", name: "get()" }]
+        } else if (m.type === "SyntaxTree")
+          d.name = ["Add", "Term", "Root", "α", "β", "n"][j]
+        else if (m.type === "ReachabilityGraph")
+          Object.assign(d, {
+            name: "(" + i + "," + j + ")",
+            isInitialMarking: j === i % 4,
+          })
+        else if (m.type === "Flowchart" && i % 2)
+          d.name = [
+            "Begin",
+            "Check order",
+            "Ready?",
+            "Retry",
+            "Read item",
+            "Apply",
+            "End",
+          ][j]
+      })
+      if (i % 4 === 2) for (const e of m.edges) e.data.strokeColor = "#255689"
+      if (
+        i % 3 === 1 &&
+        ["PetriNet", "Flowchart", "ReachabilityGraph"].includes(m.type)
+      )
+        m.edges[0].data.label = "ok"
+      if (i % 4 === 3 && ["PetriNet", "SyntaxTree"].includes(m.type)) {
+        m.version = "4.2.0"
+        m.edges[0].data.points = [{ x: 85 + i, y: 27 + i }]
+      }
+    }
+  }
+  const opposite = {
+    left: "right",
+    right: "left",
+    top: "bottom",
+    bottom: "top",
+  }
+  const sides = Object.keys(opposite)
+  for (const a of sides)
+    for (const b of sides) {
+      const anchors = [[0.25, 0.75]]
+      if (opposite[a] === b)
+        anchors.push(
+          [0.5, 0.5],
+          [0.1, 0.3],
+          [0.8, 0.3],
+          [0.7, 0.5],
+          [0.2, 0.8],
+          [0.2, 0.7],
+          [0.1, 0.1],
+          [0.2, 0.21]
+        )
+      for (const [s, t] of anchors) {
+        const e = variant(["loop", a, b, s, t].join("-"), "recursive-pinned")
+          .edges[0]
+        e.sourceHandle = a
+        e.targetHandle = b
+        e.data.sourceAnchor = { side: a, ratio: s }
+        e.data.targetAnchor = { side: b, ratio: t }
+      }
+    }
+  for (let i = 0; i < 8; i++) {
+    const m = variant("obstacle-" + i, "edge-obstacle-drag")
+    m.nodes[2].position = { x: 330 + i * 10, y: 325 + 25 * i }
+  }
+  const labels = [
+    "Ελληνικά Αθήνα",
+    "Москва Петербург",
+    "Cafe\u0301 Cre\u0300me",
+    "Привіт світе",
+    "مرحبا بالعالم",
+    "שלום עולם",
+    "東京の注文",
+    "हिन्दी परीक्षण",
+    "한글 주문",
+    "👩🏽‍💻 Developer",
+    "🇩🇪 Berlin",
+    "العربية 2026 UML",
+    "बैंक खाता",
+    "客户订单管理",
+    "Crème brûlée",
+    "สวัสดีค่ะ",
+    "👨‍👩‍👧‍👦 Family",
+    "Γειά σου κόσμε",
+    "Zürich → München",
+    "ＡＢＣ１２３",
+  ]
+  labels.forEach((name, i) => {
+    const n = variant("unicode-" + i, "single-class").nodes[0]
+    Object.assign(n.data, { name, attributes: [{ id: "field", name }] })
+    n.width = n.measured.width = 240
+  })
+  let seed = 932
+  const shift = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return ((seed % 9) - 4) * 5
+  }
+  for (const name of [
+    "50",
+    "activity-50",
+    "usecase-50",
+    "perf-routing-30-nodes",
+  ]) {
+    for (let i = 0; i < 10; i++) {
+      const m = variant(name + "-shift-" + i, name)
+      for (const n of m.nodes)
+        if (n.type !== "useCaseSystem") {
+          n.position.x += shift()
+          n.position.y += shift()
+        }
+    }
+  }
+  return inputs
+}
+
+async function compare({ model, actual }) {
+  const { ApollonEditor, importDiagram } = window.Editor
+  const { svg } = await ApollonEditor.exportModelAsSvg(
+    importDiagram(structuredClone(model)),
+    { svgMode: "compat", embedFonts: false }
+  )
+  const docs = [svg, actual].map((s) =>
+    new DOMParser().parseFromString(s, "image/svg+xml")
+  )
+  for (const attr of ["width", "height", "viewBox"]) {
+    const [a, b] = docs.map((d) => d.documentElement.getAttribute(attr))
+    if (a !== b) return attr + " " + a + " vs " + b
+  }
+  for (const e of model.edges) {
+    const [a, b] = docs.map((d) => d.getElementById(e.id)?.getAttribute("d"))
+    if (!a || a !== b) return "path " + e.id + " " + a + " vs " + b
+  }
+  const pixels = await Promise.all(
+    [svg, actual].map(async (s) => {
+      const img = new Image()
+      img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(s)
+      await img.decode()
+      const canvas = document.createElement("canvas")
+      canvas.width = img.naturalWidth
+      canvas.height = img.naturalHeight
+      const ctx = canvas.getContext("2d")
+      ctx.drawImage(img, 0, 0)
+      return new Uint32Array(
+        ctx.getImageData(0, 0, canvas.width, canvas.height).data.buffer
+      )
+    })
+  )
+  if (
+    pixels[0].length !== pixels[1].length ||
+    pixels[0].some((v, i) => pixels[1][i] !== v)
+  )
+    return "pixel mismatch"
+}
+
+const dir = mkdtempSync(join(tmpdir(), "apollon-browser-"))
+let browser
+try {
+  const binary = join(dir, "render")
+  execFileSync("go", ["build", "-o", binary, "./cmd/render"], { cwd: root })
+  const args = ["Regular", "Bold", "Italic"].flatMap((style) => [
+    "-font",
+    resolve(root, "../standalone/server/assets/fonts/Inter-" + style + ".ttf"),
+  ])
+  const bundle = await build({
+    entryPoints: [join(lib, "dist/index.js")],
+    platform: "browser",
+    format: "iife",
+    globalName: "Editor",
+    bundle: true,
+    define: { "process.env.NODE_ENV": '"production"' },
+    write: false,
+  })
+  browser = await chromium.launch()
+  const page = await browser.newPage()
+  // The bundle runs entirely in intercepted local requests.
+  await page.route("**/*", (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path === "/")
+      return route.fulfill({
+        contentType: "text/html",
+        body: '<!doctype html><body><script src="/bundle.js"></script></body>',
+      })
+    if (path === "/bundle.js")
+      return route.fulfill({
+        contentType: "application/javascript",
+        body: bundle.outputFiles[0].text,
+      })
+    if (path.startsWith("/assets/"))
+      return route.fulfill({ path: join(lib, "dist/assets", basename(path)) })
+    return route.abort()
+  })
+  await page.goto("http://localhost/")
+  const cases = corpus()
+  let errors = 0,
+    edges = 0
+  const input = join(dir, "model.json")
+  for (const [name, model] of cases) {
+    writeFileSync(input, JSON.stringify(model))
+    const actual = execFileSync(binary, [...args, input], { encoding: "utf8" })
+    const mismatch = await page.evaluate(compare, { model, actual })
+    edges += model.edges.length
+    if (mismatch) {
+      errors++
+      console.error(name, mismatch)
+    }
+  }
+  console.log(
+    browser.version(),
+    cases.size - errors,
+    "of",
+    cases.size,
+    "exact,",
+    edges,
+    "connectors"
+  )
+  if (errors) process.exitCode = 1
+} finally {
+  await browser?.close()
+  rmSync(dir, { recursive: true, force: true })
+}

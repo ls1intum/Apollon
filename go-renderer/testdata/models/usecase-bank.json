@@ -1,0 +1,103 @@
+{
+  "id": "example-usecase-bank",
+  "version": "4.2.0",
+  "title": "Usecase Bank",
+  "type": "UseCaseDiagram",
+  "nodes": [
+    {
+      "id": "n0",
+      "type": "useCaseActor",
+      "width": 120,
+      "height": 150,
+      "position": {
+        "x": -200,
+        "y": 125
+      },
+      "measured": {
+        "width": 120,
+        "height": 150
+      },
+      "data": {
+        "name": "Customer"
+      }
+    },
+    {
+      "id": "n1",
+      "type": "useCaseSystem",
+      "width": 500,
+      "height": 400,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "measured": {
+        "width": 500,
+        "height": 400
+      },
+      "data": {
+        "name": "Bank"
+      }
+    },
+    {
+      "id": "n2",
+      "type": "useCase",
+      "width": 160,
+      "height": 100,
+      "position": {
+        "x": 60,
+        "y": 60
+      },
+      "measured": {
+        "width": 160,
+        "height": 100
+      },
+      "data": {
+        "name": "Transfer"
+      },
+      "parentId": "n1"
+    },
+    {
+      "id": "n3",
+      "type": "useCase",
+      "width": 160,
+      "height": 100,
+      "position": {
+        "x": 260,
+        "y": 230
+      },
+      "measured": {
+        "width": 160,
+        "height": 100
+      },
+      "data": {
+        "name": "Verify ID"
+      },
+      "parentId": "n1"
+    }
+  ],
+  "edges": [
+    {
+      "id": "r0",
+      "type": "UseCaseAssociation",
+      "source": "n0",
+      "target": "n2",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r1",
+      "type": "UseCaseInclude",
+      "source": "n2",
+      "target": "n3",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "data": {
+        "points": []
+      }
+    }
+  ],
+  "assessments": {}
+}

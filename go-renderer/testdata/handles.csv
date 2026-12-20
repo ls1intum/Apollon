@@ -1,0 +1,37 @@
+source,target,actor_path,oval_path
+top-left,bottom-right,"M 50,19 L 530,206","M 50,19 L 487,136"
+top-between-left-mid-left,bottom-between-right-mid-right,"M 70,19 L 515,206",
+top-mid-left,bottom-mid-right,"M 90,19 L 495,206","M 90,19 L 464,143"
+top-between-mid-left-center,bottom-between-mid-right-center,"M 110,19 L 480,206",
+top,bottom,"M 125,19 L 465,206","M 125,19 L 440,146"
+top-between-center-mid-right,bottom-between-center-mid-left,"M 145,19 L 450,206",
+top-mid-right,bottom-mid-left,"M 165,19 L 435,206","M 165,19 L 415,143"
+top-between-mid-right-right,bottom-between-mid-left-left,"M 185,19 L 420,206",
+top-right,bottom-left,"M 200,19 L 400,206","M 200,19 L 393,136"
+right-top,left-bottom,"M 251,45 L 359,175","M 251,45 L 374,124"
+right-between-top-mid-top,left-between-bottom-mid-bottom,"M 251,45 L 359,175",
+right-mid-top,left-mid-bottom,"M 251,70 L 359,150","M 251,70 L 363,110"
+right-between-mid-top-center,left-between-mid-bottom-center,"M 251,95 L 359,125",
+right,left,"M 251,95 L 359,125","M 251,95 L 359,95"
+right-between-center-mid-bottom,left-between-center-mid-top,"M 251,95 L 359,125",
+right-mid-bottom,left-mid-top,"M 251,120 L 359,100","M 251,120 L 363,79"
+right-between-mid-bottom-bottom,left-between-mid-top-top,"M 251,145 L 359,75",
+right-bottom,left-top,"M 251,145 L 359,75","M 251,145 L 374,66"
+bottom-right,top-left,"M 200,171 L 400,44","M 200,171 L 393,54"
+bottom-between-right-mid-right,top-between-left-mid-left,"M 185,171 L 420,44",
+bottom-mid-right,top-mid-left,"M 165,171 L 435,44","M 165,171 L 415,46"
+bottom-between-mid-right-center,top-between-mid-left-center,"M 145,171 L 450,44",
+bottom,top,"M 125,171 L 465,44","M 125,171 L 440,44"
+bottom-between-center-mid-left,top-between-center-mid-right,"M 110,171 L 480,44",
+bottom-mid-left,top-mid-right,"M 90,171 L 495,44","M 90,171 L 464,46"
+bottom-between-mid-left-left,top-between-mid-right-right,"M 70,171 L 515,44",
+bottom-left,top-right,"M 50,171 L 530,44","M 50,171 L 487,54"
+left-bottom,right-top,"M -1,145 L 571,75","M -1,145 L 505,66"
+left-between-bottom-mid-bottom,right-between-top-mid-top,"M -1,145 L 571,75",
+left-mid-bottom,right-mid-top,"M -1,120 L 571,100","M -1,120 L 517,79"
+left-between-mid-bottom-center,right-between-mid-top-center,"M -1,95 L 571,125",
+left,right,"M -1,95 L 571,125","M -1,95 L 521,95"
+left-between-center-mid-top,right-between-center-mid-bottom,"M -1,95 L 571,125",
+left-mid-top,right-mid-bottom,"M -1,70 L 571,150","M -1,70 L 517,110"
+left-between-mid-top-top,right-between-mid-bottom-bottom,"M -1,45 L 571,175",
+left-top,right-bottom,"M -1,45 L 571,175","M -1,45 L 505,124"

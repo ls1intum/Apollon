@@ -1,0 +1,76 @@
+package diagram
+
+import (
+	"encoding/json"
+	"math"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func TestUnicodeLabelLayout(t *testing.T) {
+	for _, s := range []string{"e\u0301", "🏳️‍🌈", "👩🏽‍💻", "🇩🇪", "क्ष", "أ"} {
+		if n := len(clusters(s)); n != 1 {
+			t.Errorf("%s split into %d clusters", s, n)
+		}
+	}
+	m := &typography{}
+	if m.width("café", "normal") != m.width("cafe\u0301", "normal") {
+		t.Error("composed and decomposed accents differ")
+	}
+	if got := m.linesFor("東京大学情報", 35, 4); len(got) != 3 || strings.Join(got, "") != "東京大学情報" {
+		t.Errorf("CJK wrapping: %q", got)
+	}
+	if got := m.linesFor(strings.Repeat("👩🏽‍💻", 8), 40, 1); !strings.HasSuffix(got[0], "…") || strings.TrimRight(got[0], "…") != "👩🏽‍💻" {
+		t.Errorf("split emoji: %q", got)
+	}
+}
+func TestOpenTypeRuns(t *testing.T) {
+	fonts, err := LoadFonts("../standalone/server/assets/fonts/Inter-Regular.ttf", "../standalone/server/assets/fonts/Inter-Bold.ttf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			m := &typography{fonts: fonts}
+			// Native hb-shape at 2048 units per em gives 147.1796875 px.
+			// The two engines differ in subpixel kerning for this pair.
+			if n := m.width("Москва Петербург", "normal"); math.Abs(n-147.1796875) > .5 {
+				t.Errorf("Cyrillic width %f", n)
+			}
+			if m.width("Ελληνικά", "bold") == m.width("Ελληνικά", "normal") {
+				t.Error("style ignored")
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+func TestStrictGlyphs(t *testing.T) {
+	for _, name := range []string{"single-class", "petri-net", "activity-sequence"} {
+		t.Run(name, func(t *testing.T) {
+			d, err := parse(fixture(t, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if name == "activity-sequence" {
+				d.Edges[0].Data.Label = "図"
+			} else {
+				d.Nodes[0].Data.Name = "図"
+			}
+			raw, err := json.Marshal(d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = (Options{StrictGlyphs: true}).Render(raw); err == nil {
+				t.Error("expected missing glyph error")
+			}
+			if svg, err := Render(raw); err != nil || !strings.Contains(string(svg), "図") {
+				t.Errorf("fallback lost the original label: %v", err)
+			}
+		})
+	}
+}

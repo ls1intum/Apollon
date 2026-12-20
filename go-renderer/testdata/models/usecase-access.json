@@ -1,0 +1,56 @@
+{
+  "id": "example-usecase-access",
+  "version": "4.2.0",
+  "title": "Usecase Access",
+  "type": "UseCaseDiagram",
+  "nodes": [
+    {
+      "id": "n0",
+      "type": "useCase",
+      "width": 160,
+      "height": 100,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "measured": {
+        "width": 160,
+        "height": 100
+      },
+      "data": {
+        "name": "Read file"
+      }
+    },
+    {
+      "id": "n1",
+      "type": "useCase",
+      "width": 160,
+      "height": 100,
+      "position": {
+        "x": 0,
+        "y": 270
+      },
+      "measured": {
+        "width": 160,
+        "height": 100
+      },
+      "data": {
+        "name": "Check access"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "r0",
+      "type": "UseCaseInclude",
+      "source": "n0",
+      "target": "n1",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "data": {
+        "points": []
+      }
+    }
+  ],
+  "assessments": {}
+}

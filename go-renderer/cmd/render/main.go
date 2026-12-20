@@ -1,0 +1,72 @@
+// Command render converts a single JSON file or serves the benchmark endpoint.
+package main
+
+import (
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"time"
+
+	diagram "github.com/ls1intum/Apollon/go-renderer"
+)
+
+func (options renderer) serveSVG(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("embedFonts") != "false" {
+		http.Error(w, "only embedFonts=false supported", http.StatusBadRequest)
+		return
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<20))
+	if err != nil {
+		http.Error(w, "input too large or unreadable", http.StatusRequestEntityTooLarge)
+		return
+	}
+	svg, err := diagram.Options(options).Render(raw)
+	if err != nil {
+		http.Error(w, "unsupported diagram", http.StatusUnprocessableEntity)
+		return
+	}
+	w.Header().Set("Content-Type", "image/svg+xml")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write(svg)
+}
+
+type renderer diagram.Options
+
+func main() {
+	var paths []string
+	flag.Func("font", "TTF, OTF or TTC font file, repeat for each style and fallback", func(path string) error { paths = append(paths, path); return nil })
+	strict := flag.Bool("strict-glyphs", false, "reject labels missing glyphs during layout")
+	listen := flag.String("listen", "", "benchmark HTTP address, e.g. 127.0.0.1:8080")
+	flag.Parse()
+	fonts, err := diagram.LoadFonts(paths...)
+	if err != nil {
+		log.Fatal(err)
+	}
+	options := diagram.Options{Fonts: fonts, StrictGlyphs: *strict}
+	if *listen != "" {
+		mux := http.NewServeMux()
+		mux.HandleFunc("POST /api/converter/svg", renderer(options).serveSVG)
+		mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "OK") })
+		server := http.Server{Addr: *listen, Handler: mux, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second}
+		log.Fatal(server.ListenAndServe())
+	}
+	if flag.NArg() != 1 {
+		log.Fatal("usage: render <model.json>  or  render -listen 127.0.0.1:8080")
+	}
+	raw, err := os.ReadFile(flag.Arg(0))
+	if err != nil {
+		log.Fatal(err)
+	}
+	svg, err := options.Render(raw)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err = os.Stdout.Write(svg); err != nil {
+		log.Fatal(err)
+	}
+}

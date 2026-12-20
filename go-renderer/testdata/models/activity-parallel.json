@@ -1,0 +1,123 @@
+{
+  "id": "example-activity-parallel",
+  "version": "4.2.0",
+  "title": "Activity Parallel",
+  "type": "ActivityDiagram",
+  "nodes": [
+    {
+      "id": "n0",
+      "type": "activityForkNodeHorizontal",
+      "width": 250,
+      "height": 20,
+      "position": {
+        "x": 20,
+        "y": 0
+      },
+      "measured": {
+        "width": 250,
+        "height": 20
+      },
+      "data": {
+        "name": ""
+      }
+    },
+    {
+      "id": "n1",
+      "type": "activityActionNode",
+      "width": 140,
+      "height": 60,
+      "position": {
+        "x": -40,
+        "y": 180
+      },
+      "measured": {
+        "width": 140,
+        "height": 60
+      },
+      "data": {
+        "name": "Test"
+      }
+    },
+    {
+      "id": "n2",
+      "type": "activityActionNode",
+      "width": 140,
+      "height": 60,
+      "position": {
+        "x": 200,
+        "y": 180
+      },
+      "measured": {
+        "width": 140,
+        "height": 60
+      },
+      "data": {
+        "name": "Build"
+      }
+    },
+    {
+      "id": "n3",
+      "type": "activityForkNodeHorizontal",
+      "width": 250,
+      "height": 20,
+      "position": {
+        "x": 20,
+        "y": 400
+      },
+      "measured": {
+        "width": 250,
+        "height": 20
+      },
+      "data": {
+        "name": ""
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "r0",
+      "type": "ActivityControlFlow",
+      "source": "n0",
+      "target": "n1",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r1",
+      "type": "ActivityControlFlow",
+      "source": "n1",
+      "target": "n3",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r2",
+      "type": "ActivityControlFlow",
+      "source": "n0",
+      "target": "n2",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r3",
+      "type": "ActivityControlFlow",
+      "source": "n2",
+      "target": "n3",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "data": {
+        "points": []
+      }
+    }
+  ],
+  "assessments": {}
+}

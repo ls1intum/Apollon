@@ -1,0 +1,112 @@
+{
+  "id": "example-activity-join",
+  "version": "4.2.0",
+  "title": "Activity Join",
+  "type": "ActivityDiagram",
+  "nodes": [
+    {
+      "id": "n0",
+      "type": "activityActionNode",
+      "width": 140,
+      "height": 60,
+      "position": {
+        "x": 0,
+        "y": 20
+      },
+      "measured": {
+        "width": 140,
+        "height": 60
+      },
+      "data": {
+        "name": "Read"
+      }
+    },
+    {
+      "id": "n1",
+      "type": "activityActionNode",
+      "width": 140,
+      "height": 60,
+      "position": {
+        "x": 0,
+        "y": 180
+      },
+      "measured": {
+        "width": 140,
+        "height": 60
+      },
+      "data": {
+        "name": "Write"
+      }
+    },
+    {
+      "id": "n2",
+      "type": "activityForkNode",
+      "width": 20,
+      "height": 230,
+      "position": {
+        "x": 240,
+        "y": 15
+      },
+      "measured": {
+        "width": 20,
+        "height": 230
+      },
+      "data": {
+        "name": ""
+      }
+    },
+    {
+      "id": "n3",
+      "type": "activityFinalNode",
+      "width": 50,
+      "height": 50,
+      "position": {
+        "x": 420,
+        "y": 105
+      },
+      "measured": {
+        "width": 50,
+        "height": 50
+      },
+      "data": {
+        "name": "End"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "r0",
+      "type": "ActivityControlFlow",
+      "source": "n0",
+      "target": "n2",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r1",
+      "type": "ActivityControlFlow",
+      "source": "n1",
+      "target": "n2",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r2",
+      "type": "ActivityControlFlow",
+      "source": "n2",
+      "target": "n3",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    }
+  ],
+  "assessments": {}
+}

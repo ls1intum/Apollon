@@ -1,0 +1,104 @@
+{
+  "id": "example-activity-nested",
+  "version": "4.2.0",
+  "title": "Activity Nested",
+  "type": "ActivityDiagram",
+  "nodes": [
+    {
+      "id": "n0",
+      "type": "activity",
+      "width": 640,
+      "height": 240,
+      "position": {
+        "x": 20,
+        "y": 30
+      },
+      "measured": {
+        "width": 640,
+        "height": 240
+      },
+      "data": {
+        "name": "Registration"
+      }
+    },
+    {
+      "id": "n1",
+      "type": "activityInitialNode",
+      "width": 50,
+      "height": 50,
+      "position": {
+        "x": 40,
+        "y": 100
+      },
+      "measured": {
+        "width": 50,
+        "height": 50
+      },
+      "data": {
+        "name": "Start"
+      },
+      "parentId": "n0"
+    },
+    {
+      "id": "n2",
+      "type": "activityActionNode",
+      "width": 140,
+      "height": 60,
+      "position": {
+        "x": 230,
+        "y": 95
+      },
+      "measured": {
+        "width": 140,
+        "height": 60
+      },
+      "data": {
+        "name": "Subscribe"
+      },
+      "parentId": "n0"
+    },
+    {
+      "id": "n3",
+      "type": "activityFinalNode",
+      "width": 50,
+      "height": 50,
+      "position": {
+        "x": 510,
+        "y": 100
+      },
+      "measured": {
+        "width": 50,
+        "height": 50
+      },
+      "data": {
+        "name": "End"
+      },
+      "parentId": "n0"
+    }
+  ],
+  "edges": [
+    {
+      "id": "r0",
+      "type": "ActivityControlFlow",
+      "source": "n1",
+      "target": "n2",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r1",
+      "type": "ActivityControlFlow",
+      "source": "n2",
+      "target": "n3",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    }
+  ],
+  "assessments": {}
+}

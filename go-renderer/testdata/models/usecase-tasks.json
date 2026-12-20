@@ -1,0 +1,103 @@
+{
+  "id": "example-usecase-tasks",
+  "version": "4.2.0",
+  "title": "Usecase Tasks",
+  "type": "UseCaseDiagram",
+  "nodes": [
+    {
+      "id": "n0",
+      "type": "useCaseSystem",
+      "width": 480,
+      "height": 380,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "measured": {
+        "width": 480,
+        "height": 380
+      },
+      "data": {
+        "name": "Board"
+      }
+    },
+    {
+      "id": "n1",
+      "type": "useCaseActor",
+      "width": 120,
+      "height": 150,
+      "position": {
+        "x": -250,
+        "y": 10
+      },
+      "measured": {
+        "width": 120,
+        "height": 150
+      },
+      "data": {
+        "name": "Guest"
+      }
+    },
+    {
+      "id": "n2",
+      "type": "useCase",
+      "width": 160,
+      "height": 100,
+      "position": {
+        "x": 50,
+        "y": 90
+      },
+      "measured": {
+        "width": 160,
+        "height": 100
+      },
+      "data": {
+        "name": "Open task"
+      },
+      "parentId": "n0"
+    },
+    {
+      "id": "n3",
+      "type": "useCase",
+      "width": 160,
+      "height": 100,
+      "position": {
+        "x": 250,
+        "y": 220
+      },
+      "measured": {
+        "width": 160,
+        "height": 100
+      },
+      "data": {
+        "name": "Close task"
+      },
+      "parentId": "n0"
+    }
+  ],
+  "edges": [
+    {
+      "id": "r0",
+      "type": "UseCaseAssociation",
+      "source": "n1",
+      "target": "n2",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r1",
+      "type": "UseCaseExtend",
+      "source": "n3",
+      "target": "n2",
+      "sourceHandle": "top",
+      "targetHandle": "bottom",
+      "data": {
+        "points": []
+      }
+    }
+  ],
+  "assessments": {}
+}

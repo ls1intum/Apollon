@@ -1,0 +1,299 @@
+{
+  "id": "example-activity-20",
+  "version": "4.2.0",
+  "title": "Activity 20",
+  "type": "ActivityDiagram",
+  "nodes": [
+    {
+      "id": "n0",
+      "type": "activityInitialNode",
+      "width": 50,
+      "height": 50,
+      "position": {
+        "x": 45,
+        "y": 5
+      },
+      "measured": {
+        "width": 50,
+        "height": 50
+      },
+      "data": {
+        "name": "Start"
+      }
+    },
+    {
+      "id": "n1",
+      "type": "activityActionNode",
+      "width": 140,
+      "height": 60,
+      "position": {
+        "x": 250,
+        "y": 0
+      },
+      "measured": {
+        "width": 140,
+        "height": 60
+      },
+      "data": {
+        "name": "Request 2"
+      }
+    },
+    {
+      "id": "n2",
+      "type": "activityActionNode",
+      "width": 140,
+      "height": 60,
+      "position": {
+        "x": 500,
+        "y": 0
+      },
+      "measured": {
+        "width": 140,
+        "height": 60
+      },
+      "data": {
+        "name": "Review 3"
+      }
+    },
+    {
+      "id": "n3",
+      "type": "activityActionNode",
+      "width": 140,
+      "height": 60,
+      "position": {
+        "x": 750,
+        "y": 0
+      },
+      "measured": {
+        "width": 140,
+        "height": 60
+      },
+      "data": {
+        "name": "Approve 4"
+      }
+    },
+    {
+      "id": "n4",
+      "type": "activityActionNode",
+      "width": 140,
+      "height": 60,
+      "position": {
+        "x": 1000,
+        "y": 0
+      },
+      "measured": {
+        "width": 140,
+        "height": 60
+      },
+      "data": {
+        "name": "Store 5"
+      }
+    },
+    {
+      "id": "n5",
+      "type": "activityActionNode",
+      "width": 140,
+      "height": 60,
+      "position": {
+        "x": 1000,
+        "y": 180
+      },
+      "measured": {
+        "width": 140,
+        "height": 60
+      },
+      "data": {
+        "name": "Read 6"
+      }
+    },
+    {
+      "id": "n6",
+      "type": "activityActionNode",
+      "width": 140,
+      "height": 60,
+      "position": {
+        "x": 750,
+        "y": 180
+      },
+      "measured": {
+        "width": 140,
+        "height": 60
+      },
+      "data": {
+        "name": "Request 7"
+      }
+    },
+    {
+      "id": "n7",
+      "type": "activityActionNode",
+      "width": 140,
+      "height": 60,
+      "position": {
+        "x": 500,
+        "y": 180
+      },
+      "measured": {
+        "width": 140,
+        "height": 60
+      },
+      "data": {
+        "name": "Review 8"
+      }
+    },
+    {
+      "id": "n8",
+      "type": "activityActionNode",
+      "width": 140,
+      "height": 60,
+      "position": {
+        "x": 250,
+        "y": 180
+      },
+      "measured": {
+        "width": 140,
+        "height": 60
+      },
+      "data": {
+        "name": "Approve 9"
+      }
+    },
+    {
+      "id": "n9",
+      "type": "activityFinalNode",
+      "width": 50,
+      "height": 50,
+      "position": {
+        "x": 45,
+        "y": 185
+      },
+      "measured": {
+        "width": 50,
+        "height": 50
+      },
+      "data": {
+        "name": "End"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "r0",
+      "type": "ActivityControlFlow",
+      "source": "n0",
+      "target": "n1",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r1",
+      "type": "ActivityControlFlow",
+      "source": "n1",
+      "target": "n2",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r2",
+      "type": "ActivityControlFlow",
+      "source": "n2",
+      "target": "n3",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r3",
+      "type": "ActivityControlFlow",
+      "source": "n3",
+      "target": "n4",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r4",
+      "type": "ActivityControlFlow",
+      "source": "n4",
+      "target": "n5",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r5",
+      "type": "ActivityControlFlow",
+      "source": "n5",
+      "target": "n6",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r6",
+      "type": "ActivityControlFlow",
+      "source": "n6",
+      "target": "n7",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r7",
+      "type": "ActivityControlFlow",
+      "source": "n7",
+      "target": "n8",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r8",
+      "type": "ActivityControlFlow",
+      "source": "n8",
+      "target": "n9",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r9",
+      "type": "ActivityControlFlow",
+      "source": "n3",
+      "target": "n1",
+      "sourceHandle": "top",
+      "targetHandle": "top",
+      "data": {
+        "points": [],
+        "sourceAnchor": {
+          "side": "top",
+          "ratio": 0.5
+        },
+        "targetAnchor": {
+          "side": "top",
+          "ratio": 0.5
+        }
+      }
+    }
+  ],
+  "assessments": {}
+}

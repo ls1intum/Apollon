@@ -1,0 +1,56 @@
+{
+  "id": "example-usecase-review",
+  "version": "4.2.0",
+  "title": "Usecase Review",
+  "type": "UseCaseDiagram",
+  "nodes": [
+    {
+      "id": "n0",
+      "type": "useCase",
+      "width": 160,
+      "height": 100,
+      "position": {
+        "x": 200,
+        "y": 20
+      },
+      "measured": {
+        "width": 160,
+        "height": 100
+      },
+      "data": {
+        "name": "Check in"
+      }
+    },
+    {
+      "id": "n1",
+      "type": "useCase",
+      "width": 160,
+      "height": 100,
+      "position": {
+        "x": 580,
+        "y": 240
+      },
+      "measured": {
+        "width": 160,
+        "height": 100
+      },
+      "data": {
+        "name": "Reserve"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "r0",
+      "type": "UseCaseExtend",
+      "source": "n1",
+      "target": "n0",
+      "sourceHandle": "left",
+      "targetHandle": "right",
+      "data": {
+        "points": []
+      }
+    }
+  ],
+  "assessments": {}
+}

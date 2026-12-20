@@ -1,0 +1,97 @@
+{
+  "id": "styled-vertical",
+  "version": "4.1.0",
+  "title": "10 classes and 10 relationships",
+  "type": "ClassDiagram",
+  "nodes": [
+    {
+      "id": "class-0",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "name": "Customer",
+        "attributes": [
+          {
+            "name": "- id: UUID",
+            "id": "a-0-0"
+          },
+          {
+            "name": "- name: String",
+            "id": "a-0-1"
+          }
+        ],
+        "methods": [
+          {
+            "name": "+ validate(): bool",
+            "id": "m-0"
+          }
+        ],
+        "fillColor": "#defade",
+        "textColor": "#215631",
+        "strokeColor": "#763214"
+      },
+      "measured": {
+        "width": 215,
+        "height": 132
+      }
+    },
+    {
+      "id": "class-4",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": {
+        "x": 0,
+        "y": 465
+      },
+      "data": {
+        "name": "Session",
+        "attributes": [
+          {
+            "name": "- id: UUID",
+            "id": "a-4-0"
+          },
+          {
+            "name": "- name: String",
+            "id": "a-4-1"
+          }
+        ],
+        "methods": [
+          {
+            "name": "+ validate(): bool",
+            "id": "m-4"
+          }
+        ]
+      },
+      "measured": {
+        "width": 215,
+        "height": 132
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "connection-0-4",
+      "source": "class-0",
+      "target": "class-4",
+      "type": "ClassComposition",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "data": {
+        "points": [],
+        "strokeColor": "#156abf",
+        "textColor": "#553399",
+        "sourceRole": "origin",
+        "sourceMultiplicity": "1",
+        "targetRole": "items",
+        "targetMultiplicity": "0..*"
+      }
+    }
+  ],
+  "assessments": {}
+}

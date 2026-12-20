@@ -1,0 +1,84 @@
+{
+  "id": "example-usecase-library",
+  "version": "4.2.0",
+  "title": "Usecase Library",
+  "type": "UseCaseDiagram",
+  "nodes": [
+    {
+      "id": "n0",
+      "type": "useCaseActor",
+      "width": 120,
+      "height": 150,
+      "position": {
+        "x": 0,
+        "y": 150
+      },
+      "measured": {
+        "width": 120,
+        "height": 150
+      },
+      "data": {
+        "name": "Reader"
+      }
+    },
+    {
+      "id": "n1",
+      "type": "useCase",
+      "width": 160,
+      "height": 100,
+      "position": {
+        "x": 330,
+        "y": 50
+      },
+      "measured": {
+        "width": 160,
+        "height": 100
+      },
+      "data": {
+        "name": "Search"
+      }
+    },
+    {
+      "id": "n2",
+      "type": "useCase",
+      "width": 160,
+      "height": 100,
+      "position": {
+        "x": 330,
+        "y": 280
+      },
+      "measured": {
+        "width": 160,
+        "height": 100
+      },
+      "data": {
+        "name": "Borrow"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "r0",
+      "type": "UseCaseAssociation",
+      "source": "n0",
+      "target": "n1",
+      "sourceHandle": "right-top",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r1",
+      "type": "UseCaseAssociation",
+      "source": "n0",
+      "target": "n2",
+      "sourceHandle": "right-bottom",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    }
+  ],
+  "assessments": {}
+}

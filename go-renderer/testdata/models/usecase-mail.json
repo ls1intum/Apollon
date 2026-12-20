@@ -1,0 +1,114 @@
+{
+  "id": "example-usecase-mail",
+  "version": "4.2.0",
+  "title": "Usecase Mail",
+  "type": "UseCaseDiagram",
+  "nodes": [
+    {
+      "id": "n0",
+      "type": "useCaseSystem",
+      "width": 360,
+      "height": 560,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "measured": {
+        "width": 360,
+        "height": 560
+      },
+      "data": {
+        "name": "Mailbox"
+      }
+    },
+    {
+      "id": "n1",
+      "type": "useCaseActor",
+      "width": 120,
+      "height": 150,
+      "position": {
+        "x": 450,
+        "y": 200
+      },
+      "measured": {
+        "width": 120,
+        "height": 150
+      },
+      "data": {
+        "name": "Staff"
+      }
+    },
+    {
+      "id": "n2",
+      "type": "useCase",
+      "width": 160,
+      "height": 100,
+      "position": {
+        "x": 100,
+        "y": 60
+      },
+      "measured": {
+        "width": 160,
+        "height": 100
+      },
+      "data": {
+        "name": "Open"
+      },
+      "parentId": "n0"
+    },
+    {
+      "id": "n3",
+      "type": "useCase",
+      "width": 160,
+      "height": 100,
+      "position": {
+        "x": 100,
+        "y": 380
+      },
+      "measured": {
+        "width": 160,
+        "height": 100
+      },
+      "data": {
+        "name": "Archive"
+      },
+      "parentId": "n0"
+    }
+  ],
+  "edges": [
+    {
+      "id": "r0",
+      "type": "UseCaseAssociation",
+      "source": "n1",
+      "target": "n2",
+      "sourceHandle": "left",
+      "targetHandle": "right",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r1",
+      "type": "UseCaseAssociation",
+      "source": "n1",
+      "target": "n3",
+      "sourceHandle": "left",
+      "targetHandle": "right",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r2",
+      "type": "UseCaseExtend",
+      "source": "n3",
+      "target": "n2",
+      "sourceHandle": "top",
+      "targetHandle": "bottom",
+      "data": {
+        "points": []
+      }
+    }
+  ],
+  "assessments": {}
+}

@@ -1,0 +1,112 @@
+{
+  "id": "example-activity-fork",
+  "version": "4.2.0",
+  "title": "Activity Fork",
+  "type": "ActivityDiagram",
+  "nodes": [
+    {
+      "id": "n0",
+      "type": "activityInitialNode",
+      "width": 50,
+      "height": 50,
+      "position": {
+        "x": 0,
+        "y": 100
+      },
+      "measured": {
+        "width": 50,
+        "height": 50
+      },
+      "data": {
+        "name": "Start"
+      }
+    },
+    {
+      "id": "n1",
+      "type": "activityForkNode",
+      "width": 20,
+      "height": 230,
+      "position": {
+        "x": 140,
+        "y": 10
+      },
+      "measured": {
+        "width": 20,
+        "height": 230
+      },
+      "data": {
+        "name": ""
+      }
+    },
+    {
+      "id": "n2",
+      "type": "activityActionNode",
+      "width": 140,
+      "height": 60,
+      "position": {
+        "x": 300,
+        "y": 0
+      },
+      "measured": {
+        "width": 140,
+        "height": 60
+      },
+      "data": {
+        "name": "Check stock"
+      }
+    },
+    {
+      "id": "n3",
+      "type": "activityActionNode",
+      "width": 140,
+      "height": 60,
+      "position": {
+        "x": 300,
+        "y": 190
+      },
+      "measured": {
+        "width": 140,
+        "height": 60
+      },
+      "data": {
+        "name": "Take payment"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "r0",
+      "type": "ActivityControlFlow",
+      "source": "n0",
+      "target": "n1",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r1",
+      "type": "ActivityControlFlow",
+      "source": "n1",
+      "target": "n2",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r2",
+      "type": "ActivityControlFlow",
+      "source": "n1",
+      "target": "n3",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    }
+  ],
+  "assessments": {}
+}

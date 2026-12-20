@@ -1,0 +1,247 @@
+// Package diagram converts Apollon v4 models to SVG in pure Go.
+package diagram
+
+//go:generate go -C tools/layoutgen run .
+
+import (
+	"bytes"
+	"encoding/json"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+)
+
+type point struct{ X, Y float64 }
+type member struct {
+	ID, Name   string
+	IsAbstract bool
+}
+type lane struct {
+	ID, Name string
+	Size     float64
+}
+type node struct {
+	metrics            *typography
+	ID, Type, ParentID string
+	Position           point
+	Width, Height      float64
+	Data               struct {
+		Tokens                            int
+		Capacity                          json.RawMessage
+		IsInitialMarking                  bool
+		Name, Stereotype, Orientation     string
+		Lanes                             []lane
+		IsAbstract                        bool
+		Attributes, Methods               []member
+		FillColor, StrokeColor, TextColor string
+	}
+}
+type anchor struct {
+	Side  string
+	Ratio float64
+}
+type edge struct {
+	ID, Type, Source, Target, SourceHandle, TargetHandle string
+	Data                                                 struct {
+		Points                                                               []point
+		Label, StrokeColor, TextColor                                        string
+		SourceAnchor, TargetAnchor                                           *anchor
+		Name, SourceRole, TargetRole, SourceMultiplicity, TargetMultiplicity string
+	}
+}
+type diagram struct {
+	Type, Version string
+	Nodes         []node
+	Edges         []edge
+}
+type box struct{ x, y, w, h float64 }
+
+const font = `font-family="&quot;Apollon Inter&quot;, Inter, system-ui, Avenir, Helvetica, Arial, sans-serif"`
+
+func parse(raw []byte) (diagram, error) {
+	var d diagram
+	if len(raw) > 4194304 {
+		return d, errors.New("input exceeds 4 MiB")
+	}
+	var outer struct{ Model json.RawMessage }
+	if err := json.Unmarshal(raw, &outer); err != nil {
+		return d, err
+	}
+	if body := outer.Model; len(body) > 0 {
+		if body[0] == '"' {
+			var s string
+			if err := json.Unmarshal(body, &s); err != nil {
+				return d, err
+			}
+			raw = []byte(s)
+		} else {
+			raw = body
+		}
+	}
+	if err := json.Unmarshal(raw, &d); err != nil {
+		return d, err
+	}
+	spec, ok := notations[d.Type]
+	if !ok || !strings.HasPrefix(d.Version, "4.") {
+		return d, errors.New("unsupported Apollon diagram type or version")
+	}
+	for _, n := range d.Nodes {
+		if n.Type != "colorDescription" && !slices.Contains(spec.nodes, n.Type) {
+			return d, fmt.Errorf("unsupported %s node %q", d.Type, n.Type)
+		}
+	}
+	for i := range d.Edges {
+		e := &d.Edges[i]
+		if !slices.Contains(spec.edges, e.Type) {
+			return d, fmt.Errorf("unsupported %s edge %q", d.Type, e.Type)
+		}
+		if spec.straight && (strings.HasPrefix(d.Version, "4.0.") || strings.HasPrefix(d.Version, "4.1.")) {
+			e.Data.Points = nil
+		}
+	}
+	if len(d.Nodes) == 0 || len(d.Nodes) > 1000 || len(d.Edges) > 2000 {
+		return d, errors.New("unsupported node or edge count")
+	}
+	// Early v4 exports used capitalized keywords and encoded abstractness as a stereotype.
+	for i := range d.Nodes {
+		c := &d.Nodes[i].Data
+		switch c.Stereotype {
+		case "Abstract":
+			c.IsAbstract = true
+			c.Stereotype = ""
+		case "Interface", "Enumeration", "interface", "enumeration":
+			c.IsAbstract = false
+			c.Stereotype = strings.ToLower(c.Stereotype)
+		case "":
+		default:
+			return d, errors.New("unsupported stereotype")
+		}
+	}
+	return d, nil
+}
+
+func esc(s string) string {
+	var out bytes.Buffer
+	_ = xml.EscapeText(&out, []byte(s))
+	return out.String()
+}
+func face(italic bool) string {
+	if italic {
+		return "italic"
+	}
+	return "normal"
+}
+func (c node) header() float64 {
+	if c.Data.Stereotype != "" {
+		return stereotypeHeight
+	}
+	return headerHeight
+}
+
+// Render accepts raw model JSON, {"model":{...}} or Artemis' {"model":"..."}.
+// It exports a standalone SVG with external Inter fonts, equivalent in intent to embedFonts=false.
+func Render(raw []byte) ([]byte, error) { return Options{}.Render(raw) }
+
+// Options configures font selection for one independent rendering.
+type Options struct {
+	Fonts *Fonts
+	// StrictGlyphs reports an error instead of estimating an unsupported glyph's advance.
+	StrictGlyphs bool
+}
+
+func (options Options) Render(raw []byte) ([]byte, error) {
+	d, err := parse(raw)
+	if err != nil {
+		return nil, err
+	}
+
+	m := &typography{fonts: options.Fonts}
+	for i := range d.Nodes {
+		d.Nodes[i].metrics = m
+	}
+	boxes, err := layout(d.Nodes)
+	if err != nil {
+		return nil, err
+	}
+	routes, err := plan(d, boxes)
+	if err != nil {
+		return nil, err
+	}
+	minX, minY, maxX, maxY := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+	for _, c := range d.Nodes {
+		b := boxes[c.ID]
+		if c.Type == "reachabilityGraphMarking" && c.Data.IsInitialMarking {
+			minX = min(minX, b.x-50)
+			minY = min(minY, b.y-50)
+		}
+		if c.Type == "petriNetPlace" || c.Type == "petriNetTransition" {
+			maxY = max(maxY, b.y+b.h+25)
+			if capacity := c.capacity(); capacity != "" {
+				minY = min(minY, b.y-18)
+				w := math.Ceil(m.width(capacity, "normal")*64) / 64
+				maxX = max(maxX, b.x+b.w+8+w/2)
+			}
+		}
+		if c.Type == "useCaseActor" {
+			b = m.actorBounds(b, c.Data.Name)
+		}
+		if c.Type == "activitySwimlane" && c.Data.Orientation == "horizontal" {
+			for _, l := range c.Data.Lanes {
+				width := math.Ceil(m.width(l.Name, "normal")*64) / 64
+				minX = min(minX, b.x+15-width/2)
+			}
+		}
+		minX = math.Min(minX, b.x)
+		minY = math.Min(minY, b.y)
+		maxX = math.Max(maxX, b.x+b.w)
+		maxY = math.Max(maxY, b.y+b.h)
+	}
+	for i, r := range routes {
+		if len(r) < 2 {
+			return nil, fmt.Errorf("collapsed route %q", d.Edges[i].ID)
+		}
+		// A short final leg can leave its arrowhead outside the node and
+		// bend extents. Include the same painted points as the editor.
+		expand := func(p point) {
+			minX = min(minX, p.X-1)
+			minY = min(minY, p.Y-1)
+			maxX = max(maxX, p.X+1)
+			maxY = max(maxY, p.Y+1)
+		}
+		for _, p := range r[1 : len(r)-1] {
+			expand(p)
+		}
+		last := len(r) - 1
+		for _, p := range markerPoints(d.Edges[i].Type, segment{r[last-1], r[last]}) {
+			expand(p)
+		}
+	}
+	const margin = 60
+	w, h := maxX-minX+2*margin, maxY-minY+2*margin
+	if w*h > 40e6 || w > 50000 || h > 50000 {
+		return nil, errors.New("diagram too large")
+	}
+	var out bytes.Buffer
+	fmt.Fprintf(&out, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="%g %g %g %g" width="%g" height="%g" shape-rendering="geometricPrecision"><g>`, minX-margin, minY-margin, w, h, w, h)
+	for _, c := range d.Nodes {
+		drawNode(&out, c, boxes[c.ID])
+	}
+	out.WriteString("</g><g>")
+	if err := drawEdges(&out, d.Edges, routes); err != nil {
+		return nil, err
+	}
+	out.WriteString("</g></svg>")
+	if options.StrictGlyphs {
+		if err := m.checkCoverage(out.Bytes()); err != nil {
+			return nil, err
+		}
+	}
+	if options.Fonts != nil && len(options.Fonts.families) > 0 {
+		stack := strings.Join(options.Fonts.families, ", ")
+		return bytes.ReplaceAll(out.Bytes(), []byte(font), []byte(`font-family="`+stack+`, `+strings.TrimPrefix(font, `font-family="`))), nil
+	}
+	return out.Bytes(), nil
+}

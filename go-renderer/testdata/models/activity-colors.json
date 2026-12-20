@@ -1,0 +1,63 @@
+{
+  "id": "example-activity-colors",
+  "version": "4.2.0",
+  "title": "Activity Colors",
+  "type": "ActivityDiagram",
+  "nodes": [
+    {
+      "id": "n0",
+      "type": "activityActionNode",
+      "width": 140,
+      "height": 60,
+      "position": {
+        "x": -200,
+        "y": 0
+      },
+      "measured": {
+        "width": 140,
+        "height": 60
+      },
+      "data": {
+        "name": "Receive",
+        "fillColor": "#dbebff",
+        "strokeColor": "#004477",
+        "textColor": "#114477"
+      }
+    },
+    {
+      "id": "n1",
+      "type": "activityActionNode",
+      "width": 140,
+      "height": 60,
+      "position": {
+        "x": 150,
+        "y": 0
+      },
+      "measured": {
+        "width": 140,
+        "height": 60
+      },
+      "data": {
+        "name": "Answer",
+        "fillColor": "#d7f0dd"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "r0",
+      "type": "ActivityControlFlow",
+      "source": "n0",
+      "target": "n1",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": [],
+        "strokeColor": "#8c3657",
+        "label": "event",
+        "textColor": "#8c3657"
+      }
+    }
+  ],
+  "assessments": {}
+}
