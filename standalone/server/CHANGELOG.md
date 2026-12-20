@@ -1,5 +1,22 @@
 # @tumaet/server
 
+## 5.7.0
+
+### Minor Changes
+
+- [#923](https://github.com/ls1intum/Apollon/pull/923) [`4f6da42`](https://github.com/ls1intum/Apollon/commit/4f6da42862f0fa24019db3914a488287202acc4b) Thanks [@krusche](https://github.com/krusche)! - Operators and connected systems such as the Artemis admin health page can now see which Apollon server version is running, because the converter status check reports it.
+
+### Patch Changes
+
+- [#909](https://github.com/ls1intum/Apollon/pull/909) [`cd4f039`](https://github.com/ls1intum/Apollon/commit/cd4f03916f7851a6d9d3bb2180ff4743e25f21d3) Thanks [@FelixTJDietrich](https://github.com/FelixTJDietrich)! - Deployments can take verified daily database backups and remove older copies after a successful backup. Recovery keeps erased diagrams, versions and version notes out of the restored data and requires new write links.
+
+- [#909](https://github.com/ls1intum/Apollon/pull/909) [`cd4f039`](https://github.com/ls1intum/Apollon/commit/cd4f03916f7851a6d9d3bb2180ff4743e25f21d3) Thanks [@FelixTJDietrich](https://github.com/FelixTJDietrich)! - Restrict shared diagram deletion to its creator, allow creators to reset write links through the API, and remove confirmed write tokens from the address bar.
+
+- [#928](https://github.com/ls1intum/Apollon/pull/928) [`3df98cb`](https://github.com/ls1intum/Apollon/commit/3df98cbba7edebac1513ad74d63fa05fd94eec3e) Thanks [@krusche](https://github.com/krusche)! - The converter now checks diagrams before rendering them. Requests that aren't JSON get a clear `415`, diagrams that are unreasonably large get a `422` that says what was exceeded, and very large PNGs are rendered at a lower scale instead of failing.
+
+- Updated dependencies []:
+  - @tumaet/apollon@5.7.0
+
 ## 5.6.0
 
 ### Patch Changes
