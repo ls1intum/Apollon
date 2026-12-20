@@ -7,6 +7,7 @@ import type { CSSProperties } from "react"
 // behind a store factory or a separate root module) reorders the bundle and
 // reintroduces a load-order TDZ in the node/popover registries.
 import { AppWithProvider } from "./App"
+import { withHeadlessHandles } from "./export/headlessHandles"
 import { HeadlessExportContext } from "./export/headless"
 import { ReactFlowInstance, type Node, type Edge } from "@xyflow/react"
 import {
@@ -765,7 +766,12 @@ export class ApollonEditor {
 
     try {
       const routingGeneration = edgeGeometryStore.getState().acceptedGeneration
-      diagramStore.getState().setNodesAndEdges(model.nodes, model.edges)
+      diagramStore
+        .getState()
+        .setNodesAndEdges(
+          options?.headless ? withHeadlessHandles(model) : model.nodes,
+          model.edges
+        )
       diagramStore.getState().setAssessments(model.assessments)
 
       svgRoot.render(
@@ -858,6 +864,19 @@ export class ApollonEditor {
       await nextPaint()
       await waitForRoutes()
 
+      // Check before filtering so an intentional partial export stays valid.
+      // React Flow silently skips edges when it cannot resolve a handle.
+      if (options?.headless && model.edges.length) {
+        const drawn = new Set(
+          Array.from(
+            container.querySelectorAll(".react-flow__edge-path[d]"),
+            (p) => p.id
+          )
+        )
+        const missing = model.edges.find((edge) => !drawn.has(edge.id))
+        if (missing)
+          throw new Error(`Could not render connector "${missing.id}"`)
+      }
       filterRenderedElements(container, options)
 
       const bounds = getRenderedDiagramBounds(reactFlowInstance, container)

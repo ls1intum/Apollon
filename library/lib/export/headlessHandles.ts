@@ -1,0 +1,79 @@
+import type { NodeHandle } from "@xyflow/system"
+import { Position } from "@xyflow/react"
+import type { UMLModel } from "@/typings"
+import { HandleId } from "@/nodes/wrappers/DefaultNodeWrapper"
+import {
+  getDistributedHandleOffsets,
+  getEllipseHandlePosition,
+} from "@/utils/edgeUtils"
+import { getNodeConnectionRect } from "@/utils/geometry/nodeGeometry"
+
+// DefaultNodeWrapper declares nine slots per side in clockwise order.
+// A simulated DOM cannot measure the hidden slots. Supply the actual 8px
+// boxes for referenced handles only, leaving explicit measurements intact.
+const slots = new Map<string, number>(
+  Object.values(HandleId).map((id, i) => [id, i % 9])
+)
+
+export function withHeadlessHandles({ nodes, edges }: UMLModel) {
+  const required = new Map<string, Set<string>>()
+  function add(node: string, id: string) {
+    const ids = required.get(node) ?? new Set<string>()
+    ids.add(id)
+    required.set(node, ids)
+  }
+  for (const edge of edges) {
+    add(edge.source, edge.sourceHandle ?? "right")
+    add(edge.target, edge.targetHandle ?? "left")
+  }
+  return nodes.map((node) => {
+    const ids = required.get(node.id)
+    const supplied = (node as typeof node & { handles?: NodeHandle[] }).handles
+    const handles = [...(supplied ?? [])]
+    // Even isolated nodes need initialized handle bounds before the solver
+    // can settle. React Flow treats an absent array as unmeasured.
+    if (!ids) return { ...node, handles }
+    const rect = getNodeConnectionRect(node.type, {
+      x: 0,
+      y: 0,
+      width: node.width,
+      height: node.height,
+    })
+    const xs = getDistributedHandleOffsets(rect.width)
+    const ys = getDistributedHandleOffsets(rect.height)
+    for (const id of ids) {
+      const slot = slots.get(id)
+      if (slot === undefined) continue
+      const position = id.split("-", 1)[0] as Position
+      let x: number, y: number
+      if (node.type === "useCase" && slot % 2 === 0) {
+        // UseCaseHandles insets the positive edge by half a pixel.
+        const rx = rect.width / 2 - 0.25,
+          ry = rect.height / 2 - 0.25
+        const point = getEllipseHandlePosition(rx, ry, rx, ry, id)
+        x = point.x
+        y = point.y
+      } else if (position === Position.Top || position === Position.Bottom) {
+        x = xs[position === Position.Top ? slot : 8 - slot]
+        y = rect.y + (position === Position.Top ? 0 : rect.height)
+      } else {
+        x = position === Position.Left ? 0 : rect.width
+        y = rect.y + ys[position === Position.Right ? slot : 8 - slot]
+      }
+      for (const type of ["source", "target"] as const) {
+        if (!supplied?.some((h) => h.id === id && h.type === type)) {
+          handles.push({
+            id,
+            type,
+            position,
+            x: x - 4,
+            y: y - 4,
+            width: 8,
+            height: 8,
+          })
+        }
+      }
+    }
+    return { ...node, handles }
+  })
+}

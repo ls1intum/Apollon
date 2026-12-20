@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest"
 import request from "supertest"
+import { once } from "node:events"
 import { Worker } from "node:worker_threads"
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, readdirSync } from "node:fs"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
 import { buildApp } from "../http/app.js"
@@ -82,6 +83,46 @@ describe("conversion worker", () => {
     if (!pdf.ok) throw new Error(pdf.error)
     expect(pdf.mime).toBe("application/pdf")
     expect(isPdf(Buffer.from(pdf.data as Uint8Array))).toBe(true)
+  })
+
+  it("keeps every fixture connector, including mid-side handles, in the compiled worker", async () => {
+    const worker = new Worker(workerPath)
+    try {
+      const fixtures = path.dirname(fixturePath)
+      for (const file of readdirSync(fixtures).filter((name) =>
+        name.endsWith(".json")
+      )) {
+        const model = JSON.parse(
+          readFileSync(path.join(fixtures, file), "utf8")
+        )
+        if (!model.edges.length) continue
+        const response = once(worker, "message")
+        worker.postMessage({ id: 1, model, format: "svg", embedFonts: false })
+        const [result] = (await response) as [WorkerResult]
+        if (!result.ok) throw new Error(file + ": " + result.error)
+        for (const edge of model.edges) {
+          expect
+            .soft(
+              String(result.data).includes(`id="${edge.id}"`),
+              `${file} missing ${edge.id}`
+            )
+            .toBe(true)
+        }
+      }
+    } finally {
+      await worker.terminate()
+    }
+  })
+
+  it("refuses to return a partial SVG for an unresolvable connector", async () => {
+    const model = loadModel()
+    model.edges[0].targetHandle = "unknown-side"
+    const result = await renderViaWorker(model, "svg")
+    expect(result.ok).toBe(false)
+    if (!result.ok)
+      expect(result.error).toContain(
+        `Could not render connector "${model.edges[0].id}"`
+      )
   })
 
   it("draws PDF text in the editor's Inter faces, italic included", async () => {

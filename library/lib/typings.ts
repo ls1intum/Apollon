@@ -282,7 +282,8 @@ export type ExportOptions = {
   /** Omit embedded Inter files from compat SVGs when the host supplies the font. */
   embedFonts?: boolean
   /**
-   * For simulated DOMs with precomputed geometry, handles and registered fonts.
+   * For simulated DOMs with precomputed geometry and registered fonts.
+   * Resolves named handles from node dimensions unless explicitly supplied.
    * Skip editor controls, layout CSS and simulated display frames.
    */
   headless?: boolean
