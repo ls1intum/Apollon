@@ -1,3 +1,4 @@
+// Package diagram builds routing lanes from obstacle margins, grid lines and exact endpoint coordinates.
 package diagram
 
 import (

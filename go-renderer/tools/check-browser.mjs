@@ -239,6 +239,10 @@ try {
     "-font",
     resolve(root, "../standalone/server/assets/fonts/Inter-" + style + ".ttf"),
   ])
+  // Match fractional advances on both platforms. Linux Chromium still
+  // rounds the ink bounds of each glyph outwards when computing getBBox().
+  const linux = process.platform === "linux"
+  if (linux) args.push("-pixel-aligned-ink")
   const bundle = await build({
     entryPoints: [join(lib, "dist/index.js")],
     platform: "browser",
@@ -248,7 +252,9 @@ try {
     define: { "process.env.NODE_ENV": '"production"' },
     write: false,
   })
-  browser = await chromium.launch()
+  browser = await chromium.launch({
+    args: linux ? ["--font-render-hinting=none"] : [],
+  })
   const page = await browser.newPage()
   // The bundle runs entirely in intercepted local requests.
   await page.route("**/*", (route) => {

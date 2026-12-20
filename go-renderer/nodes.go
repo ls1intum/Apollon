@@ -1,7 +1,7 @@
+// Package diagram resolves nested node positions and sizes class compartments from their contents.
 package diagram
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"math"
@@ -143,7 +143,22 @@ func layout(nodes []node) (map[string]box, error) {
 	return boxes, nil
 }
 
-func drawNode(out *bytes.Buffer, c node, b box) {
+// layout has already checked the hierarchy for cycles. Paint the roots
+// and then each generation in input order so children stay above parents.
+func paintOrder(nodes []node) []int {
+	children := map[string][]int{}
+	for i, n := range nodes {
+		children[n.ParentID] = append(children[n.ParentID], i)
+	}
+	order := children[""]
+	for i := 0; i < len(order); i++ {
+		order = append(order, children[nodes[order[i]].ID]...)
+	}
+	return order
+}
+
+func drawNode(out *drawing, c node, b box) {
+	out.origin = point{b.x, b.y}
 	height := b.h
 	if c.Type == "petriNetPlace" || c.Type == "petriNetTransition" {
 		height += attributeHeight
@@ -205,26 +220,29 @@ func (m *typography) ellipseLines(label string, b box) []string {
 	}
 	return []string{label}
 }
-func centered(out *bytes.Buffer, x, y float64, lines []string, ink string) {
+func centered(out *drawing, x, y float64, lines []string, ink string) {
 	fmt.Fprintf(out, `<text x="%g" y="%g" text-anchor="middle" font-size="%dpx" font-weight="600" %s fill="%s">`, x, y, fontSize, font, ink)
 	for i, l := range lines {
+		out.textBounds(strings.TrimSpace(l), x, y+float64(2*i+1-len(lines))*lineHeight/2, fontSize, "middle", "bold", 0)
 		fmt.Fprintf(out, `<tspan x="%g" y="%g">%s</tspan>`, x, y+5.6+float64(2*i+1-len(lines))*lineHeight/2, esc(l))
 	}
 	out.WriteString("</text>")
 }
-func drawClass(out *bytes.Buffer, c node, b box, stroke, fill, ink string) {
+func drawClass(out *drawing, c node, b box, stroke, fill, ink string) {
 	head := c.header()
 	fmt.Fprintf(out, `<g data-apollon-element-id="%s"><rect stroke="%s" fill="#ffffff" stroke-width="2" x="0" y="0" width="%g" height="%g"/><rect x="1" y="1" width="%g" height="%g" fill="%s"/>`, esc(c.ID), stroke, b.w, b.h, b.w-2, head-1, fill)
 	fmt.Fprintf(out, `<text x="%g" y="%g" fill="%s" text-anchor="middle" font-weight="bold" %s font-size="%dpx">`, b.w/2, head/2, ink, font, fontSize)
 	y := head/2 + 5.6
 	if st := c.Data.Stereotype; st != "" {
+		out.textBounds("«"+st+"»", b.w/2, 16, 13.6, "middle", "bold", 0)
 		fmt.Fprintf(out, `<tspan x="%g" font-size="13.6px" y="20.76">«%s»</tspan>`, b.w/2, esc(st))
 		y = 39.6
 	}
+	out.textBounds(c.Data.Name, b.w/2, y-5.6, fontSize, "middle", "bold", 0)
 	fmt.Fprintf(out, `<tspan x="%g" font-style="%s" y="%g">%s</tspan></text>`, b.w/2, face(c.Data.IsAbstract), y, esc(c.Data.Name))
 	if c.Type == "objectName" && c.Data.Name != "" {
-		width := math.Ceil(c.metrics.width(c.Data.Name, "bold")*64) / 64
-		fmt.Fprintf(out, `<line x1="%g" x2="%g" y1="%g" y2="%g" stroke="%s" stroke-width="1.2"/>`, (b.w-width)/2, (b.w+width)/2, y+4, y+4, ink)
+		left, right := c.metrics.centeredBounds(c.Data.Name, "bold")
+		fmt.Fprintf(out, `<line x1="%g" x2="%g" y1="%g" y2="%g" stroke="%s" stroke-width="1.2"/>`, b.w/2+left, b.w/2+right, y+4, y+4, ink)
 	}
 	out.WriteString("</g>")
 	for k, rows := range [][]member{c.Data.Attributes, c.Data.Methods} {
@@ -234,6 +252,7 @@ func drawClass(out *bytes.Buffer, c node, b box, stroke, fill, ink string) {
 		h := []int{attributeHeight, methodHeight}[k]
 		fmt.Fprintf(out, `<line x1="0" x2="%g" y1="%g" y2="%g" stroke="%s" stroke-width="2"/><g transform="translate(0, %g)">`, b.w, head, head, stroke, head)
 		for i, m := range rows {
+			out.textBounds(m.Name, padding, head+float64(h*i)+float64(h)/2, fontSize, "start", face(m.IsAbstract), 0)
 			fmt.Fprintf(out, `<g data-apollon-element-id="%s"><rect x="1" y="%d" width="%g" height="%d" fill="#ffffff"/>`, esc(m.ID), h*i+1, b.w-2, h-2)
 			fmt.Fprintf(out, `<text x="%d" y="%g" fill="#000000" text-anchor="start" font-weight="400" %s font-style="%s" font-size="%dpx">%s</text></g>`, padding, float64(h*i)+float64(h)/2+5.6, font, face(m.IsAbstract), fontSize, esc(m.Name))
 		}

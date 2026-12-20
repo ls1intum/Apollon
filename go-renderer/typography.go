@@ -1,3 +1,4 @@
+// Package diagram measures text using Inter metrics and shapes mixed scripts with OpenType fonts.
 package diagram
 
 import (
@@ -5,6 +6,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strings"
 	"sync"
@@ -72,12 +74,13 @@ var fallback = sync.OnceValue(func() *ot.Font {
 })
 
 type typography struct {
-	fonts   *Fonts
-	faces   []*ot.Face
-	split   shaping.Segmenter
-	shaper  shaping.HarfbuzzShaper
-	style   string
-	missing rune
+	pixelAlignedInk bool
+	fonts           *Fonts
+	faces           []*ot.Face
+	split           shaping.Segmenter
+	shaper          shaping.HarfbuzzShaper
+	style           string
+	missing         rune
 }
 
 func (m *typography) ResolveFace(r rune) *ot.Face {
@@ -110,14 +113,7 @@ func clusters(s string) []string {
 	return out
 }
 
-func (m *typography) width(s, style string) float64 {
-	if isASCII(s) {
-		return widthOf(s, style)
-	}
-	s = norm.NFC.String(s)
-	if strings.IndexFunc(s, func(r rune) bool { return r > 255 }) < 0 {
-		return widthOf(s, style)
-	}
+func (m *typography) selectStyle(style string) {
 	if m.faces == nil {
 		if m.fonts != nil {
 			for _, src := range m.fonts.sources {
@@ -129,6 +125,49 @@ func (m *typography) width(s, style string) float64 {
 		}
 	}
 	m.style = style
+}
+
+// centeredBounds returns the horizontal SVG text box relative to its anchor.
+// The advance positions the text. Glyph ink can extend past that advance when
+// the rasterizer rounds the individual glyph bounds to whole device pixels.
+func (m *typography) centeredBounds(s, style string) (float64, float64) {
+	advance := m.width(s, style)
+	w := math.Ceil(advance*64) / 64
+	left, right := -w/2, -w/2
+	if !m.pixelAlignedInk || s == "" {
+		return left, w / 2
+	}
+	m.selectStyle(style)
+	runes := []rune(norm.NFC.String(s))
+	input := shaping.Input{Text: runes, RunEnd: len(runes), Direction: di.DirectionLTR, Size: fixed.I(4 * fontSize)}
+	pen := left
+	const units = 4 * 64.0
+	for _, run := range m.split.Split(input, m) {
+		out := m.shaper.Shape(run)
+		for _, g := range out.Glyphs {
+			if g.GlyphID == 0 {
+				return -w / 2, w / 2
+			}
+			x := pen + float64(g.XOffset)/units
+			left = min(left, x+math.Floor(float64(g.XBearing)/units))
+			right = max(right, x+math.Ceil(float64(g.XBearing+g.Width)/units))
+			pen += float64(g.Advance) / units
+		}
+	}
+	// Use the measured advance for positioning. The shaper supplies the ink
+	// overhang relative to the run, independent of pair-kerning precision.
+	return left, max(w/2, advance-w/2+(right-pen))
+}
+
+func (m *typography) width(s, style string) float64 {
+	if isASCII(s) {
+		return widthOf(s, style)
+	}
+	s = norm.NFC.String(s)
+	if strings.IndexFunc(s, func(r rune) bool { return r > 255 }) < 0 {
+		return widthOf(s, style)
+	}
+	m.selectStyle(style)
 	// Keep full context within a script run. A missing grapheme uses a single
 	// em, never one em for every combining mark or joined emoji component.
 	var total float64

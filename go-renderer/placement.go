@@ -1,3 +1,4 @@
+// Package diagram chooses candidate attachment sides from the relative positions of connected nodes.
 package diagram
 
 import (

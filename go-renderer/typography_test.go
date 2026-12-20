@@ -74,3 +74,24 @@ func TestStrictGlyphs(t *testing.T) {
 		})
 	}
 }
+
+func TestPixelAlignedInk(t *testing.T) {
+	fonts, err := LoadFonts("../standalone/server/assets/fonts/Inter-Regular.ttf", "../standalone/server/assets/fonts/Inter-Bold.ttf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Chromium on Linux rounds painted glyph edges outwards, including
+	// the rightmost r in Member and the zero after Type.
+	for _, c := range []struct{ name, fragment string }{
+		{"usecase-roles", `width="503.9375"`},
+		{"object-diagram", `x1="27.328125" x2="153.15625"`},
+	} {
+		got, err := (Options{Fonts: fonts, PixelAlignedInk: true}).Render(fixture(t, c.name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(got), c.fragment) {
+			t.Errorf("%s missing %s", c.name, c.fragment)
+		}
+	}
+}

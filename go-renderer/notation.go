@@ -1,7 +1,7 @@
+// Package diagram validates each model against the node and relationship types of its notation.
 package diagram
 
 import (
-	"bytes"
 	"fmt"
 	"math"
 	"strconv"
@@ -24,7 +24,7 @@ var notations = map[string]notation{
 	"ReachabilityGraph": {[]string{"reachabilityGraphMarking"}, []string{"ReachabilityGraphArc"}, false},
 }
 
-func drawBlock(out *bytes.Buffer, c node, b box, stroke, fill, ink string) {
+func drawBlock(out *drawing, c node, b box, stroke, fill, ink string) {
 	w, h := b.w, b.h
 	weight := "600"
 	if strings.HasPrefix(c.Type, "syntaxTree") {
@@ -69,8 +69,13 @@ var tokenCenters = [][]point{
 	{{19.27, 15.24}, {40.72, 15.24}, {47.35, 35.64}, {12.65, 35.64}, {30, 48.25}},
 }
 
-func drawPetri(out *bytes.Buffer, c node, b box, stroke, fill, ink string) {
+func drawPetri(out *drawing, c node, b box, stroke, fill, ink string) {
 	text := func(x, y float64, value, weight string) {
+		style := "bold"
+		if weight == "400" {
+			style = "normal"
+		}
+		out.textBounds(value, x, y, fontSize, "middle", style, 0)
 		fmt.Fprintf(out, `<text x="%g" y="%g" fill="%s" text-anchor="middle" font-weight="%s" %s font-size="16px">%s</text>`, x, y+5.6, ink, weight, font, esc(value))
 	}
 	place := c.Type == "petriNetPlace"

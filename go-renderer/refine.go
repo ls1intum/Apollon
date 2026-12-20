@@ -1,3 +1,4 @@
+// Package diagram evaluates competing routes together to reduce crossings and shared segments.
 package diagram
 
 import (

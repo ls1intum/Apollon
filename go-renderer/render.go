@@ -150,15 +150,21 @@ type Options struct {
 	Fonts *Fonts
 	// StrictGlyphs reports an error instead of estimating an unsupported glyph's advance.
 	StrictGlyphs bool
+	// PixelAlignedInk includes outward-rounded glyph bounds in text extents, as on Linux Chromium.
+	PixelAlignedInk bool
 }
 
+// Render converts a v4 model using the selected fonts and measurement options.
 func (options Options) Render(raw []byte) ([]byte, error) {
 	d, err := parse(raw)
 	if err != nil {
 		return nil, err
 	}
 
-	m := &typography{fonts: options.Fonts}
+	if options.PixelAlignedInk && (options.Fonts == nil || len(options.Fonts.sources) == 0) {
+		return nil, errors.New("pixel-aligned ink requires font files")
+	}
+	m := &typography{fonts: options.Fonts, pixelAlignedInk: options.PixelAlignedInk}
 	for i := range d.Nodes {
 		d.Nodes[i].metrics = m
 	}
@@ -181,8 +187,8 @@ func (options Options) Render(raw []byte) ([]byte, error) {
 			maxY = max(maxY, b.y+b.h+25)
 			if capacity := c.capacity(); capacity != "" {
 				minY = min(minY, b.y-18)
-				w := math.Ceil(m.width(capacity, "normal")*64) / 64
-				maxX = max(maxX, b.x+b.w+8+w/2)
+				_, right := m.centeredBounds(capacity, "normal")
+				maxX = max(maxX, b.x+b.w+8+right)
 			}
 		}
 		if c.Type == "useCaseActor" {
@@ -190,8 +196,8 @@ func (options Options) Render(raw []byte) ([]byte, error) {
 		}
 		if c.Type == "activitySwimlane" && c.Data.Orientation == "horizontal" {
 			for _, l := range c.Data.Lanes {
-				width := math.Ceil(m.width(l.Name, "normal")*64) / 64
-				minX = min(minX, b.x+15-width/2)
+				left, _ := m.centeredBounds(l.Name, "normal")
+				minX = min(minX, b.x+15+left)
 			}
 		}
 		minX = math.Min(minX, b.x)
@@ -219,21 +225,27 @@ func (options Options) Render(raw []byte) ([]byte, error) {
 			expand(p)
 		}
 	}
+	body := drawing{metrics: m, minX: minX, minY: minY, maxX: maxX, maxY: maxY}
+	for _, i := range paintOrder(d.Nodes) {
+		c := d.Nodes[i]
+		drawNode(&body, c, boxes[c.ID])
+	}
+	body.WriteString("</g><g>")
+	body.origin = point{}
+	if err := drawEdges(&body, d.Edges, routes); err != nil {
+		return nil, err
+	}
+	body.WriteString("</g></svg>")
+	minX, minY, maxX, maxY = body.minX, body.minY, body.maxX, body.maxY
 	const margin = 60
 	w, h := maxX-minX+2*margin, maxY-minY+2*margin
 	if w*h > 40e6 || w > 50000 || h > 50000 {
 		return nil, errors.New("diagram too large")
 	}
 	var out bytes.Buffer
+	out.Grow(body.Len() + 180)
 	fmt.Fprintf(&out, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="%g %g %g %g" width="%g" height="%g" shape-rendering="geometricPrecision"><g>`, minX-margin, minY-margin, w, h, w, h)
-	for _, c := range d.Nodes {
-		drawNode(&out, c, boxes[c.ID])
-	}
-	out.WriteString("</g><g>")
-	if err := drawEdges(&out, d.Edges, routes); err != nil {
-		return nil, err
-	}
-	out.WriteString("</g></svg>")
+	out.Write(body.Bytes())
 	if options.StrictGlyphs {
 		if err := m.checkCoverage(out.Bytes()); err != nil {
 			return nil, err

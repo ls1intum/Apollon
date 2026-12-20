@@ -1,3 +1,4 @@
+// Package diagram routes self-loops around obstacles while retaining pinned attachment points.
 package diagram
 
 import (
@@ -7,7 +8,7 @@ import (
 
 // Named handles in the editor have a one-pixel footprint. A free anchor is
 // specified in model coordinates and must not receive the handle offset.
-func loopPort(b box, ps []port, handle string) (port, error) {
+func loopPort(endpoint *seat, ps []port, handle string) (port, error) {
 	if len(ps) == 1 {
 		return ps[0], nil
 	}
@@ -18,16 +19,15 @@ func loopPort(b box, ps []port, handle string) (port, error) {
 	if err != nil {
 		return port{}, err
 	}
-	p, err := handlePoint(b, s, handle, false)
+	p, err := endpoint.namedPoint(s, handle)
 	return port{p, s, false}, err
 }
 func (g *router) loop(t intent, index int) (route, error) {
-	b := t.src
-	a, err := loopPort(b, t.starts, t.e.SourceHandle)
+	a, err := loopPort(t.src, t.starts, t.e.SourceHandle)
 	if err != nil {
 		return nil, err
 	}
-	z, err := loopPort(b, t.ends, t.e.TargetHandle)
+	z, err := loopPort(t.dst, t.ends, t.e.TargetHandle)
 	if err != nil {
 		return nil, err
 	}
@@ -40,10 +40,10 @@ func (g *router) loop(t intent, index int) (route, error) {
 			return route{a.p, u, move(u, (a.side+3)%4, loopStub), u, z.p}, nil
 		}
 		if !a.fixed {
-			a.p = b.port(a.side, 1.0/3)
+			a.p = t.src.attach(a.side, 1.0/3)
 		}
 		if !z.fixed {
-			z.p = b.port(z.side, 2.0/3)
+			z.p = t.dst.attach(z.side, 2.0/3)
 		}
 	}
 	gap := float64(loopStub + index*clearance)

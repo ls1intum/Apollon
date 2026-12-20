@@ -1,3 +1,4 @@
+// Package diagram plans manual, pinned and automatic routes in a deterministic order.
 package diagram
 
 import (
@@ -34,14 +35,6 @@ func prepare(d diagram, boxes map[string]box) (*scene, error) {
 		if e.Data.Name != "" || (e.Data.Label != "" && d.Type == "ClassDiagram") || paint(e.Data.StrokeColor, "#000") == "" || paint(e.Data.TextColor, "#000") == "" {
 			return nil, errors.New("unsupported edge data")
 		}
-		s, err := ports(a, e.Data.SourceAnchor)
-		if err != nil {
-			return nil, err
-		}
-		t, err := ports(b, e.Data.TargetAnchor)
-		if err != nil {
-			return nil, err
-		}
 		u, v := sc.nodes[e.Source].Type, sc.nodes[e.Target].Type
 		src, dst := a.surface(u), b.surface(v)
 		j := &edgeJob{index: i, e: e, straight: a.eligible(b), tier: 3}
@@ -50,7 +43,15 @@ func prepare(d diagram, boxes map[string]box) (*scene, error) {
 		if j.a.pin != nil || j.b.pin != nil {
 			j.tier = 2
 		}
-		initial := intent{e, a, b, s, t}
+		s, err := j.a.ports()
+		if err != nil {
+			return nil, err
+		}
+		t, err := j.b.ports()
+		if err != nil {
+			return nil, err
+		}
+		initial := intent{e, &j.a, &j.b, s, t}
 		if notations[d.Type].straight {
 			j.tier = 1
 			sc.paths[i], err = straightLink(initial, u, v)
@@ -259,7 +260,7 @@ func (p *seat) original(handle string, def side) point {
 		return p.b.port(def, .5)
 	}
 	d, _ := named(handle)
-	q, err := handlePoint(p.b, d, handle, false)
+	q, err := p.namedPoint(d, handle)
 	if err != nil {
 		return p.b.port(def, .5)
 	}

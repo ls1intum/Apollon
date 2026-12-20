@@ -1,7 +1,7 @@
+// Package diagram draws straight relationships through the interior waypoints stored in a model.
 package diagram
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"math"
@@ -43,11 +43,11 @@ func linkEnd(b box, kind, h string, ps []port) (point, error) {
 // Straight links store only interior waypoints. Step edges instead persist
 // both endpoints as part of the manual path.
 func straightLink(t intent, source, target string) (route, error) {
-	a, err := linkEnd(t.src, source, t.e.SourceHandle, t.starts)
+	a, err := linkEnd(t.src.b, source, t.e.SourceHandle, t.starts)
 	if err != nil {
 		return nil, err
 	}
-	b, err := linkEnd(t.dst, target, t.e.TargetHandle, t.ends)
+	b, err := linkEnd(t.dst.b, target, t.e.TargetHandle, t.ends)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +79,7 @@ func midSegment(r route) (int, point) {
 	}
 	return 1, r[0]
 }
-func drawStraightLink(out *bytes.Buffer, e edge, r route, stroke string) error {
+func drawStraightLink(out *drawing, e edge, r route, stroke string) error {
 	i, p := midSegment(r)
 	dx, dy := r[i].X-r[i-1].X, r[i].Y-r[i-1].Y
 	length := math.Hypot(dx, dy)
@@ -123,6 +123,7 @@ func drawStraightLink(out *bytes.Buffer, e edge, r route, stroke string) error {
 	}
 	ink := paint(e.Data.TextColor, "#000000")
 	text := func(x, y float64, value, face string) {
+		out.textBounds(value, x, y, 12, "middle", "bold", angle)
 		fmt.Fprintf(out, `<text x="%g" y="%g" text-anchor="middle" transform="rotate(%g %g %g)" font-size="12px" font-weight="700" font-style="%s" %s fill="%s">%s</text>`, x, y+4.2, angle, x, y, face, font, ink, esc(value))
 	}
 	if e.Data.Label != "" && e.Type != "UseCaseGeneralization" {
@@ -134,7 +135,7 @@ func drawStraightLink(out *bytes.Buffer, e edge, r route, stroke string) error {
 	return nil
 }
 
-func flowLabel(out *bytes.Buffer, r route, name, ink string) {
+func flowLabel(out *drawing, r route, name, ink string) {
 	i, p := midSegment(r)
 	align := "middle"
 	if r[i].X == r[i-1].X {
@@ -144,5 +145,6 @@ func flowLabel(out *bytes.Buffer, r route, name, ink string) {
 	} else {
 		p.Y -= 14
 	}
+	out.textBounds(name, p.X, p.Y-4.2, 12, align, "bold", 0)
 	fmt.Fprintf(out, `<text x="%g" y="%g" text-anchor="%s" font-size="12px" font-weight="700" %s fill="%s">%s</text>`, p.X, p.Y, align, font, ink, esc(name))
 }

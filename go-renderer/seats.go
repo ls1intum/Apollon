@@ -1,3 +1,4 @@
+// Package diagram distributes competing endpoints along the available portion of each side.
 package diagram
 
 import (

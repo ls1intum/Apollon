@@ -1,3 +1,4 @@
+// Package diagram searches position and arrival direction together to price bends and endpoint choices.
 package diagram
 
 import (

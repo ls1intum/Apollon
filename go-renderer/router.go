@@ -1,3 +1,4 @@
+// Package diagram treats a pinned side and ratio as constraints when routing an orthogonal edge.
 package diagram
 
 import (
@@ -80,13 +81,22 @@ type port struct {
 	fixed bool
 }
 
-func ports(b box, a *anchor) ([]port, error) {
+func (p *seat) ports() ([]port, error) {
+	b, a := p.b, p.pin
 	if a != nil {
 		s, err := named(a.Side)
 		if err != nil || strings.Contains(a.Side, "-") || a.Ratio < 0 || a.Ratio > 1 {
 			return nil, errors.New("invalid anchor")
 		}
-		return []port{{b.port(s, a.Ratio), s, true}}, nil
+		// Normalize the pin for placement as well as manual and loop routes.
+		if p.four {
+			p.pin = &anchor{a.Side, .5}
+		}
+		q := b.port(s, p.pin.Ratio)
+		if p.slanted || p.four {
+			q = p.attach(s, p.pin.Ratio)
+		}
+		return []port{{q, s, true}}, nil
 	}
 	ps := make([]port, 4)
 	for i := range ps {
@@ -157,7 +167,7 @@ func (g *router) clear(s segment, e edge) bool {
 
 type intent struct {
 	e            edge
-	src, dst     box
+	src, dst     *seat
 	starts, ends []port
 }
 
@@ -176,10 +186,11 @@ func manual(t intent) (route, error) {
 		}
 	}
 	for _, source := range []bool{true, false} {
-		b, h, ends, i, j := t.src, t.e.SourceHandle, t.starts, 0, 1
+		endpoint, h, ends, i, j := t.src, t.e.SourceHandle, t.starts, 0, 1
 		if !source {
-			b, h, ends, i, j = t.dst, t.e.TargetHandle, t.ends, len(path)-1, len(path)-2
+			endpoint, h, ends, i, j = t.dst, t.e.TargetHandle, t.ends, len(path)-1, len(path)-2
 		}
+		b := endpoint.b
 		s, err := named(h)
 		p := b.port(s, .5)
 		if len(ends) == 1 {
@@ -198,6 +209,9 @@ func manual(t intent) (route, error) {
 		lo, hi := b.span(!s.alongX())
 		if at := p.axis(!s.alongX()); at < lo || at > hi {
 			return nil, errors.New("manual endpoint outside node side")
+		}
+		if len(ends) != 1 {
+			p = endpoint.outline(s, p)
 		}
 		if len(ends) != 1 && len(path) > 3 && dist(path[i], path[j]) <= loopStub {
 			delta := point{p.X - path[i].X, p.Y - path[i].Y}

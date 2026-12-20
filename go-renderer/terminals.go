@@ -1,3 +1,4 @@
+// Package diagram projects candidate endpoints onto the connection surface of each shape.
 package diagram
 
 import "math"
@@ -10,7 +11,7 @@ func (b box) surface(kind string) box {
 	return b
 }
 func cardinal(kind string) bool {
-	return kind == "flowchartDecision" || kind == "activityInitialNode" || kind == "activityFinalNode" || kind == "activityMergeNode"
+	return kind == "petriNetPlace" || kind == "petriNetTransition" || kind == "flowchartDecision" || kind == "activityInitialNode" || kind == "activityFinalNode" || kind == "activityMergeNode"
 }
 func aimPoint(b box, s side, ratio float64) point {
 	p := b.port(s, ratio)
@@ -29,6 +30,26 @@ func (p *seat) preferred() (side, float64, bool) {
 		return d, p.pin.Ratio, true
 	}
 	return p.dir, p.ratio, p.assigned
+}
+
+// Keep the one-pixel handle offset on rectangular outlines. On a
+// four-way or slanted shape the visible boundary determines the endpoint.
+func (p *seat) outline(d side, q point) point {
+	if p.four {
+		return p.attach(d, .5)
+	}
+	if p.slanted {
+		lo, hi := p.b.span(!d.alongX())
+		return p.attach(d, (q.axis(!d.alongX())-lo)/(hi-lo))
+	}
+	return q
+}
+func (p *seat) namedPoint(d side, handle string) (point, error) {
+	q, err := handlePoint(p.b, d, handle, false)
+	if err != nil {
+		return point{}, err
+	}
+	return p.outline(d, q), nil
 }
 
 // Project input/output anchors onto the parallelogram before searching,

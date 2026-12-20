@@ -40,6 +40,8 @@ go run ./cmd/render -strict-glyphs \
 
 With no font files, the renderer uses Go Regular for shaping beyond Latin-1. Missing graphemes get an estimated width of one em. Use `-strict-glyphs` to fail on missing coverage. Fonts are external, as with `embedFonts=false`. The viewer needs matching fonts for consistent glyphs and line lengths. Coverage alone cannot guarantee identical shaping across platforms.
 
+Chromium on Linux can round the painted edges of glyphs outwards, affecting underlines and the exported viewBox. When targeting Linux Chromium with fractional advances (`--font-render-hinting=none`), use `-pixel-aligned-ink` or `Options.PixelAlignedInk` together with the font files. The browser check selects these settings on Linux. Default platform hinting can give different measurements.
+
 ## Routing and validation
 
 The router handles distributed slots, pinned anchors, obstacle avoidance, manually placed bends, line jumps and self-loops. It follows the editor's choice of paths even when an opposite-side self-loop crosses its own node. [notation.go](notation.go) lists the supported node and edge types. The tests cover representative layouts and can’t guarantee a match for every editor option or input.

@@ -1,14 +1,14 @@
+// Package diagram marks line crossings on horizontal segments and positions labels relative to each endpoint.
 package diagram
 
 import (
-	"bytes"
 	"fmt"
 	"math"
 	"slices"
 	"strings"
 )
 
-func drawEdges(out *bytes.Buffer, edges []edge, paths []route) error {
+func drawEdges(out *drawing, edges []edge, paths []route) error {
 	var all []segment
 	for _, path := range paths {
 		for j := range path {
@@ -52,7 +52,7 @@ func drawEdges(out *bytes.Buffer, edges []edge, paths []route) error {
 	}
 	return nil
 }
-func endLabels(out *bytes.Buffer, p, next point, role, multiplicity, ink string) {
+func endLabels(out *drawing, p, next point, role, multiplicity, ink string) {
 	for k, s := range []string{role, multiplicity} {
 		if s == "" {
 			continue
@@ -83,13 +83,14 @@ func endLabels(out *bytes.Buffer, p, next point, role, multiplicity, ink string)
 				x += 10
 			}
 		}
+		out.textBounds(s, x, y-5.6, fontSize, align, "normal", 0)
 		fmt.Fprintf(out, `<text x="%g" y="%g" text-anchor="%s" font-size="%dpx" fill="%s" font-weight="400" %s>%s</text>`, x, y, align, fontSize, ink, font, esc(s))
 	}
 }
 
 // A crossing is marked on the horizontal line only. Keep the 16-pixel
 // bridges clear of endpoints and draw them in source-to-target order.
-func drawLine(out *bytes.Buffer, r segment, routes []segment) {
+func drawLine(out *drawing, r segment, routes []segment) {
 
 	if r.from.Y == r.to.Y {
 		y := r.from.Y
@@ -144,7 +145,7 @@ func markerPoints(kind string, r segment) []point {
 		return []point{p(0, 0), p(18, -half), p(18, half)}
 	}
 }
-func drawMarker(out *bytes.Buffer, kind string, r segment, stroke string) error {
+func drawMarker(out *drawing, kind string, r segment, stroke string) error {
 	pts := markerPoints(kind, r)
 	p := func(i int) string { return fmt.Sprintf("%g,%g", pts[i].X, pts[i].Y) }
 	var path string

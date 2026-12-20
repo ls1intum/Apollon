@@ -1,18 +1,26 @@
+// Package diagram lays out actors, activity symbols and swimlanes with their labels.
 package diagram
 
 import (
-	"bytes"
 	"fmt"
 	"math"
 	"strings"
 )
 
-func label(out *bytes.Buffer, lines []string, x, y float64, weight, ink string, first bool) {
+func label(out *drawing, lines []string, x, y float64, weight, ink string, first bool) {
+	rotatedLabel(out, lines, x, y, weight, ink, first, 0)
+}
+func rotatedLabel(out *drawing, lines []string, x, y float64, weight, ink string, first bool, angle float64) {
 	fmt.Fprintf(out, `<text x="%g" y="%g" text-anchor="middle" font-size="%dpx" font-weight="%s" %s fill="%s">`, x, y, fontSize, weight, font, ink)
 	if !first {
 		y -= float64(len(lines)-1) * lineHeight / 2
 	}
+	style := "bold"
+	if weight == "400" {
+		style = "normal"
+	}
 	for i, s := range lines {
+		out.textBounds(strings.TrimSpace(s), x, y+float64(i*lineHeight), fontSize, "middle", style, angle)
 		fmt.Fprintf(out, `<tspan x="%g" y="%g">%s</tspan>`, x, y+5.6+float64(i*lineHeight), esc(s))
 	}
 	out.WriteString("</text>")
@@ -22,13 +30,14 @@ func (m *typography) actorLines(b box, name string) []string {
 }
 func (m *typography) actorBounds(b box, name string) box {
 	lines := m.actorLines(b, name)
-	w := 60.
+	left, right := -30., 30.
 	for _, line := range lines {
-		w = max(w, m.width(strings.TrimSpace(line), "bold"))
+		l, r := m.centeredBounds(strings.TrimSpace(line), "bold")
+		left, right = min(left, l), max(right, r)
 	}
-	return box{b.x + b.w/2 - w/2, b.y + 10, w, 127.5 + float64(len(lines)-1)*lineHeight}
+	return box{b.x + b.w/2 + left, b.y + 10, right - left, 127.5 + float64(len(lines)-1)*lineHeight}
 }
-func drawSymbol(out *bytes.Buffer, c node, b box, stroke, fill, ink string) {
+func drawSymbol(out *drawing, c node, b box, stroke, fill, ink string) {
 	w, h, name := b.w, b.h, c.Data.Name
 	switch c.Type {
 	case "useCaseActor":
@@ -61,7 +70,7 @@ func drawSymbol(out *bytes.Buffer, c node, b box, stroke, fill, ink string) {
 	}
 }
 
-func drawLanes(out *bytes.Buffer, c node, b box, stroke, ink string) {
+func drawLanes(out *drawing, c node, b box, stroke, ink string) {
 	vertical := c.Data.Orientation != "horizontal"
 	primary, cross := b.w, b.h
 	if !vertical {
@@ -111,11 +120,13 @@ func drawLanes(out *bytes.Buffer, c node, b box, stroke, ink string) {
 		center := offset + extents[i]/2
 		offset += extents[i]
 		x, y := center, 15.
+		angle := 0.
 		if !vertical {
 			x, y = y, x
+			angle = -90
 			fmt.Fprintf(out, `<g transform="rotate(-90, %g, %g)">`, x, y)
 		}
-		label(out, c.metrics.linesFor(l.Name, extents[i]-8, 1), x, y, "400", ink, false)
+		rotatedLabel(out, c.metrics.linesFor(l.Name, extents[i]-8, 1), x, y, "400", ink, false, angle)
 		if !vertical {
 			out.WriteString("</g>")
 		}

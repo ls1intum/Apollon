@@ -1,3 +1,4 @@
+// Package diagram maps clockwise handle IDs to the visible slots on a node's outline.
 package diagram
 
 import (
