@@ -3,7 +3,10 @@ import os from "node:os"
 import path from "node:path"
 import type { UMLModel } from "@tumaet/apollon"
 import { Errors } from "../http/errors.js"
-import type { ConversionFormat } from "../workers/conversion-worker-thread.js"
+import type {
+  ConversionFormat,
+  ConversionOptions,
+} from "../workers/conversion-worker-thread.js"
 
 export type ConversionOutput = { mime: string; data: Buffer | string }
 
@@ -11,7 +14,7 @@ type Job = {
   id: number
   format: ConversionFormat
   model: UMLModel
-  scale?: number
+  options: ConversionOptions
   enqueuedAt: number
   resolve: (output: ConversionOutput) => void
   reject: (error: Error) => void
@@ -311,7 +314,7 @@ export class ConversionResource {
       id: job.id,
       model: job.model,
       format: job.format,
-      scale: job.scale,
+      ...job.options,
     })
     // Keep filling idle workers while jobs remain queued.
     if (this.queue.length > 0) this.dispatch()
@@ -320,7 +323,7 @@ export class ConversionResource {
   render = async (
     format: ConversionFormat,
     model: UMLModel,
-    scale?: number
+    options: ConversionOptions = {}
   ): Promise<ConversionOutput> => {
     if (this.queue.length >= this.maxQueueLength) {
       throw new QueueFullError("Conversion queue is full")
@@ -333,7 +336,7 @@ export class ConversionResource {
         enqueuedAt: Date.now(),
         resolve,
         reject,
-        ...(scale !== undefined ? { scale } : {}),
+        options,
       })
       this.dispatch()
     })

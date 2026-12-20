@@ -1,4 +1,5 @@
 import { Handle, NodeProps, Position, type Node } from "@xyflow/react"
+import { editorOnly } from "@/export/headless"
 import { usePopoverAnchor } from "@/hooks/usePopoverAnchor"
 import { DefaultNodeWrapper, HandleId, NodeResizer } from "../wrappers"
 import { useHandleOnResize } from "@/hooks"
@@ -24,6 +25,51 @@ export function UseCase({
     return null
   }
 
+  return (
+    <DefaultNodeWrapper
+      width={width}
+      height={height}
+      elementId={id}
+      hiddenHandles={true}
+    >
+      <NodeToolbar elementId={id} />
+
+      <UseCaseHandles
+        width={width}
+        height={height}
+        isDiagramModifiable={isDiagramModifiable}
+      />
+
+      <NodeResizer
+        isVisible={isDiagramModifiable}
+        onResize={onResize}
+        minHeight={50}
+        minWidth={50}
+      />
+      <div ref={anchorRef}>
+        <UseCaseNodeSVG
+          width={width}
+          height={height}
+          data={data}
+          id={id}
+          showAssessmentResults={!isDiagramModifiable}
+        />
+      </div>
+
+      <PopoverManager anchorEl={anchorEl} elementId={id} type="default" />
+    </DefaultNodeWrapper>
+  )
+}
+
+const UseCaseHandles = editorOnly(function Handles({
+  width,
+  height,
+  isDiagramModifiable,
+}: {
+  width: number
+  height: number
+  isDiagramModifiable: boolean
+}) {
   // Align handles with the rendered SVG ellipse edge. A tiny positive-edge
   // inset keeps right/bottom anchors from appearing visually offset.
   const ellipsePositiveEdgeInset = 0.5
@@ -167,60 +213,31 @@ export function UseCase({
     }
   })
 
-  return (
-    <DefaultNodeWrapper
-      width={width}
-      height={height}
-      elementId={id}
-      hiddenHandles={true}
-    >
-      <NodeToolbar elementId={id} />
-
-      {handles.map((handle) => (
-        <Handle
-          key={handle.id}
-          id={handle.id}
-          className={handle.className}
-          type="source"
-          position={handle.position}
-          style={
-            handle.isPrimaryHandle
-              ? handle.style
-              : {
-                  ...handle.style,
-                  opacity: 0,
-                  pointerEvents: "none",
-                }
-          }
-          isConnectable={isDiagramModifiable}
-          isConnectableStart={handle.isPrimaryHandle && isDiagramModifiable}
-          // Never end a connection on a fixed handle: React Flow only shows its
-          // snap circle at the 4 cardinal handles. Every drop instead routes
-          // through the freeform path, which attaches continuously along the
-          // curve and draws its own snap circle at the live attach point (see
-          // ConnectionPreviewLine), so the preview matches the landing at any
-          // angle.
-          isConnectableEnd={false}
-        />
-      ))}
-
-      <NodeResizer
-        isVisible={isDiagramModifiable}
-        onResize={onResize}
-        minHeight={50}
-        minWidth={50}
-      />
-      <div ref={anchorRef}>
-        <UseCaseNodeSVG
-          width={width}
-          height={height}
-          data={data}
-          id={id}
-          showAssessmentResults={!isDiagramModifiable}
-        />
-      </div>
-
-      <PopoverManager anchorEl={anchorEl} elementId={id} type="default" />
-    </DefaultNodeWrapper>
-  )
-}
+  return handles.map((handle) => (
+    <Handle
+      key={handle.id}
+      id={handle.id}
+      className={handle.className}
+      type="source"
+      position={handle.position}
+      style={
+        handle.isPrimaryHandle
+          ? handle.style
+          : {
+              ...handle.style,
+              opacity: 0,
+              pointerEvents: "none",
+            }
+      }
+      isConnectable={isDiagramModifiable}
+      isConnectableStart={handle.isPrimaryHandle && isDiagramModifiable}
+      // Never end a connection on a fixed handle: React Flow only shows its
+      // snap circle at the 4 cardinal handles. Every drop instead routes
+      // through the freeform path, which attaches continuously along the
+      // curve and draws its own snap circle at the live attach point (see
+      // ConnectionPreviewLine), so the preview matches the landing at any
+      // angle.
+      isConnectableEnd={false}
+    />
+  ))
+})

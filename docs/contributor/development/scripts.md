@@ -89,6 +89,11 @@ pnpm --filter @tumaet/webapp run test   # webapp unit tests
 pnpm --filter @tumaet/server run test   # server unit tests
 ```
 
+After `pnpm build`, run `NODE_ENV=production node standalone/server/scripts/benchmark-conversion.mjs`
+to compare the worker’s SVG output byte for byte with the default exporter
+across the webapp fixtures. It reports median SVG and PDF times without
+HTTP overhead or network latency.
+
 Playwright visual regression lives in the webapp workspace — see
 [Visual tests](/contributor/development/visual-tests).
 

@@ -104,6 +104,34 @@ describe("self-contained headless export", () => {
     }
   )
 
+  it("exports premeasured diagrams without browser frames or layout CSS in headless mode", async () => {
+    appStub.markup = `<div class="react-flow__node" data-id="plain">
+      <svg width="100" height="50"><text>Student</text></svg>
+    </div>`
+    const diagram = { ...model, edges: [] }
+    const reference = await ApollonEditor.exportModelAsSvg(diagram)
+    const injected: Node[] = []
+    const observer = new MutationObserver((records) => {
+      for (const record of records) injected.push(...record.addedNodes)
+    })
+    observer.observe(document.head, { childList: true })
+    vi.stubGlobal("requestAnimationFrame", () => {
+      throw new Error("No display in the headless renderer")
+    })
+    try {
+      const actual = await ApollonEditor.exportModelAsSvg(diagram, {
+        headless: true,
+      })
+      expect(actual).toEqual(reference)
+      expect(actual.svg).toContain("Student")
+      expect(
+        injected.some((node) => node instanceof Element && node.matches(STYLE))
+      ).toBe(false)
+    } finally {
+      observer.disconnect()
+    }
+  })
+
   it("injects the export CSS into <head> during export and removes it on exit", async () => {
     expect(document.head.querySelector(STYLE)).toBeNull()
 

@@ -5,6 +5,7 @@ import { IPoint } from "@/edges"
 import { useDiagramModifiable } from "@/hooks/useDiagramModifiable"
 import { useIsOnlyThisElementSelected } from "@/hooks/useIsOnlyThisElementSelected"
 import { useLabels } from "@/i18n/useLabels"
+import { editorOnly } from "@/export/headless"
 import { ButtonGroup, IconButton } from "@/components/ui"
 
 /** Pixels the toolbar is nudged down-right of the edge label anchor so it clears
@@ -21,7 +22,7 @@ interface CustomEdgeToolbarProps {
   anchorRef: React.Ref<HTMLDivElement>
 }
 
-export const CustomEdgeToolbar: React.FC<CustomEdgeToolbarProps> = ({
+const InteractiveEdgeToolbar: React.FC<CustomEdgeToolbarProps> = ({
   edgeId,
   position,
   onEditClick,
@@ -93,3 +94,5 @@ export const CustomEdgeToolbar: React.FC<CustomEdgeToolbarProps> = ({
     </EdgeToolbar>
   )
 }
+
+export const CustomEdgeToolbar = editorOnly(InteractiveEdgeToolbar)

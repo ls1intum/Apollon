@@ -126,9 +126,16 @@ import { ApollonEditor, importDiagram } from "@tumaet/apollon"
 
 const { svg, clip } = await ApollonEditor.exportModelAsSvg(
   importDiagram(model),
-  { svgMode: "compat" }
+  { svgMode: "compat", headless: true }
 )
 ```
+
+Use `headless: true` only with a simulated DOM, precomputed handles and
+registered fonts. It skips interactive controls and simulated display frames.
+The exporter uses the supplied handle positions to route edges and waits for
+routing to finish before measuring the diagram.
+In real browsers, including headless Chromium, leave this option off so the
+exporter can measure the rendered diagram using the browser's layout engine.
 
 Run it in a **worker thread** so the jsdom globals stay out of your main
 process. `svgMode: "compat"` resolves CSS variables and embeds Inter as a base64

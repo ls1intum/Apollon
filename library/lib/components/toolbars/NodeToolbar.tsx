@@ -4,6 +4,7 @@ import { useIsOnlyThisElementSelected } from "@/hooks/useIsOnlyThisElementSelect
 import { usePopoverStore } from "@/store"
 import { ButtonGroup, IconButton } from "@/components/ui"
 import { useLabels } from "@/i18n/useLabels"
+import { editorOnly } from "@/export/headless"
 import { Position, NodeToolbar as ReactFlowNodeToolbar } from "@xyflow/react"
 import { Pencil, Trash2 } from "lucide-react"
 import { FC } from "react"
@@ -13,7 +14,7 @@ interface Props {
   elementId: string
   showEdit?: boolean
 }
-export const NodeToolbar: FC<Props> = ({ elementId, showEdit = true }) => {
+const InteractiveNodeToolbar: FC<Props> = ({ elementId, showEdit = true }) => {
   const setPopOverElementId = usePopoverStore(
     useShallow((state) => state.setPopOverElementId)
   )
@@ -60,3 +61,5 @@ export const NodeToolbar: FC<Props> = ({ elementId, showEdit = true }) => {
     </ReactFlowNodeToolbar>
   )
 }
+
+export const NodeToolbar = editorOnly(InteractiveNodeToolbar)

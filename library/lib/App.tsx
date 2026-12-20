@@ -4,7 +4,8 @@ import {
   ConnectionMode,
   ReactFlow,
 } from "@xyflow/react"
-import { useCallback } from "react"
+import { use, useCallback } from "react"
+import { HeadlessExportContext } from "@/export/headless"
 import {
   CustomBackground,
   AssessmentSelectionDebug,
@@ -89,6 +90,7 @@ function App({
   awareness,
   onlyRenderVisibleElements = true,
 }: AppProps) {
+  const headless = use(HeadlessExportContext)
   const { nodes, onNodesChange, edges, onEdgesChange, diagramId, previewMode } =
     useDiagramStore(
       useShallow((state) => ({
@@ -275,8 +277,8 @@ function App({
             onPaneClick={onPaneClicked}
             proOptions={proOptions}
             edgesReconnectable={false}
-            nodesConnectable={isDiagramModifiable}
-            nodesDraggable={isDiagramModifiable}
+            nodesConnectable={!headless && isDiagramModifiable}
+            nodesDraggable={!headless && isDiagramModifiable}
             panOnScroll={!scrollLock || scrollEnabled}
             zoomOnScroll={!scrollLock || scrollEnabled}
             // React Flow calls preventDefault() on every wheel over the pane
@@ -318,20 +320,31 @@ function App({
               keyboardScopeActive ? ["Meta", "Control"] : null
             }
           >
-            <CustomBackground />
-            <ArcScalePublisher />
-            <AlignmentGuides />
-            <AssessmentSelectionDebug />
+            {!headless && (
+              <>
+                <CustomBackground />
+                <ArcScalePublisher />
+                <AlignmentGuides />
+                <AssessmentSelectionDebug />
+              </>
+            )}
             <EdgeGeometrySolver />
             {/* Renders every registered control (built-in + host-injected) into
                 its region: header, rails, corners, on-canvas. The chrome itself is
                 registered at construction (imperative) or by the React wrapper. */}
-            <OverlayLayer />
+            {!headless && <OverlayLayer />}
           </ReactFlow>
-          <ScrollOverlay />
-          <CollaborationLayer options={collaboration} awareness={awareness} />
+          {!headless && (
+            <>
+              <ScrollOverlay />
+              <CollaborationLayer
+                options={collaboration}
+                awareness={awareness}
+              />
+            </>
+          )}
         </div>
-        <ApollonPortalRoot />
+        {!headless && <ApollonPortalRoot />}
       </div>
     </TooltipProvider>
   )

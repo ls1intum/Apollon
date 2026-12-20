@@ -7,6 +7,7 @@ import type { CSSProperties } from "react"
 // behind a store factory or a separate root module) reorders the bundle and
 // reintroduces a load-order TDZ in the node/popover registries.
 import { AppWithProvider } from "./App"
+import { HeadlessExportContext } from "./export/headless"
 import { ReactFlowInstance, type Node, type Edge } from "@xyflow/react"
 import {
   parseDiagramType,
@@ -86,6 +87,14 @@ import { diagramFontNeeds } from "./fonts/diagramFontNeeds"
 import { getAssessmentElementCenter } from "./utils/assessmentFocus"
 
 const activeHostDocuments = new WeakSet<Y.Doc>()
+
+function headlessFrame(callback: () => void) {
+  const { setImmediate } = globalThis as typeof globalThis & {
+    setImmediate?: (fn: () => void) => void
+  }
+  if (setImmediate) setImmediate(callback)
+  else setTimeout(callback, 0)
+}
 
 const normalizeCollaborationOptions = (options?: Apollon.ApollonOptions) => {
   const collaboration = options?.collaboration
@@ -702,11 +711,11 @@ export class ApollonEditor {
     // Into <head>, not `container`: React's createRoot owns `container` and
     // clears its children on first render, so a container-scoped <style> would
     // be discarded before it applies. Removed in the `finally` below. Inert
-    // under jsdom (no layout engine), so the server export stays byte-stable.
+    // under jsdom, where the caller already supplies the geometry.
     let exportStyleEl: HTMLStyleElement | undefined
-    const exportLayout = await import("./utils/exportStyles").catch(
-      () => undefined
-    )
+    const exportLayout = options?.headless
+      ? undefined
+      : await import("./utils/exportStyles").catch(() => undefined)
     if (exportLayout) {
       exportStyleEl = document.createElement("style")
       exportStyleEl.setAttribute("data-apollon-export-styles", "")
@@ -771,12 +780,14 @@ export class ApollonEditor {
                 >
                   <EdgeGeometryStoreContext.Provider value={edgeGeometryStore}>
                     <OverlayStoreContext.Provider value={overlayStore}>
-                      <AppWithProvider
-                        onReactFlowInit={setReactFlowInstance}
-                        collaboration={disabledCollaboration}
-                        awareness={noopCollaborationAwareness}
-                        onlyRenderVisibleElements={false}
-                      />
+                      <HeadlessExportContext value={options?.headless ?? false}>
+                        <AppWithProvider
+                          onReactFlowInit={setReactFlowInstance}
+                          collaboration={disabledCollaboration}
+                          awareness={noopCollaborationAwareness}
+                          onlyRenderVisibleElements={false}
+                        />
+                      </HeadlessExportContext>
                     </OverlayStoreContext.Provider>
                   </EdgeGeometryStoreContext.Provider>
                 </AlignmentGuidesStoreContext.Provider>
@@ -800,10 +811,14 @@ export class ApollonEditor {
         throw new Error("React Flow instance not initialized")
       }
 
+      // React still needs to commit measurements and accepted routes in a
+      // simulated DOM. Yield twice without waiting for a simulated display.
+      // Keep the route and font readiness checks in both paths.
+      const schedule = options?.headless
+        ? headlessFrame
+        : (callback: () => void) => requestAnimationFrame(callback)
       const nextPaint = () =>
-        new Promise<void>((resolve) => {
-          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-        })
+        new Promise<void>((resolve) => schedule(() => schedule(resolve)))
       const waitForRoutes = async (afterGeneration?: number) => {
         if (model.edges.length === 0) return
         let routeTimeout: ReturnType<typeof setTimeout> | undefined
@@ -836,7 +851,7 @@ export class ApollonEditor {
           : diagramFontFaces(diagramFontNeeds(model.nodes, model.edges).italic)
       const fontFaceCss = await prepareDiagramFonts(
         faces,
-        options?.svgMode === "compat"
+        options?.svgMode === "compat" && options.embedFonts !== false
       )
       // A face arriving invalidates the provisional measurements. Give React
       // Flow time to publish the final sizes and any routes that depend on them.

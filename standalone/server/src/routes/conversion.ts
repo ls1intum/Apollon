@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono"
+import { compress } from "hono/compress"
 import type { UMLModel } from "@tumaet/apollon"
 import type { AppEnv } from "../http/env.js"
 import {
@@ -59,13 +60,21 @@ export function mountConversionRoutes({ getResource }: Deps): Hono<AppEnv> {
     // Reject oversized or implausible models before they take a queue slot.
     assertRenderableModel(model)
 
-    const scale =
+    const options =
       format === "png"
-        ? Number(c.req.query("scale") ?? (body as { scale?: number })?.scale)
-        : undefined
+        ? {
+            scale: Number(
+              c.req.query("scale") ?? (body as { scale?: number })?.scale
+            ),
+          }
+        : {
+            embedFonts:
+              format === "svg" && c.req.query("embedFonts") !== "false",
+          }
 
     try {
-      const { mime, data } = await getResource().render(format, model, scale)
+      const { mime, data } = await getResource().render(format, model, options)
+      c.header("cache-control", "no-store")
       c.header("content-type", mime)
       // The result is a download, never a page: keep browsers from sniffing it
       // into something else or giving it any capabilities.
@@ -90,7 +99,11 @@ export function mountConversionRoutes({ getResource }: Deps): Hono<AppEnv> {
   router.get("/converter/status", (c) =>
     c.json({ status: "OK", version: SERVER_VERSION }, 200)
   )
-  router.post("/converter/svg", convert("svg"))
+  router.post(
+    "/converter/svg",
+    compress({ contentTypeFilter: /^image\/svg\+xml/i }),
+    convert("svg")
+  )
   router.post("/converter/png", convert("png"))
   router.post("/converter/pdf", convert("pdf"))
 
