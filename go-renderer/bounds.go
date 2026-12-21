@@ -35,7 +35,7 @@ func (out *drawing) textBounds(value string, x, y, size float64, align, style st
 	}
 	left, right := out.metrics.inkBounds(value, style, size)
 	if align != "middle" {
-		shift := math.Ceil(out.metrics.width(value, style)*64*size/fontSize) / 128
+		shift := svgAdvance(out.metrics.width(value, style)*size/fontSize) / 2
 		if align == "end" {
 			shift = -shift
 		}

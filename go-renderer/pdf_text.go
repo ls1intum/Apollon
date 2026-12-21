@@ -29,8 +29,37 @@ type pdfGlyph struct {
 	x, rise float64
 }
 
+// Internal SVG text consists of either one text node or positioned tspans.
+// Keep a single text block until its final span is known, then reuse the
+// buffers for the next label. Direct text never needs to be buffered.
+type pdfSpans struct {
+	lines     []string
+	positions []spanPosition
+}
+
+type spanPosition struct {
+	svgStyle
+	x, y float64
+}
+
+func (s *pdfSpans) add(e *svgElement, text string) {
+	s.lines = append(s.lines, text)
+	s.positions = append(s.positions, spanPosition{e.svgStyle, e.x, e.y})
+}
+
+func (s *pdfSpans) paint(p *pdfPage) error {
+	for i, text := range svgSpans(s.lines) {
+		at := s.positions[i]
+		if err := p.label(at.svgStyle, at.x, at.y, text); err != nil {
+			return err
+		}
+	}
+	s.lines = s.lines[:0]
+	s.positions = s.positions[:0]
+	return nil
+}
+
 func (p *pdfPage) label(s svgStyle, x, y float64, text string) error {
-	text = svgText(text)
 	if text == "" || s.fill == "none" {
 		return nil
 	}
@@ -52,9 +81,9 @@ func (p *pdfPage) label(s svgStyle, x, y float64, text string) error {
 	}
 	scale := s.size / 1000
 	if s.anchor == "middle" {
-		x -= advance * scale / 2
+		x -= svgAdvance(advance*scale) / 2
 	} else if s.anchor == "end" {
-		x -= advance * scale
+		x -= svgAdvance(advance * scale)
 	}
 	p.color(s.fill, "rg")
 	// Use a filled rule in the text colour. Its width follows the shaped

@@ -34,6 +34,7 @@ func (p *pdfPage) convert(svg []byte) error {
 	stack := make([]svgElement, 1, 16)
 	stack[0].svgStyle = svgStyle{fill: "#000", stroke: "none", size: fontSize, weight: 1, miter: 4}
 	var e svgElement
+	var spans pdfSpans
 	for {
 		token, data := lexer.Next()
 		switch token {
@@ -62,14 +63,24 @@ func (p *pdfPage) convert(svg []byte) error {
 				p.WriteString("Q\n")
 			}
 		case xml.EndTagToken:
-			if stack[len(stack)-1].transform != "" {
+			current := &stack[len(stack)-1]
+			if current.tag == "text" {
+				if err := spans.paint(p); err != nil {
+					return err
+				}
+			}
+			if current.transform != "" {
 				p.WriteString("Q\n")
 			}
 			stack = stack[:len(stack)-1]
 		case xml.TextToken:
 			current := &stack[len(stack)-1]
-			if current.tag == "text" || current.tag == "tspan" {
-				if err := p.label(current.svgStyle, current.x, current.y, html.UnescapeString(string(data))); err != nil {
+			switch current.tag {
+			case "tspan":
+				spans.add(current, html.UnescapeString(string(data)))
+			case "text":
+				text := svgText(html.UnescapeString(string(data)))
+				if err := p.label(current.svgStyle, current.x, current.y, text); err != nil {
 					return err
 				}
 			}

@@ -164,12 +164,42 @@ func (m *typography) descent(s string, size, minimum float64) float64 {
 }
 
 // SVG's default whitespace handling collapses spaces and newlines.
+const svgWhitespace = " \t\r\n"
+
 func svgText(text string) string {
-	text = strings.Trim(text, " \t\r\n")
+	text = strings.Trim(text, svgWhitespace)
 	if strings.Contains(text, "  ") || strings.ContainsAny(text, "\n\r\t") {
 		text = strings.Join(strings.FieldsFunc(text, func(r rune) bool { return r == ' ' || r == '\t' || r == '\n' || r == '\r' }), " ")
 	}
 	return text
+}
+
+// Whitespace collapses across the positioned tspans in one SVG text
+// element. The span containing the first space keeps its advance when
+// more text follows. Bounds and PDF placement must agree on that span.
+func svgSpans(lines []string) iter.Seq2[int, string] {
+	return func(yield func(int, string) bool) {
+		last := len(lines) - 1
+		for last >= 0 && strings.Trim(lines[last], svgWhitespace) == "" {
+			last--
+		}
+		skipSpace := true
+		for i, raw := range lines {
+			text := svgText(raw)
+			if i <= last && !skipSpace && strings.TrimLeft(raw, svgWhitespace) != raw {
+				text = " " + text
+			}
+			if text != "" {
+				skipSpace = strings.TrimRight(raw, svgWhitespace) != raw
+				if skipSpace && i < last && text != " " {
+					text += " "
+				}
+			}
+			if !yield(i, text) {
+				return
+			}
+		}
+	}
 }
 
 // Identifiers and simple member declarations need only the generated Inter
@@ -317,6 +347,9 @@ func splitFallbackSpaces(run shaping.Input, space *ot.Face) []shaping.Input {
 	return parts
 }
 
+// SVG positions each text anchor using a multiple of 1/64 CSS pixel.
+func svgAdvance(advance float64) float64 { return math.Ceil(advance*64) / 64 }
+
 // centeredBounds returns the horizontal SVG text box relative to its anchor.
 // The advance positions the text. Glyph ink can extend past that advance when
 // the rasterizer rounds the individual glyph bounds to whole device pixels.
@@ -331,7 +364,7 @@ func (m *typography) boundsAt(s, style string, size float64) (float64, float64) 
 // neighboring spans may survive even at the end of one span.
 func (m *typography) inkBounds(s, style string, size float64) (float64, float64) {
 	advance := m.width(s, style) * size / fontSize
-	w := math.Ceil(advance*64) / 64
+	w := svgAdvance(advance)
 	left, right := -w/2, -w/2
 	if !m.pixelAlignedInk || s == "" {
 		return left, w / 2

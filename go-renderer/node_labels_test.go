@@ -170,3 +170,41 @@ func TestCentralTextBounds(t *testing.T) {
 		}
 	}
 }
+
+// A positioned span can lose leading or trailing whitespace only at the
+// outer edges of <text> or when an adjacent span already owns the space.
+func TestPositionedSpanWhitespace(t *testing.T) {
+	fonts, err := interFonts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		first, second   string
+		firstX, secondX float64
+	}{
+		{"Approve & ", "ship", 7.53125, 33.328125},
+		{"Approve &", " ship", 9.4296875, 31.4296875},
+		{" Approve &   ", " ship  ", 7.53125, 33.328125},
+		{"Approve &", "ship", 9.4296875, 33.328125},
+	} {
+		t.Run(test.first+"/"+test.second, func(t *testing.T) {
+			m := typography{fonts: fonts}
+			label := m.measureLabel([]string{test.first, test.second}, "bold")
+			p := pdfPage{typography: typography{fonts: fonts}, fonts: make([]*pdfFont, len(fonts.sources))}
+			svg := fmt.Sprintf(`<svg viewBox="0 0 100 80"><text font-weight="bold" font-size="16" text-anchor="middle"><tspan x="50" y="20">%s</tspan><tspan x="50" y="40">%s</tspan></text></svg>`, esc(test.first), esc(test.second))
+			if err := p.convert([]byte(svg)); err != nil {
+				t.Fatal(err)
+			}
+			for i, x := range []float64{test.firstX, test.secondX} {
+				if got := 50 + label.lines[i].left; got != x {
+					t.Errorf("span %d starts at %g, want %g", i, got, x)
+				}
+				var pos pdfPage
+				pos.numbers("Tm", 1, 0, 0, -1, x, float64(20*(i+1)))
+				if !strings.Contains(p.String(), pos.String()) {
+					t.Errorf("PDF span %d should start at %g, got %s", i, x, p.String())
+				}
+			}
+		})
+	}
+}

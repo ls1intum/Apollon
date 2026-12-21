@@ -2,7 +2,6 @@ package diagram
 
 import (
 	"fmt"
-	"strings"
 )
 
 // exportUtils resolves dominant-baseline="central" after font-size inheritance.
@@ -52,20 +51,9 @@ func (m *typography) measureLabel(lines []string, weight string) labelLayout {
 
 func (m *typography) measureLabelAt(lines []string, weight string, size float64) labelLayout {
 	l := labelLayout{weight: weight, lines: make([]labelRow, len(lines))}
-	// All tspans share one SVG text element. Collapse internal whitespace,
-	// preserving one trailing space only when more text follows.
-	moreText := false
-	for i := len(lines) - 1; i >= 0; i-- {
-		text := lines[i]
-		painted := svgText(text)
-		if painted != "" {
-			if moreText && len(strings.TrimRight(text, " \t\r\n")) < len(text) {
-				painted += " "
-			}
-			moreText = true
-		}
+	for i, painted := range svgSpans(lines) {
 		left, right := m.inkBounds(painted, labelStyle(weight), size)
-		l.lines[i] = labelRow{text, left, right}
+		l.lines[i] = labelRow{lines[i], left, right}
 	}
 	return l
 }
