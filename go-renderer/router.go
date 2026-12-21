@@ -139,28 +139,6 @@ func simplify(path route) route {
 	return r
 }
 
-type obstacle struct {
-	id    string
-	b     box
-	frame bool
-}
-type router struct {
-	obstacles []obstacle
-}
-
-func (g *router) clear(s segment, e edge) bool {
-	for _, obs := range g.obstacles {
-		// Container borders may be crossed by an edge to or from a child.
-		if obs.frame || obs.id == e.Source || obs.id == e.Target {
-			continue
-		}
-		if s.crossesBox(obs.b) {
-			return false
-		}
-	}
-	return true
-}
-
 type intent struct {
 	e            edge
 	src, dst     *seat

@@ -83,7 +83,24 @@ func hits(r route, walls []box) int {
 	}
 	return n
 }
-func conflict(a, b route) (cross, overlap, crowd float64) {
+
+// A side proposal counts open crossings only. A complete route set
+// also charges for a bend landing on another edge, as in scoreRoutePair.
+// Taking the higher arrival count keeps this cost independent of order.
+type crossingPolicy bool
+
+const (
+	openCrossings   crossingPolicy = false
+	includeArrivals crossingPolicy = true
+)
+
+func conflict(a, b route) (float64, float64, float64) {
+	return routeConflict(a, b, includeArrivals)
+}
+
+func routeConflict(a, b route, policy crossingPolicy) (cross, overlap, crowd float64) {
+	var forward, reverse float64
+	const clearance = crowdCells * snap
 	for i := 1; i < len(a); i++ {
 		u := segment{a[i-1], a[i]}
 		x := u.horizontal()
@@ -97,15 +114,31 @@ func conflict(a, b route) (cross, overlap, crowd float64) {
 				gap := math.Abs(at - v.from.axis(!x))
 				if gap == 0 {
 					overlap += shared
-				} else if gap < crowdCells*snap {
-					crowd += shared
+				} else if gap < clearance {
+					crowd += shared * (clearance - gap) / clearance
 				}
-			} else if line := v.from.axis(x); l < line && line < h && p < at && at < q {
-				cross++
+				continue
+			}
+			line := v.from.axis(x)
+			if policy == openCrossings {
+				if l < line && line < h && p < at && at < q {
+					forward++
+				}
+				continue
+			}
+			if p < at && at < q && arrives(u.from.axis(x), u.to.axis(x), line) {
+				forward++
+			}
+			if l < line && line < h && arrives(v.from.axis(!x), v.to.axis(!x), at) {
+				reverse++
 			}
 		}
 	}
-	return
+	return max(forward, reverse), overlap, crowd
+}
+
+func arrives(from, to, line float64) bool {
+	return from < line && line <= to || from > line && line >= to
 }
 
 // Estimate how two candidate sides interact with existing edges before
@@ -275,7 +308,7 @@ func (f *facePlan) place(a, b *seat, boxes map[string]box) {
 func (f *facePlan) rank(a, b *seat, u, v side, r route, walls []box) [8]float64 {
 	cost := float64(bends(a.b, b.b, u, v))
 	for k, other := range f.placed {
-		c, o, d := conflict(r, other)
+		c, o, d := routeConflict(r, other, openCrossings)
 		cost += crossingCost * c / bendPrice
 		if k < f.fixedCount {
 			cost += (o*overlapRate + d*crowdRate) / bendPrice

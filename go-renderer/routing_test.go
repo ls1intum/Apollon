@@ -210,3 +210,75 @@ func TestRoutingBudgetCannotBypassBlocker(t *testing.T) {
 		t.Fatalf("expected a search limit error, got %v, %v", r, err)
 	}
 }
+
+// A named handle lies one pixel outside the node, while a free anchor
+// sits on its border. Independently snapping each stub makes a diagonal.
+func TestLoopHandles(t *testing.T) {
+	for _, tc := range []struct {
+		src, dst string
+		pinned   bool
+		want     string
+	}{
+		{"top", "top", true, "M 408 220 L 408 185 L 440 185 L 440 219"},
+		{"bottom", "bottom", true, "M 408 320 L 408 355 L 440 355 L 440 321"},
+		{"right", "right", true, "M 520 250 L 555 250 L 555 270 L 521 270"},
+		{"left", "left", true, "M 360 250 L 325 250 L 325 270 L 359 270"},
+		{"bottom", "bottom", false, "M 440 321 L 440 351 L 410 351 L 440 351 L 440 321"},
+		{"left", "left", false, "M 359 270 L 329 270 L 329 240 L 329 270 L 359 270"},
+		{"right", "left", false, "M 521 270 L 545 270 L 545 195 L 335 195 L 335 270 L 359 270"},
+		{"top", "bottom", true, "M 408 220 L 408 195 L 335 195 L 335 345 L 440 345 L 440 321"},
+	} {
+		t.Run(tc.src+"-"+tc.dst, func(t *testing.T) {
+			d, err := parse(fixture(t, "recursive-pinned"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			e := &d.Edges[0]
+			e.SourceHandle, e.TargetHandle = tc.src, tc.dst
+			e.Data.SourceAnchor, e.Data.TargetAnchor = nil, nil
+			if tc.pinned {
+				e.Data.SourceAnchor = &anchor{tc.src, .3}
+			}
+			if got := edgePaths(t, []byte(renderModel(t, d)))[e.ID]; got != tc.want {
+				t.Errorf("got %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestParallelLoops(t *testing.T) {
+	d, err := parse(fixture(t, "recursive-pinned"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := d.Edges[0]
+	e.SourceHandle, e.TargetHandle = "top", "top"
+	e.Data.SourceAnchor = &anchor{"top", .3}
+	e.Data.TargetAnchor = &anchor{"top", .7}
+	outer := e
+	outer.ID = "other"
+	outer.Data.SourceAnchor = &anchor{"top", .2}
+	outer.Data.TargetAnchor = &anchor{"top", .8}
+	for _, edges := range [][]edge{{e, outer}, {outer, e}} {
+		d.Edges = edges
+		paths := edgePaths(t, []byte(renderModel(t, d)))
+		if paths[e.ID] != "M 408 220 L 408 215 L 472 215 L 472 220" || paths[outer.ID] != "M 392 220 L 392 190 L 488 190 L 488 220" {
+			t.Errorf("nested loops must maintain their own lanes independently of input order: %v", paths)
+		}
+	}
+}
+
+// A bend landing on another segment counts on arrival. It still counts
+// when the two routes are compared in the opposite order.
+func TestRoutePairCost(t *testing.T) {
+	a := route{{0, 0}, {30, 0}, {30, 15}}
+	b := route{{30, -20}, {30, 20}}
+	for _, pair := range [][2]route{{a, b}, {b, a}} {
+		if c, _, _ := conflict(pair[0], pair[1]); c != 1 {
+			t.Errorf("arriving crossing count %g, want 1", c)
+		}
+	}
+	if _, _, d := conflict(route{{0, 0}, {30, 0}}, route{{0, 5}, {30, 5}}); d != 15 {
+		t.Errorf("crowded run %g, want 15 for a 30px overlap at half clearance", d)
+	}
+}

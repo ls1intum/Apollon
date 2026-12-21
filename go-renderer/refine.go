@@ -78,7 +78,7 @@ func (s *scene) score(paths []route, focus []*edgeJob) quality {
 			if c+o+d > 0 {
 				q.conflict = true
 			}
-			q.cost += c*crossingCost + rounded(o)*overlapRate + rounded(d)*crowdRate
+			q.cost += c*crossingCost + o*overlapRate + d*crowdRate
 		}
 	}
 	q.cost += q.turns*bendPrice + q.length

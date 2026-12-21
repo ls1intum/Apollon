@@ -18,12 +18,9 @@ type scene struct {
 
 func prepare(d diagram, boxes map[string]box) (*scene, error) {
 	sc := &scene{d, make(map[string]node), boxes, nil, make([]route, len(d.Edges))}
-	g := router{}
 	for _, n := range d.Nodes {
 		sc.nodes[n.ID] = n
-		g.obstacles = append(g.obstacles, obstacle{n.ID, boxes[n.ID], frame(n.Type)})
 	}
-	loops := map[string]int{}
 	for i, e := range d.Edges {
 		a, b := boxes[e.Source], boxes[e.Target]
 		u, v := sc.nodes[e.Source].Type, sc.nodes[e.Target].Type
@@ -42,10 +39,6 @@ func prepare(d diagram, boxes map[string]box) (*scene, error) {
 		} else if len(e.Data.Points) > 0 {
 			j.tier = 1
 			sc.paths[i], err = manual(initial)
-		} else if e.Source == e.Target {
-			j.tier = 1
-			sc.paths[i], err = g.loop(initial, loops[e.Source])
-			loops[e.Source]++
 		}
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", e.ID, err)
@@ -64,16 +57,28 @@ func (s *scene) ancestor(node, ancestor string) bool {
 }
 func (s *scene) obstacles(j *edgeJob) []body {
 	e := j.e
+	return s.wallsBetween(e, j.a.original(e.SourceHandle, right), j.b.original(e.TargetHandle, left))
+}
+
+func (s *scene) wallsBetween(e edge, start, end point) []body {
 	a, b := s.boxes[e.Source], s.boxes[e.Target]
 	// A connection point can be inside an overlapping node. Making that
 	// node solid would seal off the endpoint completely.
 	var walls []body
-	start, end := j.a.original(e.SourceHandle, right), j.b.original(e.TargetHandle, left)
-	if !a.contains(end) {
-		walls = append(walls, body{a, false, ""})
-	}
-	if !b.contains(start) {
-		walls = append(walls, body{b, false, ""})
+	if e.Source == e.Target {
+		// A loop's second handle can make its own body solid. Use the
+		// attachment surface so a package tab cannot trap the top pin.
+		surface := a.surface(s.nodes[e.Source].Type)
+		if !surface.contains(start) || !surface.contains(end) {
+			walls = append(walls, body{surface, false, ""})
+		}
+	} else {
+		if !a.contains(end) {
+			walls = append(walls, body{a, false, ""})
+		}
+		if !b.contains(start) {
+			walls = append(walls, body{b, false, ""})
+		}
 	}
 	region := a.expand(b)
 	var rest []body
@@ -113,8 +118,23 @@ func (s *scene) obstacles(j *edgeJob) []body {
 	}
 	return walls
 }
+
+// The editor orders pinned edges by side and ratio before falling back to
+// IDs. In particular the order of parallel loops must not depend on names.
+func compareAnchor(a, b *anchor) int {
+	if a == nil || b == nil {
+		return cmp.Compare(btoi(a != nil), btoi(b != nil))
+	}
+	x, _ := named(a.Side)
+	y, _ := named(b.Side)
+	return cmp.Or(cmp.Compare(x.rank(), y.rank()), cmp.Compare(a.Ratio, b.Ratio))
+}
+
 func canonical(a, b *edgeJob) int {
-	return cmp.Or(cmp.Compare(a.tier, b.tier), cmp.Compare(btoi(b.straight), btoi(a.straight)), compareBox(a.a.b, b.a.b), compareBox(a.b.b, b.b.b), cmp.Compare(a.e.Type, b.e.Type), jobOrder(a, b))
+	return cmp.Or(cmp.Compare(a.tier, b.tier), cmp.Compare(btoi(b.straight), btoi(a.straight)),
+		compareBox(a.a.b, b.a.b), compareBox(a.b.b, b.b.b), cmp.Compare(a.e.Type, b.e.Type),
+		compareAnchor(a.a.pin, b.a.pin), compareAnchor(a.b.pin, b.b.pin),
+		cmp.Compare(a.e.Source, b.e.Source), cmp.Compare(a.e.Target, b.e.Target), cmp.Compare(a.e.ID, b.e.ID))
 }
 
 func (s *scene) pass(jobs []*edgeJob, fixed []route, variant int, overrides map[int][2]side) ([]route, error) {
@@ -176,6 +196,10 @@ func canonicalEnds(ends []terminal) []terminal {
 }
 
 func (s *scene) routeEdge(j *edgeJob, occupied []route) (route, error) {
+	if j.e.Source == j.e.Target {
+		t := intent{j.e, &j.a, &j.b, j.a.ports(), j.b.ports()}
+		return s.loop(t, occupied)
+	}
 	a, b := j.ends()
 	a, b = canonicalEnds(a), canonicalEnds(b)
 	walls := s.obstacles(j)
@@ -381,6 +405,10 @@ func clearElbow(r route, walls []body, neighbors []route) bool {
 			}
 		}
 	}
+	return clearNeighbors(r, neighbors)
+}
+
+func clearNeighbors(r route, neighbors []route) bool {
 	for _, n := range neighbors {
 		_, o, c := conflict(r, n)
 		if o+c > 0 || closeCrossing(r, n) {

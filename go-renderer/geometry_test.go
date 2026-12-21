@@ -140,7 +140,11 @@ func TestOutlineAnchors(t *testing.T) {
 				if mode == "automatic" {
 					got = sc.jobs[0].a.candidates()[0].p
 				} else {
-					got = sc.paths[0][0]
+					paths, err := sc.pass(sc.jobs, sc.paths, 0, nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					got = paths[0][0]
 				}
 				if got != c.want {
 					t.Errorf("got %v, want %v", got, c.want)

@@ -245,7 +245,7 @@ func (f field) neighborPenalty(x bool, start, end, at float64) float64 {
 			}
 		} else if c < at && at < d {
 			pivot := s.from.axis(x)
-			if (start < pivot && pivot <= end) || (start > pivot && pivot >= end) {
+			if arrives(start, end, pivot) {
 				penalty += crossingCost
 				if min(at-c, d-at) < cornerDistance {
 					penalty += cornerCost
