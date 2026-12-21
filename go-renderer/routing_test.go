@@ -2,6 +2,7 @@ package diagram
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 )
 
@@ -63,5 +64,130 @@ func TestPinnedLoops(t *testing.T) {
 				t.Errorf("want %s got %s", c.want, got)
 			}
 		})
+	}
+}
+
+// Both endpoints offer duplicate automatic candidates. A failed search must
+// never retry with the zeroed tail of the compacted candidate slices.
+func TestEnclosedEndpoints(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		overlap        float64
+		reverse        bool
+		source, target *anchor
+		want           route
+	}{
+		{"overlapping walls", 5, false, nil, nil, route{{460, 320}, {800, 320}}},
+		{"touching walls", 0, false, nil, nil, route{{460, 320}, {800, 320}}},
+		{"enclosed target", 5, true, nil, nil, route{{800, 320}, {460, 320}}},
+		{"fixed source", 5, false, &anchor{"right", .25}, nil, route{{460, 310}, {800, 310}}},
+		{"fixed target", 5, false, nil, &anchor{"left", .75}, route{{460, 330}, {800, 330}}},
+		{"misaligned pins", 5, false, &anchor{"right", .5}, &anchor{"left", .75}, nil},
+		{"pins facing away", 5, false, &anchor{"left", .5}, &anchor{"right", .5}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			boxes := map[string]box{
+				"a":     {300, 300, 160, 40},
+				"b":     {800, 300, 160, 40},
+				"above": {200, 245 + tc.overlap, 360, 40},
+				"below": {200, 355 - tc.overlap, 360, 40},
+				"left":  {210, 285, 80, 70},
+				"right": {470, 285, 80, 70},
+			}
+			e := edge{ID: "ab", Type: "ActivityControlFlow", Source: "a", Target: "b", SourceHandle: "right", TargetHandle: "left"}
+			e.Data.SourceAnchor, e.Data.TargetAnchor = tc.source, tc.target
+			if tc.reverse {
+				e.Source, e.Target = e.Target, e.Source
+				e.SourceHandle, e.TargetHandle = e.TargetHandle, e.SourceHandle
+			}
+			d := diagram{Type: "ActivityDiagram", Edges: []edge{e}}
+			for _, id := range []string{"a", "b", "above", "below", "left", "right"} {
+				d.Nodes = append(d.Nodes, node{ID: id, Type: "activityActionNode"})
+			}
+			paths, err := plan(d, boxes)
+			if tc.want == nil {
+				if err == nil {
+					t.Fatalf("expected incompatible endpoints to fail, got %v", paths)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(paths[0], tc.want) {
+				t.Errorf("got %v, want %v", paths[0], tc.want)
+			}
+		})
+	}
+}
+
+func TestBlockedPinnedTurns(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		blockerX float64
+		reverse  bool
+	}{
+		{"middle lane", 360, false},
+		{"first leg", 270, false},
+		{"last leg", 430, false},
+		{"reverse", 360, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, err := parse(fixture(t, "edge-obstacle-drag"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			d.Nodes[2].Position = point{tc.blockerX, 400}
+			e := &d.Edges[0]
+			e.Data.SourceAnchor = &anchor{"right", .5}
+			e.Data.TargetAnchor = &anchor{"left", .6}
+			start, end := point{260, 435}, point{600, 442}
+			src, dst := right, left
+			if tc.reverse {
+				e.Source, e.Target = e.Target, e.Source
+				e.SourceHandle, e.TargetHandle = e.TargetHandle, e.SourceHandle
+				e.Data.SourceAnchor, e.Data.TargetAnchor = e.Data.TargetAnchor, e.Data.SourceAnchor
+				start, end = end, start
+				src, dst = dst, src
+			}
+			boxes, err := layout(d.Nodes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			paths, err := plan(d, boxes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := paths[0]
+			if !validManual(r, src, dst) || r[0] != start || r[len(r)-1] != end {
+				t.Fatalf("lost pin or heading: %v", r)
+			}
+			for _, leg := range r.segments() {
+				if leg.crossesBox(boxes[d.Nodes[2].ID]) {
+					t.Fatalf("route crosses blocker: %v", r)
+				}
+			}
+			if tc.name == "middle lane" {
+				want := route{start, {335, 435}, {335, 495}, {560, 495}, {560, 442}, end}
+				if !slices.Equal(r, want) {
+					t.Errorf("got %v, want %v", r, want)
+				}
+			}
+		})
+	}
+}
+
+func TestRoutingBudgetCannotBypassBlocker(t *testing.T) {
+	// Both pins face each other, but the grid exceeds maxCells. Stopping
+	// early is not evidence that every possible detour is blocked.
+	a := []terminal{{p: point{100, 100}, dir: right, length: loopStub}}
+	b := []terminal{{p: point{500, 100}, dir: left, length: loopStub}}
+	walls := []body{{box: box{250, 50, 100, 100}}}
+	for i := range 100 {
+		v := float64(i+1) * 100
+		walls = append(walls, body{box: box{v, v + 200, 30, 30}})
+	}
+	if r, err := searchTurns(a, b, walls, nil); err == nil || r != nil {
+		t.Fatalf("expected a search limit error, got %v, %v", r, err)
 	}
 }

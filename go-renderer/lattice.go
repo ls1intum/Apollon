@@ -32,6 +32,10 @@ type terminal struct {
 }
 
 func (a terminal) exit() point { return move(a.p, a.dir, a.length) }
+func (a terminal) faces(b terminal) bool {
+	return a.dir == b.dir.opposite() && a.p.axis(!a.dir.alongX()) == b.p.axis(!a.dir.alongX()) && along(a.dir, a.p, b.p) > 0
+}
+
 func compareEnds(a, b terminal) int {
 	// The editor orders same-point candidates by the string value of Position.
 	names := [4]string{"right", "bottom", "left", "top"}
@@ -195,6 +199,10 @@ func (f field) price(a, b point) float64 {
 		} else {
 			low = min(low, at-far)
 		}
+	}
+	// Touching solids leave no lane along their shared border.
+	if low == 0 && high == 0 {
+		return -1
 	}
 	nearest := min(low, high)
 	proximity := 0.

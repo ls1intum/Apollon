@@ -132,6 +132,7 @@ func (s *scene) obstacles(j *edgeJob) []body {
 func canonical(a, b *edgeJob) int {
 	return cmp.Or(cmp.Compare(a.tier, b.tier), cmp.Compare(btoi(b.straight), btoi(a.straight)), compareBox(a.a.b, b.a.b), compareBox(a.b.b, b.b.b), cmp.Compare(a.e.Type, b.e.Type), jobOrder(a, b))
 }
+
 func (s *scene) pass(jobs []*edgeJob, fixed []route, variant int, overrides map[int][2]side) ([]route, error) {
 	order := slices.Clone(jobs)
 	slices.SortStableFunc(order, canonical)
@@ -144,97 +145,161 @@ func (s *scene) pass(jobs []*edgeJob, fixed []route, variant int, overrides map[
 	}
 	assignFaces(order, s.boxes, occupied, overrides)
 	if variant != 0 {
-		for i := 0; i < len(order); {
-			k := i + 1
-			for k < len(order) && order[k].tier == order[i].tier && (order[k].tier == 2 || order[k].straight == order[i].straight) {
-				k++
-			}
-			if order[i].tier > 1 {
-				if variant < 0 {
-					slices.Reverse(order[i:k])
-				} else if order[i].tier == 2 || !order[i].straight {
-					n := i + variant%(k-i)
-					slices.Reverse(order[i:n])
-					slices.Reverse(order[n:k])
-					slices.Reverse(order[i:k])
-				}
-			}
-			i = k
-		}
+		varyOrder(order, variant)
 	}
 	for _, j := range order {
 		if paths[j.index] != nil {
 			continue
 		}
-		a, b := j.ends()
-		walls := s.obstacles(j)
-		r, _ := joint(a, b, walls, occupied)
-		if len(r) < 2 {
-			if len(a) == 1 && len(b) == 1 && a[0].force && b[0].force && a[0].dir == b[0].dir.opposite() {
-				p, q := a[0].exit(), b[0].exit()
-				if p.X == q.X || p.Y == q.Y {
-					r = simplify(route{a[0].p, p, q, b[0].p})
-				}
-			}
-			if len(r) < 2 {
-				for k := range a {
-					a[k].force = false
-				}
-				for k := range b {
-					b[k].force = false
-				}
-				r, _ = joint(a, b, walls, occupied)
-				if len(r) > 1 {
-					// Price the selected anchor pair on its own lattice after relaxing forced turns.
-					if retry, _ := joint(singleEnd(a, r[0]), singleEnd(b, r[len(r)-1]), walls, occupied); len(retry) > 1 {
-						r = retry
-					}
-				}
-			}
-		}
-		if len(r) >= 2 {
-			var frames []route
-			needs := false
-			for _, n := range s.d.Nodes {
-				if !s.ancestor(j.e.Source, n.ID) && !s.ancestor(j.e.Target, n.ID) {
-					continue
-				}
-				f := s.boxes[n.ID]
-				border := route{{f.x, f.y}, {f.x + f.w, f.y}, {f.x + f.w, f.y + f.h}, {f.x, f.y + f.h}, {f.x, f.y}}
-				frames = append(frames, border)
-				_, o, c := conflict(r, border)
-				if o+c > 0 || closeCrossing(r, border) {
-					needs = true
-				}
-			}
-			if needs {
-				src, dst := singleEnd(a, r[0]), singleEnd(b, r[len(r)-1])
-				neighbors := append(slices.Clone(occupied), frames...)
-				rr, _ := joint(src, dst, walls, neighbors)
-				if len(src) > 0 && len(dst) > 0 && src[0].dir.alongX() != dst[0].dir.alongX() {
-					cheap := simplify(shortManual(r[0], r[len(r)-1], src[0].dir, dst[0].dir))
-					if clearElbow(cheap, walls, neighbors) {
-						rr = cheap
-					}
-				}
-				if len(rr) >= 2 {
-					r = rr
-				}
-			}
-		}
-		// A touching step and action table can share one port. Retain
-		// two endpoints for geometry, and emit the editor's move-only path.
-		if len(r) == 1 && j.e.Type == "SfcDiagramEdge" {
-			r = route{r[0], r[0]}
-		}
-		if len(r) < 2 {
-			return nil, fmt.Errorf("no route for %s", j.e.ID)
+		r, err := s.routeEdge(j, occupied)
+		if err != nil {
+			return nil, fmt.Errorf("no route for %s: %w", j.e.ID, err)
 		}
 		paths[j.index] = r
 		occupied = append(occupied, r)
 	}
 	return paths, nil
 }
+
+// Vary the planning order only within equal-priority groups. Pinned edges
+// share a group even when only some of them can be straight.
+func varyOrder(order []*edgeJob, variant int) {
+	for i := 0; i < len(order); {
+		first := order[i]
+		k := i + 1
+		for k < len(order) && order[k].tier == first.tier && (first.tier == 2 || order[k].straight == first.straight) {
+			k++
+		}
+		if first.tier > 1 {
+			if variant < 0 {
+				slices.Reverse(order[i:k])
+			} else if first.tier == 2 || !first.straight {
+				n := i + variant%(k-i)
+				slices.Reverse(order[i:n])
+				slices.Reverse(order[n:k])
+				slices.Reverse(order[i:k])
+			}
+		}
+		i = k
+	}
+}
+
+// Compact once, before any searches. Compact clears the discarded tail,
+// which would otherwise become spurious (0,0) candidates on a retry.
+func canonicalEnds(ends []terminal) []terminal {
+	slices.SortStableFunc(ends, compareEnds)
+	return slices.Compact(ends)
+}
+
+func (s *scene) routeEdge(j *edgeJob, occupied []route) (route, error) {
+	a, b := j.ends()
+	a, b = canonicalEnds(a), canonicalEnds(b)
+	walls := s.obstacles(j)
+	r, err := searchTurns(a, b, walls, occupied)
+	if err != nil {
+		return nil, err
+	}
+	// A touching step and action table can share one port. Retain
+	// two endpoints for geometry, and emit the editor's move-only path.
+	if len(r) == 1 && j.e.Type == "SfcDiagramEdge" {
+		return route{r[0], r[0]}, nil
+	}
+	if len(r) < 2 {
+		return nil, errors.New("incompatible or blocked endpoints")
+	}
+	return s.avoidFrames(j, a, b, walls, occupied, r), nil
+}
+
+// A preferred turn at the end of a stub can be blocked even when a detour
+// exists. Relax only that turn, keeping both pins, headings and walls.
+func searchTurns(a, b []terminal, walls []body, occupied []route) (route, error) {
+	r, err := joint(a, b, walls, occupied)
+	if err != nil || len(r) > 0 {
+		return r, err
+	}
+	changedA, changedB := relaxTurns(a), relaxTurns(b)
+	if changedA || changedB {
+		r, err = joint(a, b, walls, occupied)
+		if err != nil || len(r) == 1 {
+			return r, err
+		}
+		if len(r) > 1 {
+			// Price the chosen pair again without lanes from the other candidates.
+			if len(a) > 1 || len(b) > 1 {
+				if retry, _ := joint(singleEnd(a, r[0]), singleEnd(b, r[len(r)-1]), walls, occupied); len(retry) > 1 {
+					return retry, nil
+				}
+			}
+			return r, nil
+		}
+	}
+	return alignedFallback(a, b), nil
+}
+
+func relaxTurns(ends []terminal) bool {
+	changed := false
+	for i := range ends {
+		if ends[i].force {
+			ends[i].force = false
+			changed = true
+		}
+	}
+	return changed
+}
+
+// Only after the lattice has exhausted all detours, match the editor's
+// last resort for an enclosed endpoint. A direct line can cross the
+// enclosure, but must join two real, aligned ports facing each other.
+// Hitting a search budget never permits this fallback.
+func alignedFallback(a, b []terminal) route {
+	var best route
+	var score float64
+	for _, u := range a {
+		for _, v := range b {
+			if !u.faces(v) {
+				continue
+			}
+			cost := u.cost + v.cost + dist(u.p, v.p)
+			if best == nil || cost < score {
+				best, score = route{u.p, v.p}, cost
+			}
+		}
+	}
+	return best
+}
+
+func (s *scene) avoidFrames(j *edgeJob, a, b []terminal, walls []body, occupied []route, r route) route {
+	var frames []route
+	needs := false
+	for _, n := range s.d.Nodes {
+		if !s.ancestor(j.e.Source, n.ID) && !s.ancestor(j.e.Target, n.ID) {
+			continue
+		}
+		f := s.boxes[n.ID]
+		border := route{{f.x, f.y}, {f.x + f.w, f.y}, {f.x + f.w, f.y + f.h}, {f.x, f.y + f.h}, {f.x, f.y}}
+		frames = append(frames, border)
+		_, o, c := conflict(r, border)
+		if o+c > 0 || closeCrossing(r, border) {
+			needs = true
+		}
+	}
+	if !needs {
+		return r
+	}
+	src, dst := singleEnd(a, r[0]), singleEnd(b, r[len(r)-1])
+	neighbors := append(slices.Clone(occupied), frames...)
+	if len(src) > 0 && len(dst) > 0 && src[0].dir.alongX() != dst[0].dir.alongX() {
+		cheap := simplify(shortManual(r[0], r[len(r)-1], src[0].dir, dst[0].dir))
+		if clearElbow(cheap, walls, neighbors) {
+			return cheap
+		}
+	}
+	if retry, _ := joint(src, dst, walls, neighbors); len(retry) >= 2 {
+		return retry
+	}
+	return r
+}
+
 func plan(d diagram, boxes map[string]box) ([]route, error) {
 	s, err := prepare(d, boxes)
 	if err != nil {

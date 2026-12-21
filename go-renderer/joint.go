@@ -3,6 +3,7 @@ package diagram
 
 import (
 	"container/heap"
+	"errors"
 	"math"
 	"slices"
 )
@@ -89,14 +90,10 @@ type stateRecord struct {
 	closed   bool
 }
 
-func joint(s, t []terminal, walls []body, neighbors []route) (route, float64) {
+func joint(s, t []terminal, walls []body, neighbors []route) (route, error) {
 	if len(s) == 0 || len(t) == 0 {
-		return nil, 0
+		return nil, nil
 	}
-	slices.SortStableFunc(s, compareEnds)
-	s = slices.Compact(s)
-	slices.SortStableFunc(t, compareEnds)
-	t = slices.Compact(t)
 	if len(s) == 1 && len(t) == 1 && compareEnds(s[0], t[0]) > 0 {
 		r, c := joint(t, s, walls, neighbors)
 		slices.Reverse(r)
@@ -147,7 +144,7 @@ func joint(s, t []terminal, walls []body, neighbors []route) (route, float64) {
 				}
 			}
 			if clear.price(a.p, b.p) == d {
-				return route{a.p, b.p}, lower
+				return route{a.p, b.p}, nil
 			}
 		}
 	}
@@ -155,7 +152,7 @@ func joint(s, t []terminal, walls []body, neighbors []route) (route, float64) {
 	stride := len(ys)
 	size := len(xs) * stride
 	if size > maxCells {
-		return nil, 0
+		return nil, errors.New("routing grid too large")
 	}
 	state := make([]stateRecord, size*4)
 	mask := make([]byte, size)
@@ -232,7 +229,7 @@ func joint(s, t []terminal, walls []body, neighbors []route) (route, float64) {
 		a.closed = true
 		expanded++
 		if expanded > maxExpanded {
-			return nil, 0
+			return nil, errors.New("routing search limit exceeded")
 		}
 		if a.dst != 0 {
 			cost := a.cost + t[a.dst-1].cost
@@ -285,12 +282,12 @@ func joint(s, t []terminal, walls []body, neighbors []route) (route, float64) {
 		}
 	}
 	if best < 0 {
-		return nil, 0
+		return nil, nil
 	}
 	var path route
 	for id := best; id >= 0; id = int(state[id].prev) {
 		path = append(path, coord(id/4))
 	}
 	slices.Reverse(path)
-	return simplify(path), score
+	return simplify(path), nil
 }
