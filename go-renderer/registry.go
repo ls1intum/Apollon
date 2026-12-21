@@ -66,7 +66,7 @@ var nodeDefinitions = map[string]nodeDefinition{
 	nodeBpmnSubprocess:             {measure: measureBlock, draw: drawBPMN},
 	nodeBpmnTransaction:            {measure: measureBlock, draw: drawBPMN},
 	nodeBpmnCallActivity:           {measure: measureBlock, draw: drawBPMN},
-	nodeBpmnAnnotation:             {measure: measureBlock, draw: drawBPMN},
+	nodeBpmnAnnotation:             {measure: measureBlock, draw: drawBPMN, extent: annotationExtent},
 	nodeBpmnDataObject:             {measure: measureBlock, draw: drawBPMN},
 	nodeBpmnDataStore:              {measure: measureBlock, draw: drawBPMN},
 	nodeBpmnPool:                   {measure: measureBlock, draw: drawBPMN},

@@ -253,7 +253,8 @@ func drawTitle(out *drawing, c node, b box, _, _, _ string) {
 	fmt.Fprintf(out, `<rect x="5" y="5" width="%g" height="%g" stroke="#000000" stroke-width="%g" fill="#ffffff"/><line x1="5" x2="%g" y1="40" y2="40" stroke="#000000" stroke-width="%g"/>`, b.w-10, b.h-10, nodeStroke, b.w-5, nodeStroke)
 	out.text(c.Data.Title, b.w/2, 25, 16, "bold", "middle", "#000000")
 	const descriptionY = 50 + nodeStroke
-	for i, line := range c.metrics.wrap(c.Data.Description, (b.w-20)*16/14, max(1, int((b.h-descriptionY-10)/18)), "normal") {
+	limit := int((b.h - descriptionY - 10) / 18)
+	for i, line := range c.metrics.wrap(c.Data.Description, (b.w-20)*fontSize/14, limit, "normal") {
 		y := descriptionY + 18*float64(i)
 		out.textBounds(line, 10, y+6.3, 14, "start", "normal", 0)
 		fmt.Fprintf(out, `<text x="10" y="%g" font-size="14px" fill="#000000" alignment-baseline="hanging" font-weight="400" %s>%s</text>`, y, font, esc(line))

@@ -58,10 +58,6 @@ func drawBPMN(out *drawing, c node, b box, stroke, fill, ink string) {
 		caption()
 	case nodeBpmnAnnotation:
 		fill = paint(d.FillColor, "none")
-		// The editor includes the chord midpoint plus the corner radius
-		// when computing the annotation bracket's overflow.
-		out.include(point{b.x - 5, b.y - 5})
-		out.include(point{b.x - 5, b.y + h + 5})
 		fmt.Fprintf(out, `<path d="M20,0 L10,0 A10 10 280 0 0 0 10 L0,%g A10 10 180 0 0 10 %g L20,%g" fill="%s" stroke-width="%g" stroke="%s"/><rect x="19" width="%g" height="%g" fill="%s"/>`, h-10, h, h, fill, nodeStroke, stroke, w-20, h, fill)
 		c.metrics.rectLabel(d.Name, w-28, h-16, "bold").draw(out, (w+20)/2, h/2, ink, middleLabel)
 	case nodeBpmnDataObject:

@@ -39,6 +39,19 @@ func drawSymbol(out *drawing, c node, b box, stroke, fill, ink string) {
 }
 
 func drawLanes(out *drawing, c node, b box, stroke, ink string) {
+	// Chromium reports a single, node-local SVGRect for all the lanes.
+	// Its origin and size are single precision, then export adds the
+	// node's offset in double precision. Keep this rounding local.
+	lanes := drawing{metrics: out.metrics, maxX: b.w, maxY: b.h}
+	paintLanes(&lanes, c, b, stroke, ink)
+	out.Write(lanes.Bytes())
+	x, y := float32(lanes.minX), float32(lanes.minY)
+	w, h := float32(lanes.maxX)-x, float32(lanes.maxY)-y
+	out.include(point{b.x + float64(x), b.y + float64(y)})
+	out.include(point{b.x + float64(x) + float64(w), b.y + float64(y) + float64(h)})
+}
+
+func paintLanes(out *drawing, c node, b box, stroke, ink string) {
 	vertical := c.Data.Orientation != "horizontal"
 	primary, cross := b.w, b.h
 	if !vertical {

@@ -29,10 +29,11 @@ func (out *drawing) include(p point) {
 // x and y denote the centre of the text line before rotation. The SVG
 // baseline sits 0.35 em below this centre. Inter uses a 20px box at 16px.
 func (out *drawing) textBounds(value string, x, y, size float64, align, style string, angle float64) {
+	value = svgText(value)
 	if value == "" {
 		return
 	}
-	left, right := out.metrics.boundsAt(value, style, size)
+	left, right := out.metrics.inkBounds(value, style, size)
 	if align != "middle" {
 		shift := math.Ceil(out.metrics.width(value, style)*64*size/fontSize) / 128
 		if align == "end" {
@@ -45,7 +46,8 @@ func (out *drawing) textBounds(value string, x, y, size float64, align, style st
 }
 
 func (out *drawing) includeTextBox(x, y, left, right, size, angle float64) {
-	scale := size / fontSize
+	// Inter has a 20px line box at 16px, independent of the editor default.
+	scale := size / 16
 	sine, cosine := math.Sincos(angle * math.Pi / 180)
 	ascent, descent := 10*scale, 10*scale
 	if size == 14 {
@@ -119,6 +121,12 @@ func petriExtent(n node, b box) box {
 		b = box{b.x, b.y - 18, b.w + 8 + right, b.h + 18}
 	}
 	return b
+}
+
+// The bracket arcs extend 5px beyond the left, top and bottom.
+// The backing rectangle starts at x=19 and spans width-20.
+func annotationExtent(_ node, b box) box {
+	return box{b.x - 5, b.y - 5, 5 + max(20, b.w-1), b.h + 10}
 }
 
 func titleExtent(_ node, b box) box { return box{b.x + 5, b.y + 5, b.w - 10, b.h - 10} }

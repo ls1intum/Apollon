@@ -292,7 +292,12 @@ func (m *typography) centeredBounds(s, style string) (float64, float64) {
 	return m.boundsAt(s, style, fontSize)
 }
 func (m *typography) boundsAt(s, style string, size float64) (float64, float64) {
-	s = svgText(s)
+	return m.inkBounds(svgText(s), style, size)
+}
+
+// inkBounds takes text after SVG whitespace processing. A space between
+// neighboring spans may survive even at the end of one span.
+func (m *typography) inkBounds(s, style string, size float64) (float64, float64) {
 	advance := m.width(s, style) * size / fontSize
 	w := math.Ceil(advance*64) / 64
 	left, right := -w/2, -w/2

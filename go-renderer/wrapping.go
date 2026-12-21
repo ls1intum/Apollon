@@ -103,6 +103,9 @@ func (m *typography) linesFor(text string, w float64, limit int) []string {
 }
 
 func (m *typography) wrap(text string, w float64, limit int, style string) []string {
+	if limit <= 0 {
+		return nil
+	}
 	cursor := lineCursor{words: labelWords(text)}
 	var lines []string
 	for !cursor.done() {

@@ -112,3 +112,50 @@ func TestSwimlaneLabelBounds(t *testing.T) {
 		}
 	}
 }
+
+// Compare the outer viewport, including overflowing captions, with Chromium.
+// A valid SVG can still have the wrong bounds and scale in a PDF.
+func TestNodeInkExtents(t *testing.T) {
+	for _, tc := range []struct {
+		diagram, kind string
+		width, height int
+		data, viewBox string
+	}{
+		{"BPMN", "bpmnAnnotation", 150, 75, `{"name":"Pending approval"}`, "-25 -5 274 205"},
+		{"Sfc", "sfcActionTable", 160, 60, `{"actionRows":[{"identifier":"N","name":"Verify   incoming    data"},{"identifier":"S","name":"Action B"}]}`, "-20 0 296.34375 180"},
+		{"UseCaseDiagram", "useCaseActor", 100, 160, `{"name":"Approve & ship"}`, "-12.46875 10 204.9375 266.5"},
+		{"UseCaseDiagram", "useCaseActor", 100, 160, `{"name":" Confirm order "}`, "-3.734375 10 187.46875 266.5"},
+		{"ActivityDiagram", "activitySwimlane", 220, 170, `{"orientation":"horizontal","lanes":[{"name":"Approve"},{"name":"Back office"},{"name":"Delivery"}]}`, "-35.234375 -1.572916030883789 355.234375 293.4739685058594"},
+		{"ActivityDiagram", "activitySwimlane", 220, 170, `{"orientation":"vertical","lanes":[{"name":"Release","size":17},{"name":"Release test","size":150},{"name":"QA"},{"name":"Testing and approval"}]}`, "-25.170608043670654 0 345.5143585205078 290"},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			raw := fmt.Sprintf(`{"version":"4.2.0","type":"%s","nodes":[{"id":"a","type":"%s","position":{"x":40,"y":60},"width":%d,"height":%d,"data":%s}],"edges":[]}`, tc.diagram, tc.kind, tc.width, tc.height, tc.data)
+			svg, err := Render([]byte(raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var root struct {
+				ViewBox string `xml:"viewBox,attr"`
+			}
+			if err := xml.Unmarshal(svg, &root); err != nil {
+				t.Fatal(err)
+			}
+			if root.ViewBox != tc.viewBox {
+				t.Errorf("viewBox = %q, want %q", root.ViewBox, tc.viewBox)
+			}
+		})
+	}
+}
+
+func TestDescriptionRequiresOneFullLine(t *testing.T) {
+	for _, height := range []int{50, 79, 80} {
+		raw := fmt.Sprintf(`{"version":"4.2.0","type":"ClassDiagram","nodes":[{"id":"a","type":"titleAndDesctiption","width":220,"height":%d,"data":{"title":"Title","description":"Description"}}],"edges":[]}`, height)
+		svg, err := Render([]byte(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(svg), ">Title<") || strings.Contains(string(svg), ">Description<") != (height >= 80) {
+			t.Errorf("unexpected text at height %d: %s", height, svg)
+		}
+	}
+}
