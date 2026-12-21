@@ -199,3 +199,33 @@ func TestSFCConditionPDF(t *testing.T) {
 		}
 	}
 }
+
+func TestConditionBoundsSnapToGrid(t *testing.T) {
+	d, err := parse(fixture(t, "sfc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Mixed-case keys make this a literal. Its right edge lies beyond
+	// the nodes and contributes directly to the exported viewport.
+	d.Edges[1].Data.Label = `{"DisplayName":"Approve","IsNegated":true}`
+	svg := renderModel(t, d)
+	if !strings.Contains(svg, `viewBox="40 -60 525 582"`) {
+		t.Errorf("unexpected SFC viewport: %.125s", svg)
+	}
+}
+
+// A rotated weight on a nearly vertical arc protrudes just past its node.
+// The editor rounds the painted rectangle when converting to flow space.
+func TestPetriArcLabelBoundsSnapToGrid(t *testing.T) {
+	raw := []byte(`{"version":"4.2.0","type":"PetriNet","nodes":[
+  {"id":"a","type":"petriNetPlace","position":{"x":400,"y":400},"width":60,"height":60,"data":{"name":"A","tokens":2,"capacity":"Infinity"}},
+  {"id":"b","type":"petriNetTransition","position":{"x":400,"y":695},"width":30,"height":60,"data":{"name":"B"}}
+ ],"edges":[{"id":"ab","source":"a","target":"b","sourceHandle":"bottom","targetHandle":"top","type":"PetriNetArc","data":{"label":"Read"}}]}`)
+	svg, err := Render(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(svg, []byte(`viewBox="340 340 180 500"`)) {
+		t.Errorf("unexpected arc viewport: %.125s", svg)
+	}
+}

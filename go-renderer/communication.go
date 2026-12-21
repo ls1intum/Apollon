@@ -28,10 +28,7 @@ func drawMessages(out *drawing, path route, messages []message, ink string) {
 	if len(messages) == 0 {
 		return
 	}
-	// The editor measures message labels in screen space, then converts
-	// their corners to flow coordinates with grid snapping enabled.
-	out.snapText = true
-	defer func() { out.snapText = false }()
+
 	seg := messageHost(path)
 	center := point{(seg.from.X + seg.to.X) / 2, (seg.from.Y + seg.to.Y) / 2}.round()
 	for _, direction := range []string{"target", "source"} {

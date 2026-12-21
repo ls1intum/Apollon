@@ -74,8 +74,7 @@ func flowLabel(out *drawing, path route, name, ink string, all []segment) {
 			}
 		}
 	}
-	out.snapText = true
+
 	out.textBounds(name, x, y-4.2, 12, align, "bold", 0)
-	out.snapText = false
 	fmt.Fprintf(out, `<text x="%g" y="%g" text-anchor="%s" font-size="12px" font-weight="700" %s fill="%s">%s</text>`, x, y, align, font, ink, esc(name))
 }

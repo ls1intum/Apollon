@@ -8,6 +8,10 @@ import (
 )
 
 func drawEdges(out *drawing, d diagram, paths []route) error {
+	// exportUtils converts every edge label's screen rectangle back to
+	// flow coordinates with grid snapping. Node labels use local SVG bounds.
+	out.snapText = true
+	defer func() { out.snapText = false }()
 	edges := d.Edges
 	straight := notations[d.Type].straight
 	var all []segment
@@ -112,9 +116,8 @@ func endLabels(out *drawing, p, next point, role, multiplicity, ink string) {
 				x += 10
 			}
 		}
-		out.snapText = true
+
 		out.textBounds(s, x, y-nameBaselineShift, fontSize, align, "normal", 0)
-		out.snapText = false
 		fmt.Fprintf(out, `<text x="%g" y="%g" text-anchor="%s" font-size="%dpx" fill="%s" font-weight="400" %s>%s</text>`, x, y, align, fontSize, ink, font, esc(s))
 	}
 }
