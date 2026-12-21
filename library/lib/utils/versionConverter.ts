@@ -4,6 +4,8 @@
  * these with proper types would require defining the full v3/v2 envelope and
  * isn't in scope here. */
 import type { UMLModel, ApollonNode, ApollonEdge, Assessment } from "../typings"
+import { normalizeLegacyDrawing } from "./legacyDrawing"
+import { importTransitionLabel } from "../edges/labelTypes/sfcCondition"
 import { transformEdges } from "../services/migration/EdgeTransformer"
 import { STRAIGHT_HOOK_EDGE_TYPES } from "../edges/edgeRoutingBehavior"
 import { UMLDiagramType } from "../types/DiagramType"
@@ -33,7 +35,6 @@ import type {
   BPMNGatewayProps,
   BPMNEventProps,
   ReachabilityGraphMarkingProps,
-  SfcActionRow,
 } from "../types/nodes/NodeProps"
 import type { MessageData } from "@/edges/EdgeProps"
 
@@ -234,6 +235,7 @@ export function convertV3NodeTypeToV4(v3Type: string): string {
     Component: "component",
     ComponentInterface: "componentInterface",
     Subsystem: "componentSubsystem",
+    ComponentSubsystem: "componentSubsystem",
 
     // Deployment Diagram
     DeploymentNode: "deploymentNode",
@@ -396,34 +398,6 @@ function sortedByBoundsY(elements: V3UMLElement[]): V3UMLElement[] {
   return elements.sort((a, b) => (a.bounds?.y ?? 0) - (b.bounds?.y ?? 0))
 }
 
-// The v3 SFC editor stored the two cells as JSON in each child row's name.
-function importActionRow(row: V3UMLElement): SfcActionRow {
-  let identifier = ""
-  let name = row.name ?? ""
-  try {
-    const cells: unknown = JSON.parse(name)
-    if (
-      Array.isArray(cells) &&
-      cells.length === 2 &&
-      typeof cells[0] === "string" &&
-      typeof cells[1] === "string"
-    ) {
-      identifier = cells[0]
-      name = cells[1]
-    }
-  } catch {
-    // Preserve unstructured labels verbatim.
-  }
-  return {
-    id: row.id,
-    identifier,
-    name,
-    ...(row.fillColor && { fillColor: row.fillColor }),
-    ...(row.strokeColor && { strokeColor: row.strokeColor }),
-    ...(row.textColor && { textColor: row.textColor }),
-  }
-}
-
 /**
  * Convert V3 node data to V4 node data format
  */
@@ -584,6 +558,7 @@ function convertV3NodeDataToV4(
       return componentData
     }
 
+    case "Subsystem":
     case "ComponentSubsystem": {
       const subsystemData: ComponentSubsystemNodeProps = {
         ...baseData,
@@ -609,16 +584,8 @@ function convertV3NodeDataToV4(
       return deploymentComponentData
     }
 
-    case "SfcActionTable": {
-      const rows = Object.values(allElements).filter(
-        (child) =>
-          child.owner === element.id && child.type === "SfcActionTableRow"
-      )
-      return {
-        ...baseData,
-        actionRows: sortedByBoundsY(rows).map(importActionRow),
-      }
-    }
+    case "SfcActionTable":
+      return { ...baseData, actionRows: [] }
 
     case "PetriNetPlace": {
       let capacity: number | "Infinity" = "Infinity"
@@ -736,6 +703,12 @@ export function convertV3MessagesToV4(
   const values: unknown[] = Array.isArray(messages)
     ? messages
     : Object.values(messages)
+  // Reserve explicit IDs first, including entries later in a mixed array.
+  const ids = new Set<string>()
+  for (const m of values) {
+    if (m && typeof m === "object" && "id" in m && typeof m.id === "string")
+      ids.add(m.id)
+  }
   const result: MessageData[] = []
   for (const [index, m] of values.entries()) {
     if (
@@ -745,10 +718,13 @@ export function convertV3MessagesToV4(
       (m.direction !== "source" && m.direction !== "target")
     )
       continue
-    const id =
-      "id" in m && typeof m.id === "string" && m.id
-        ? m.id
-        : `${relationshipId}-message-${index}`
+    let id = "id" in m && typeof m.id === "string" ? m.id : ""
+    if (!id) {
+      const prefix = `${relationshipId}-message-${index}`
+      id = prefix
+      for (let suffix = 1; ids.has(id); suffix++) id = `${prefix}-${suffix}`
+      ids.add(id)
+    }
     if ("text" in m && typeof m.text === "string") {
       result.push({ id, text: m.text, direction: m.direction })
     } else if ("name" in m && typeof m.name === "string") {
@@ -833,7 +809,10 @@ function convertV3RelationshipToV4Edge(
     sourceHandle: convertV3HandleToV4(relationship.source.direction || ""),
     targetHandle: convertV3HandleToV4(relationship.target.direction || ""),
     data: {
-      label: relationship.name || "",
+      label:
+        relationship.type === "SfcTransition"
+          ? importTransitionLabel(relationship.name || "")
+          : relationship.name || "",
       sourceMultiplicity: relationship.source.multiplicity || "",
       targetMultiplicity: relationship.target.multiplicity || "",
       sourceRole: relationship.source.role || "",
@@ -895,7 +874,6 @@ export function convertV3ToV4(v3Data: V3DiagramFormat | V3UMLModel): UMLModel {
           "ClassMethod",
           "ObjectAttribute",
           "ObjectMethod",
-          "SfcActionTableRow",
         ].includes(element.type)
     )
     .map((element) => convertV3ElementToV4Node(element, model.elements))
@@ -915,7 +893,7 @@ export function convertV3ToV4(v3Data: V3DiagramFormat | V3UMLModel): UMLModel {
     })
   }
 
-  return {
+  return normalizeLegacyDrawing({
     version: CURRENT_MODEL_VERSION,
     id,
     title,
@@ -940,7 +918,7 @@ export function convertV3ToV4(v3Data: V3DiagramFormat | V3UMLModel): UMLModel {
             ),
           }
         : undefined,
-  }
+  })
 }
 
 /**
@@ -1153,6 +1131,7 @@ function repairImportedEdges(model: UMLModel) {
  * files are repaired on load rather than gated behind a version check.
  */
 export function normalizeModel(model: UMLModel): UMLModel {
+  normalizeLegacyDrawing(model)
   repairImportedEdges(model)
   return stripRuntimeInteractionState(
     normalizeElementTags(
