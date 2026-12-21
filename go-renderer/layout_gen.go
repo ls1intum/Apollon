@@ -2,36 +2,179 @@
 package diagram
 
 const (
-	headerHeight     = 40
-	stereotypeHeight = 50
-	attributeHeight  = 30
-	methodHeight     = 30
-	padding          = 10
-	edgeStroke       = 2
-	handleSnap       = 5
-	arcLength        = 28
-	fontSize         = 16
-	snap             = 5
-	extension        = 10
-	loopStub         = 30
-	bridgeWidth      = 16
-	bridgeHeight     = 10
-	bendCells        = 8
-	crossingCost     = 400
-	overlapRate      = 25
-	cornerDistance   = 15
-	cornerCost       = 600
-	softRate         = 50
-	hugRate          = 8
-	crowdRate        = 3
-	sideChange       = 7
-	portDisplacement = 3
+	fontSize                     = 16
+	headerHeight                 = 40
+	stereotypeHeight             = 50
+	attributeHeight              = 30
+	methodHeight                 = 30
+	padding                      = 10
+	nodeStroke                   = 2
+	edgeStroke                   = 2
+	iconStroke                   = 1.5
+	stereotypeLineHeight         = 15
+	stereotypeNameGap            = 4
+	markerSize                   = 18
+	bpmnMarkerSize               = 11
+	rhombusSize                  = 24
+	rhombusHeightFactor          = 0.618
+	nameLineHeight               = 19
+	socketArcDegrees             = 165
+	quarterSocketArcDegrees      = 85
+	threeQuarterSocketArcDegrees = 265
+	handleSnap                   = 5
+	arcLength                    = 28
+	packageTabHeight             = 10
+	snap                         = 5
+	extension                    = 10
+	loopStub                     = 30
+	bridgeWidth                  = 16
+	bridgeHeight                 = 10
+	labelGap                     = 14
+	labelLineHeight              = 14
+	labelHalfExtent              = 40
+	interfaceSize                = 30
+	interfaceStroke              = 2
+	socketGap                    = 4
+	interfaceRadius              = interfaceSize / 2.0
+	minStubLength                = snap
+	nodeClearance                = 5 * snap
+	minNodeClearance             = 2 * snap
+	corridorPad                  = 2*loopStub + nodeClearance
+	labelClearance               = 5
+	maxArmSamples                = 20
+	maxRouterCells               = 40_000
+	maxRouterExpansions          = 60_000
+	bendCells                    = 8
+	crossingCost                 = 400
+	overlapRate                  = 25
+	cornerDistance               = 15
+	cornerCost                   = 600
+	softRate                     = 50
+	hugRate                      = 8
+	crowdRate                    = 3
+	crowdCells                   = 2
+	clearanceRate                = 1
+	channelTieBreak              = 0.000001
+	sideChange                   = 7
+	portDisplacement             = 3
+)
+
+// UMLDiagramType from types/DiagramType.ts.
+const (
+	diagramClassDiagram         string = "ClassDiagram"
+	diagramObjectDiagram        string = "ObjectDiagram"
+	diagramActivityDiagram      string = "ActivityDiagram"
+	diagramUseCaseDiagram       string = "UseCaseDiagram"
+	diagramCommunicationDiagram string = "CommunicationDiagram"
+	diagramComponentDiagram     string = "ComponentDiagram"
+	diagramDeploymentDiagram    string = "DeploymentDiagram"
+	diagramPetriNet             string = "PetriNet"
+	diagramReachabilityGraph    string = "ReachabilityGraph"
+	diagramSyntaxTree           string = "SyntaxTree"
+	diagramFlowchart            string = "Flowchart"
+	diagramBPMN                 string = "BPMN"
+	diagramSfc                  string = "Sfc"
+)
+
+// DiagramNodeTypeRecord from modelElementTypes.ts.
+const (
+	nodePackage                    string = "package"
+	nodeClass                      string = "class"
+	nodeObjectName                 string = "objectName"
+	nodeCommunicationObjectName    string = "communicationObjectName"
+	nodeColorDescription           string = "colorDescription"
+	nodeTitleAndDesctiption        string = "titleAndDesctiption"
+	nodeActivity                   string = "activity"
+	nodeActivityInitialNode        string = "activityInitialNode"
+	nodeActivityFinalNode          string = "activityFinalNode"
+	nodeActivityActionNode         string = "activityActionNode"
+	nodeActivityObjectNode         string = "activityObjectNode"
+	nodeActivityMergeNode          string = "activityMergeNode"
+	nodeActivityForkNode           string = "activityForkNode"
+	nodeActivityForkNodeHorizontal string = "activityForkNodeHorizontal"
+	nodeActivitySwimlane           string = "activitySwimlane"
+	nodeUseCase                    string = "useCase"
+	nodeUseCaseActor               string = "useCaseActor"
+	nodeUseCaseSystem              string = "useCaseSystem"
+	nodeComponent                  string = "component"
+	nodeComponentInterface         string = "componentInterface"
+	nodeComponentSubsystem         string = "componentSubsystem"
+	nodeDeploymentNode             string = "deploymentNode"
+	nodeDeploymentComponent        string = "deploymentComponent"
+	nodeDeploymentArtifact         string = "deploymentArtifact"
+	nodeDeploymentInterface        string = "deploymentInterface"
+	nodeFlowchartTerminal          string = "flowchartTerminal"
+	nodeFlowchartProcess           string = "flowchartProcess"
+	nodeFlowchartDecision          string = "flowchartDecision"
+	nodeFlowchartInputOutput       string = "flowchartInputOutput"
+	nodeFlowchartFunctionCall      string = "flowchartFunctionCall"
+	nodeSyntaxTreeTerminal         string = "syntaxTreeTerminal"
+	nodeSyntaxTreeNonterminal      string = "syntaxTreeNonterminal"
+	nodePetriNetTransition         string = "petriNetTransition"
+	nodePetriNetPlace              string = "petriNetPlace"
+	nodeBpmnTask                   string = "bpmnTask"
+	nodeBpmnStartEvent             string = "bpmnStartEvent"
+	nodeBpmnIntermediateEvent      string = "bpmnIntermediateEvent"
+	nodeBpmnEndEvent               string = "bpmnEndEvent"
+	nodeBpmnGateway                string = "bpmnGateway"
+	nodeBpmnSubprocess             string = "bpmnSubprocess"
+	nodeBpmnTransaction            string = "bpmnTransaction"
+	nodeBpmnCallActivity           string = "bpmnCallActivity"
+	nodeBpmnAnnotation             string = "bpmnAnnotation"
+	nodeBpmnDataObject             string = "bpmnDataObject"
+	nodeBpmnDataStore              string = "bpmnDataStore"
+	nodeBpmnPool                   string = "bpmnPool"
+	nodeBpmnGroup                  string = "bpmnGroup"
+	nodeReachabilityGraphMarking   string = "reachabilityGraphMarking"
+	nodeSfcStart                   string = "sfcStart"
+	nodeSfcStep                    string = "sfcStep"
+	nodeSfcActionTable             string = "sfcActionTable"
+	nodeSfcTransitionBranch        string = "sfcTransitionBranch"
+	nodeSfcJump                    string = "sfcJump"
+)
+
+// DiagramEdgeTypeRecord from modelElementTypes.ts.
+const (
+	edgeClassAggregation                        string = "ClassAggregation"
+	edgeClassInheritance                        string = "ClassInheritance"
+	edgeClassRealization                        string = "ClassRealization"
+	edgeClassComposition                        string = "ClassComposition"
+	edgeClassBidirectional                      string = "ClassBidirectional"
+	edgeClassUnidirectional                     string = "ClassUnidirectional"
+	edgeClassDependency                         string = "ClassDependency"
+	edgeActivityControlFlow                     string = "ActivityControlFlow"
+	edgeObjectLink                              string = "ObjectLink"
+	edgeFlowChartFlowline                       string = "FlowChartFlowline"
+	edgeSyntaxTreeLink                          string = "SyntaxTreeLink"
+	edgeCommunicationLink                       string = "CommunicationLink"
+	edgePetriNetArc                             string = "PetriNetArc"
+	edgeUseCaseAssociation                      string = "UseCaseAssociation"
+	edgeUseCaseInclude                          string = "UseCaseInclude"
+	edgeUseCaseExtend                           string = "UseCaseExtend"
+	edgeUseCaseGeneralization                   string = "UseCaseGeneralization"
+	edgeComponentDependency                     string = "ComponentDependency"
+	edgeComponentProvidedInterface              string = "ComponentProvidedInterface"
+	edgeComponentRequiredInterface              string = "ComponentRequiredInterface"
+	edgeComponentRequiredThreeQuarterInterface  string = "ComponentRequiredThreeQuarterInterface"
+	edgeComponentRequiredQuarterInterface       string = "ComponentRequiredQuarterInterface"
+	edgeDeploymentAssociation                   string = "DeploymentAssociation"
+	edgeDeploymentDependency                    string = "DeploymentDependency"
+	edgeDeploymentProvidedInterface             string = "DeploymentProvidedInterface"
+	edgeDeploymentRequiredInterface             string = "DeploymentRequiredInterface"
+	edgeDeploymentRequiredThreeQuarterInterface string = "DeploymentRequiredThreeQuarterInterface"
+	edgeDeploymentRequiredQuarterInterface      string = "DeploymentRequiredQuarterInterface"
+	edgeSfcDiagramEdge                          string = "SfcDiagramEdge"
+	edgeReachabilityGraphArc                    string = "ReachabilityGraphArc"
+	edgeBPMNSequenceFlow                        string = "BPMNSequenceFlow"
+	edgeBPMNMessageFlow                         string = "BPMNMessageFlow"
+	edgeBPMNAssociationFlow                     string = "BPMNAssociationFlow"
+	edgeBPMNDataAssociationFlow                 string = "BPMNDataAssociationFlow"
 )
 
 // Containers allow nested nodes and act as soft routing obstacles.
 func frame(kind string) bool {
 	switch kind {
-	case "package", "activity", "activitySwimlane", "useCaseSystem", "componentSubsystem", "deploymentNode", "deploymentComponent", "bpmnPool", "bpmnGroup", "bpmnSubprocess", "bpmnTransaction", "bpmnCallActivity":
+	case nodePackage, nodeActivity, nodeActivitySwimlane, nodeUseCaseSystem, nodeComponentSubsystem, nodeDeploymentNode, nodeDeploymentComponent, nodeBpmnPool, nodeBpmnGroup, nodeBpmnSubprocess, nodeBpmnTransaction, nodeBpmnCallActivity:
 		return true
 	}
 	return false
