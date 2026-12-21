@@ -83,7 +83,6 @@ export const getSVG = (
 
   const SVG_NS = "http://www.w3.org/2000/svg"
   const mainSVG = document.createElementNS(SVG_NS, "svg")
-  mainSVG.setAttribute("xmlns", "http://www.w3.org/2000/svg")
   const styleEl = document.createElementNS(SVG_NS, "style")
   // In web mode, keep CSS variables unresolved so the host app theme can drive
   // light/dark colors. Compat mode resolves variables to static values below.
@@ -219,7 +218,9 @@ export const getSVG = (
     replaceTextDecorationWithManualUnderline(mainSVG, underlined)
   }
 
-  return mainSVG.outerHTML
+  // HTML serialization can introduce named entities such as &nbsp; that
+  // standalone XML readers cannot resolve. The serializer adds the namespace.
+  return new XMLSerializer().serializeToString(mainSVG)
 }
 
 // Browser baseline shift (em) per `dominant-baseline` value, measured against
@@ -649,6 +650,19 @@ function getEdgeBoundsFromDOM(container: HTMLElement): Rect | undefined {
   minY -= strokeExpansion
   maxX += strokeExpansion
   maxY += strokeExpansion
+
+  // SFC bars are much thicker than paths. Apply their stroke only locally.
+  for (const bar of container.querySelectorAll("line[data-sfc-crossbar]")) {
+    const pad = Number(bar.getAttribute("stroke-width")) / 2
+    for (const end of ["1", "2"]) {
+      const x = Number(bar.getAttribute("x" + end))
+      const y = Number(bar.getAttribute("y" + end))
+      minX = Math.min(minX, x - pad)
+      maxX = Math.max(maxX, x + pad)
+      minY = Math.min(minY, y - pad)
+      maxY = Math.max(maxY, y + pad)
+    }
+  }
 
   return {
     x: minX,

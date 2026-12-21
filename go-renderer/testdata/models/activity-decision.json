@@ -1,0 +1,86 @@
+{
+  "id": "example-activity-decision",
+  "version": "4.2.0",
+  "title": "Activity Decision",
+  "type": "ActivityDiagram",
+  "nodes": [
+    {
+      "id": "n0",
+      "type": "activityMergeNode",
+      "width": 150,
+      "height": 100,
+      "position": {
+        "x": 10,
+        "y": 100
+      },
+      "measured": {
+        "width": 150,
+        "height": 100
+      },
+      "data": {
+        "name": "Valid?"
+      }
+    },
+    {
+      "id": "n1",
+      "type": "activityActionNode",
+      "width": 140,
+      "height": 60,
+      "position": {
+        "x": 330,
+        "y": 120
+      },
+      "measured": {
+        "width": 140,
+        "height": 60
+      },
+      "data": {
+        "name": "Approve"
+      }
+    },
+    {
+      "id": "n2",
+      "type": "activityActionNode",
+      "width": 140,
+      "height": 60,
+      "position": {
+        "x": 15,
+        "y": 370
+      },
+      "measured": {
+        "width": 140,
+        "height": 60
+      },
+      "data": {
+        "name": "Reject"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "r0",
+      "type": "ActivityControlFlow",
+      "source": "n0",
+      "target": "n1",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": [],
+        "label": "[yes]"
+      }
+    },
+    {
+      "id": "r1",
+      "type": "ActivityControlFlow",
+      "source": "n0",
+      "target": "n2",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "data": {
+        "points": [],
+        "label": "[no]"
+      }
+    }
+  ],
+  "assessments": {}
+}

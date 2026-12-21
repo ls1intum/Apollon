@@ -1,0 +1,112 @@
+{
+  "id": "diamond-merge",
+  "version": "4.2.0",
+  "title": "diamond-merge",
+  "type": "ActivityDiagram",
+  "nodes": [
+    {
+      "id": "0",
+      "type": "activityMergeNode",
+      "width": 150,
+      "height": 100,
+      "measured": {
+        "width": 150,
+        "height": 100
+      },
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "name": "WWWWWW\nWWWWWW\nWWWWWW"
+      }
+    },
+    {
+      "id": "1",
+      "type": "activityMergeNode",
+      "width": 150,
+      "height": 100,
+      "measured": {
+        "width": 150,
+        "height": 100
+      },
+      "position": {
+        "x": 200,
+        "y": 0
+      },
+      "data": {
+        "name": "Please choose a branch"
+      }
+    },
+    {
+      "id": "2",
+      "type": "activityMergeNode",
+      "width": 150,
+      "height": 100,
+      "measured": {
+        "width": 150,
+        "height": 100
+      },
+      "position": {
+        "x": 400,
+        "y": 0
+      },
+      "data": {
+        "name": "Continue with the next step?"
+      }
+    },
+    {
+      "id": "3",
+      "type": "activityMergeNode",
+      "width": 150,
+      "height": 100,
+      "measured": {
+        "width": 150,
+        "height": 100
+      },
+      "position": {
+        "x": 0,
+        "y": 180
+      },
+      "data": {
+        "name": "VeryLongDecisionLabel"
+      }
+    },
+    {
+      "id": "4",
+      "type": "activityMergeNode",
+      "width": 150,
+      "height": 100,
+      "measured": {
+        "width": 150,
+        "height": 100
+      },
+      "position": {
+        "x": 200,
+        "y": 180
+      },
+      "data": {
+        "name": "Ready?"
+      }
+    },
+    {
+      "id": "5",
+      "type": "activityMergeNode",
+      "width": 150,
+      "height": 100,
+      "measured": {
+        "width": 150,
+        "height": 100
+      },
+      "position": {
+        "x": 400,
+        "y": 180
+      },
+      "data": {
+        "name": "Has valid\naddress?"
+      }
+    }
+  ],
+  "edges": [],
+  "assessments": {}
+}

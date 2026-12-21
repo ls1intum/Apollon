@@ -7,34 +7,8 @@ import { useMemo } from "react"
 import { FeedbackDropzone } from "@/components/wrapper/FeedbackDropzone"
 import { AssessmentSelectableWrapper } from "@/components"
 import { getCustomColorsFromDataForEdge } from "@/utils/layoutUtils"
+import { parseSfcCondition } from "../labelTypes/sfcCondition"
 
-function getParsedEdgeData(data: unknown): {
-  isNegated: boolean
-  displayName: string
-  showBar: boolean
-} {
-  if (
-    !data ||
-    typeof data !== "object" ||
-    !("label" in data) ||
-    !(data as Record<string, unknown>).label
-  ) {
-    return { isNegated: false, displayName: "", showBar: false }
-  }
-
-  const label = (data as Record<string, unknown>).label as string
-
-  try {
-    const parsed = JSON.parse(label)
-    return {
-      isNegated: parsed.isNegated || false,
-      displayName: parsed.displayName || "",
-      showBar: parsed.showBar !== false, // default to true
-    }
-  } catch {
-    return { isNegated: false, displayName: label, showBar: true }
-  }
-}
 const crossbarLength = 20
 const sfcCenterHandleCollisionRadius = 24
 export const SfcDiagramEdge = ({
@@ -103,7 +77,8 @@ export const SfcDiagramEdge = ({
     allowMidpointDragging,
   })
 
-  const { isNegated, displayName, showBar } = getParsedEdgeData(data)
+  const condition = parseSfcCondition(data?.label)
+  const showBar = condition?.showBar
   const { strokeColor, textColor } = getCustomColorsFromDataForEdge(data)
   const markerKey = `${id}-${markerStart ?? "none"}-${markerEnd ?? "none"}`
 
@@ -160,7 +135,7 @@ export const SfcDiagramEdge = ({
         orientation: "horizontal" as const,
       }
     }
-  }, [edgeData.isMiddlePathHorizontal, annotationAnchor, crossbarLength])
+  }, [edgeData.isMiddlePathHorizontal, annotationAnchor])
 
   return (
     <AssessmentSelectableWrapper elementId={id} asElement="g">
@@ -191,9 +166,10 @@ export const SfcDiagramEdge = ({
         >
           {/* SFC transition crossbar + condition label. Decorative, so it sets
               pointer-events:none and renders above the bend handles. */}
-          <g>
+          <g className="edge-labels">
             {showBar && (
               <line
+                data-sfc-crossbar="true"
                 x1={crossbarCoordinates.x1}
                 y1={crossbarCoordinates.y1}
                 x2={crossbarCoordinates.x2}
@@ -204,7 +180,7 @@ export const SfcDiagramEdge = ({
               />
             )}
 
-            {displayName && (
+            {condition?.displayName && (
               <text
                 fill={textColor}
                 x={labelPosition.x}
@@ -212,10 +188,10 @@ export const SfcDiagramEdge = ({
                 textAnchor={labelPosition.textAnchor}
                 dominantBaseline={labelPosition.dominantBaseline}
                 fontSize="14"
-                textDecoration={isNegated ? "overline" : undefined}
+                textDecoration={condition.isNegated ? "overline" : undefined}
                 pointerEvents="none"
               >
-                {displayName}
+                {condition.displayName}
               </text>
             )}
           </g>

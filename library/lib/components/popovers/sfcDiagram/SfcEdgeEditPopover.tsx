@@ -7,32 +7,16 @@ import { PopoverLayout, PopoverSection } from "../PopoverLayout"
 import { useReactFlow } from "@xyflow/react"
 import { useState, useCallback, useEffect } from "react"
 import { CustomEdgeProps } from "@/edges"
+import {
+  parseSfcCondition,
+  type SfcCondition,
+} from "@/edges/labelTypes/sfcCondition"
 
-interface SfcEdgeData {
-  isNegated: boolean
-  displayName: string
-  showBar: boolean
-}
-
-function parseSfcEdgeLabel(label: string | undefined): SfcEdgeData {
-  if (!label) {
-    return { isNegated: false, displayName: "", showBar: true }
-  }
-
-  try {
-    const parsed = JSON.parse(label)
-    return {
-      isNegated: parsed.isNegated || false,
-      displayName: parsed.displayName || "",
-      showBar: parsed.showBar !== false, // default to true
-    }
-  } catch {
-    return { isNegated: false, displayName: label, showBar: true }
-  }
-}
-
-function serializeSfcEdgeLabel(data: SfcEdgeData): string {
-  return JSON.stringify(data)
+// A new transition starts with its bar enabled once the user enters a name.
+const newCondition: SfcCondition = {
+  isNegated: false,
+  displayName: "",
+  showBar: true,
 }
 
 export const SfcEdgeEditPopover: React.FC<PopoverProps> = ({ elementId }) => {
@@ -40,49 +24,23 @@ export const SfcEdgeEditPopover: React.FC<PopoverProps> = ({ elementId }) => {
   const { updateEdgeData } = useReactFlow()
   const edge = useReactiveEdge(elementId)
 
-  const [edgeData, setEdgeData] = useState<SfcEdgeData>(() =>
-    parseSfcEdgeLabel(edge?.data?.label as string | undefined)
+  const [edgeData, setEdgeData] = useState(
+    () => parseSfcCondition(edge?.data?.label) ?? newCondition
   )
 
   useEffect(() => {
     if (edge) {
-      setEdgeData(parseSfcEdgeLabel(edge.data?.label as string | undefined))
+      setEdgeData(parseSfcCondition(edge.data?.label) ?? newCondition)
     }
   }, [edge])
 
-  const handleDisplayNameChange = useCallback(
-    (value: string) => {
-      const newData = { ...edgeData, displayName: value }
-      setEdgeData(newData)
+  const updateCondition = useCallback(
+    (change: Partial<SfcCondition>) => {
+      const next = { ...edgeData, ...change }
+      setEdgeData(next)
       updateEdgeData(elementId, {
-        label: value ? serializeSfcEdgeLabel(newData) : undefined,
+        label: next.displayName ? JSON.stringify(next) : undefined,
       })
-    },
-    [edgeData, updateEdgeData, elementId]
-  )
-
-  const handleShowBarChange = useCallback(
-    (checked: boolean) => {
-      const newData = { ...edgeData, showBar: checked }
-      setEdgeData(newData)
-      if (edgeData.displayName) {
-        updateEdgeData(elementId, {
-          label: serializeSfcEdgeLabel(newData),
-        })
-      }
-    },
-    [edgeData, updateEdgeData, elementId]
-  )
-
-  const handleIsNegatedChange = useCallback(
-    (checked: boolean) => {
-      const newData = { ...edgeData, isNegated: checked }
-      setEdgeData(newData)
-      if (edgeData.displayName) {
-        updateEdgeData(elementId, {
-          label: serializeSfcEdgeLabel(newData),
-        })
-      }
     },
     [edgeData, updateEdgeData, elementId]
   )
@@ -104,7 +62,7 @@ export const SfcEdgeEditPopover: React.FC<PopoverProps> = ({ elementId }) => {
       <PopoverSection title={t.condition} divider>
         <TextField
           value={edgeData.displayName}
-          onChange={(e) => handleDisplayNameChange(e.target.value)}
+          onChange={(e) => updateCondition({ displayName: e.target.value })}
           placeholder={t.condition}
           fullWidth
         />
@@ -113,13 +71,13 @@ export const SfcEdgeEditPopover: React.FC<PopoverProps> = ({ elementId }) => {
           <>
             <Checkbox
               checked={edgeData.showBar}
-              onCheckedChange={handleShowBarChange}
+              onCheckedChange={(showBar) => updateCondition({ showBar })}
               label={t.showCrossbar}
             />
 
             <Checkbox
               checked={edgeData.isNegated}
-              onCheckedChange={handleIsNegatedChange}
+              onCheckedChange={(isNegated) => updateCondition({ isNegated })}
               label={t.negatedCondition}
             />
           </>

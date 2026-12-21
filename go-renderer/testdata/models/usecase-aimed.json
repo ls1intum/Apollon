@@ -1,0 +1,64 @@
+{
+  "id": "example-usecase-aimed",
+  "version": "4.2.0",
+  "title": "Usecase Aimed",
+  "type": "UseCaseDiagram",
+  "nodes": [
+    {
+      "id": "n0",
+      "type": "useCaseActor",
+      "width": 120,
+      "height": 150,
+      "position": {
+        "x": -200,
+        "y": 0
+      },
+      "measured": {
+        "width": 120,
+        "height": 150
+      },
+      "data": {
+        "name": "Driver"
+      }
+    },
+    {
+      "id": "n1",
+      "type": "useCase",
+      "width": 160,
+      "height": 100,
+      "position": {
+        "x": 170,
+        "y": 170
+      },
+      "measured": {
+        "width": 160,
+        "height": 100
+      },
+      "data": {
+        "name": "Park"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "r0",
+      "type": "UseCaseAssociation",
+      "source": "n0",
+      "target": "n1",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": [],
+        "sourceAnchor": {
+          "side": "right",
+          "ratio": 0.75
+        },
+        "targetAnchor": {
+          "side": "left",
+          "ratio": 0.25
+        }
+      }
+    }
+  ],
+  "assessments": {}
+}

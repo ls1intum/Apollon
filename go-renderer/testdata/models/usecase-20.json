@@ -1,0 +1,307 @@
+{
+  "id": "example-usecase-20",
+  "version": "4.2.0",
+  "title": "Usecase 20",
+  "type": "UseCaseDiagram",
+  "nodes": [
+    {
+      "id": "n0",
+      "type": "useCaseSystem",
+      "width": 960,
+      "height": 790,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "measured": {
+        "width": 960,
+        "height": 790
+      },
+      "data": {
+        "name": "Shop"
+      }
+    },
+    {
+      "id": "n1",
+      "type": "useCase",
+      "width": 160,
+      "height": 100,
+      "position": {
+        "x": 65,
+        "y": 65
+      },
+      "measured": {
+        "width": 160,
+        "height": 100
+      },
+      "data": {
+        "name": "Browse 1"
+      },
+      "parentId": "n0"
+    },
+    {
+      "id": "n2",
+      "type": "useCase",
+      "width": 160,
+      "height": 100,
+      "position": {
+        "x": 395,
+        "y": 65
+      },
+      "measured": {
+        "width": 160,
+        "height": 100
+      },
+      "data": {
+        "name": "Select 2"
+      },
+      "parentId": "n0"
+    },
+    {
+      "id": "n3",
+      "type": "useCase",
+      "width": 160,
+      "height": 100,
+      "position": {
+        "x": 725,
+        "y": 65
+      },
+      "measured": {
+        "width": 160,
+        "height": 100
+      },
+      "data": {
+        "name": "Checkout 3"
+      },
+      "parentId": "n0"
+    },
+    {
+      "id": "n4",
+      "type": "useCase",
+      "width": 160,
+      "height": 100,
+      "position": {
+        "x": 725,
+        "y": 245
+      },
+      "measured": {
+        "width": 160,
+        "height": 100
+      },
+      "data": {
+        "name": "Ship 4"
+      },
+      "parentId": "n0"
+    },
+    {
+      "id": "n5",
+      "type": "useCase",
+      "width": 160,
+      "height": 100,
+      "position": {
+        "x": 395,
+        "y": 245
+      },
+      "measured": {
+        "width": 160,
+        "height": 100
+      },
+      "data": {
+        "name": "Return 5"
+      },
+      "parentId": "n0"
+    },
+    {
+      "id": "n6",
+      "type": "useCase",
+      "width": 160,
+      "height": 100,
+      "position": {
+        "x": 65,
+        "y": 245
+      },
+      "measured": {
+        "width": 160,
+        "height": 100
+      },
+      "data": {
+        "name": "Browse 6"
+      },
+      "parentId": "n0"
+    },
+    {
+      "id": "n7",
+      "type": "useCase",
+      "width": 160,
+      "height": 100,
+      "position": {
+        "x": 65,
+        "y": 425
+      },
+      "measured": {
+        "width": 160,
+        "height": 100
+      },
+      "data": {
+        "name": "Select 7"
+      },
+      "parentId": "n0"
+    },
+    {
+      "id": "n8",
+      "type": "useCase",
+      "width": 160,
+      "height": 100,
+      "position": {
+        "x": 395,
+        "y": 425
+      },
+      "measured": {
+        "width": 160,
+        "height": 100
+      },
+      "data": {
+        "name": "Checkout 8"
+      },
+      "parentId": "n0"
+    },
+    {
+      "id": "n9",
+      "type": "useCase",
+      "width": 160,
+      "height": 100,
+      "position": {
+        "x": 725,
+        "y": 425
+      },
+      "measured": {
+        "width": 160,
+        "height": 100
+      },
+      "data": {
+        "name": "Ship 9"
+      },
+      "parentId": "n0"
+    },
+    {
+      "id": "n10",
+      "type": "useCase",
+      "width": 160,
+      "height": 100,
+      "position": {
+        "x": 725,
+        "y": 605
+      },
+      "measured": {
+        "width": 160,
+        "height": 100
+      },
+      "data": {
+        "name": "Return 10"
+      },
+      "parentId": "n0"
+    }
+  ],
+  "edges": [
+    {
+      "id": "r0",
+      "type": "UseCaseExtend",
+      "source": "n1",
+      "target": "n2",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r1",
+      "type": "UseCaseExtend",
+      "source": "n2",
+      "target": "n3",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r2",
+      "type": "UseCaseInclude",
+      "source": "n3",
+      "target": "n4",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r3",
+      "type": "UseCaseExtend",
+      "source": "n4",
+      "target": "n5",
+      "sourceHandle": "left",
+      "targetHandle": "right",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r4",
+      "type": "UseCaseExtend",
+      "source": "n5",
+      "target": "n6",
+      "sourceHandle": "left",
+      "targetHandle": "right",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r5",
+      "type": "UseCaseInclude",
+      "source": "n6",
+      "target": "n7",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r6",
+      "type": "UseCaseExtend",
+      "source": "n7",
+      "target": "n8",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r7",
+      "type": "UseCaseExtend",
+      "source": "n8",
+      "target": "n9",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r8",
+      "type": "UseCaseInclude",
+      "source": "n9",
+      "target": "n10",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "data": {
+        "points": []
+      }
+    }
+  ],
+  "assessments": {}
+}

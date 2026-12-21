@@ -1,0 +1,46 @@
+{
+  "id": "deployment-component-nested",
+  "version": "4.2.0",
+  "title": "deployment-component-nested",
+  "type": "DeploymentDiagram",
+  "nodes": [
+    {
+      "id": "container",
+      "type": "deploymentComponent",
+      "position": {
+        "x": 80,
+        "y": 40
+      },
+      "width": 360,
+      "height": 240,
+      "measured": {
+        "width": 360,
+        "height": 240
+      },
+      "data": {
+        "name": "Service",
+        "isComponentHeaderShown": false
+      }
+    },
+    {
+      "id": "child",
+      "type": "deploymentArtifact",
+      "position": {
+        "x": 80,
+        "y": 155
+      },
+      "width": 200,
+      "height": 60,
+      "measured": {
+        "width": 200,
+        "height": 60
+      },
+      "data": {
+        "name": "config.xml"
+      },
+      "parentId": "container"
+    }
+  ],
+  "edges": [],
+  "assessments": {}
+}

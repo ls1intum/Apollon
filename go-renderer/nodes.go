@@ -1,0 +1,267 @@
+// Package diagram resolves nested node positions and sizes class compartments from their contents.
+package diagram
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+)
+
+// Resolve the editor palette to literal hex. No other CSS is allowed.
+func paint(s, fallback string) string {
+	if s == "" {
+		return fallback
+	}
+	if s[0] != '#' {
+		return editorSwatches[s]
+	}
+	if (len(s) != 4 && len(s) != 7) || strings.Trim(s[1:], "0123456789abcdefABCDEF") != "" {
+		return ""
+	}
+	return s
+}
+
+func (c node) bounds() (box, error) {
+	if c.metrics == nil {
+		c.metrics = &typography{}
+	}
+	b := box{c.Position.X, c.Position.Y, c.Width, c.Height}
+	if c.ID == "" || b.w < 2 || b.h <= 0 || b.w > 20000 || b.h > 20000 || math.Abs(b.x) > 1e6 || math.Abs(b.y) > 1e6 {
+		return box{}, errors.New("invalid node geometry")
+	}
+
+	if paint(c.Data.StrokeColor, "#000") == "" || paint(c.Data.FillColor, "#fff") == "" || paint(c.Data.TextColor, "#000") == "" {
+		return box{}, errors.New("invalid node color")
+	}
+	def, ok := nodeDefinitions[c.Type]
+	if !ok {
+		return box{}, fmt.Errorf("unsupported node %q", c.Type)
+	}
+	return def.measure(c, b)
+}
+
+func measureClass(c node, b box) (box, error) {
+	d := c.Data
+	b.h = c.header() + attributeHeight*float64(len(d.Attributes)) + methodHeight*float64(len(d.Methods))
+	style := face(c.Type == nodeClass && d.IsAbstract)
+	widest := c.metrics.width(d.Name, style)
+	if d.Stereotype != "" {
+		widest = max(widest, c.metrics.width("«"+d.Stereotype+"»", "normal"))
+	}
+	for section, rows := range [][]member{d.Attributes, d.Methods} {
+		for _, m := range rows {
+			if paint(m.FillColor, "#ffffff") == "" || paint(m.TextColor, "#000000") == "" {
+				return box{}, fmt.Errorf("invalid color on member %q", m.ID)
+			}
+			// The editor sizes attributes using regular advances, even
+			// when their SVG rows are italic. Only class methods opt in.
+			italic := c.Type == nodeClass && section == 1 && m.IsAbstract
+			widest = max(widest, c.metrics.width(m.Name, face(italic)))
+		}
+	}
+	b.w = max(b.w, extension*math.Ceil((widest+2*padding)/extension))
+
+	return b, nil
+}
+
+func measureTable(c node, b box) (box, error) {
+	d := c.Data
+	for _, row := range d.ActionRows {
+		if paint(row.FillColor, "#fff") == "" || paint(row.StrokeColor, "#000") == "" || paint(row.TextColor, "#000") == "" {
+			return box{}, errors.New("invalid action row color")
+		}
+	}
+	b.h = 30 * float64(max(1, len(d.ActionRows)))
+
+	return b, nil
+}
+
+func measureJump(c node, b box) (box, error) {
+	d := c.Data
+	b.h = 32
+	b.w = 10*math.Ceil((c.metrics.width(d.Name, "normal")+8+2*padding)/10) + 12
+
+	return b, nil
+}
+
+func measureSymbol(c node, b box) (box, error) {
+	if c.Data.Tokens < 0 {
+		return box{}, errors.New("negative token count")
+	}
+	if b.w < 4 || b.h < 4 {
+		return box{}, errors.New("symbol too small")
+	}
+	return b, nil
+}
+
+func measureBlock(_ node, b box) (box, error) {
+	if b.h < 20 || b.w < 40 {
+		return box{}, errors.New("shape too small")
+	}
+	return b, nil
+}
+
+// Resolve parents independently of serialization order. Model coordinates
+// inside a package are relative to its upper left corner.
+func layout(nodes []node) (map[string]box, error) {
+	index := make(map[string]int, len(nodes))
+	for i, n := range nodes {
+		if _, ok := index[n.ID]; ok {
+			return nil, errors.New("duplicate node")
+		}
+		index[n.ID] = i
+	}
+	boxes := make(map[string]box, len(nodes))
+	active := make([]bool, len(nodes))
+	var place func(int) (box, error)
+	place = func(i int) (box, error) {
+		c := &nodes[i]
+		if b, ok := boxes[c.ID]; ok {
+			return b, nil
+		}
+		if active[i] {
+			return box{}, errors.New("cyclic package hierarchy")
+		}
+		active[i] = true
+		b, err := c.bounds()
+		if err != nil {
+			return box{}, fmt.Errorf("node %q: %w", c.ID, err)
+		}
+		if c.ParentID != "" {
+			j, ok := index[c.ParentID]
+			if !ok || (!frame(nodes[j].Type) && nodes[j].Type != nodeComponent) {
+				return box{}, errors.New("missing or unsupported parent node")
+			}
+			parent, err := place(j)
+			if err != nil {
+				return box{}, err
+			}
+			b.x += parent.x
+			b.y += parent.y
+		}
+		active[i] = false
+		boxes[c.ID] = b
+		return b, nil
+	}
+	for i := range nodes {
+		if _, err := place(i); err != nil {
+			return nil, err
+		}
+	}
+	return boxes, nil
+}
+
+// Keep the editor's paint order for overlapping siblings and their
+// neighbours. Only move a parent forward when its child precedes it.
+func paintOrder(nodes []node) []int {
+	index := make(map[string]int, len(nodes))
+	for i, n := range nodes {
+		index[n.ID] = i
+	}
+	order := make([]int, 0, len(nodes))
+	seen := make([]bool, len(nodes))
+	var add func(int)
+	add = func(i int) {
+		if seen[i] {
+			return
+		}
+		seen[i] = true
+		if parent := nodes[i].ParentID; parent != "" {
+			add(index[parent])
+		}
+		order = append(order, i)
+	}
+	for i := range nodes {
+		add(i)
+	}
+	return order
+}
+
+// Chromium serializes CSS translations with six significant digits.
+func cssPosition(x float64) float64 {
+	if x == math.Trunc(x) {
+		return x
+	}
+	value, _ := strconv.ParseFloat(strconv.FormatFloat(x, 'g', 6, 64), 64)
+	return value
+}
+
+func drawNode(out *drawing, c node, b box) {
+	out.origin = point{b.x, b.y}
+	height := b.h
+	def := nodeDefinitions[c.Type]
+	if def.labelBelow {
+		height += attributeHeight
+	}
+	fmt.Fprintf(out, `<g transform="translate(%g, %g)"><svg width="%g" height="%g" viewBox="0 0 %g %g" overflow="visible">`, b.x, b.y, b.w, height, b.w, height)
+	stroke, fill, ink := paint(c.Data.StrokeColor, "#000000"), paint(c.Data.FillColor, "#ffffff"), paint(c.Data.TextColor, "#000000")
+	def.draw(out, c, b, stroke, fill, ink)
+	out.WriteString("</svg></g>")
+}
+
+func drawPackage(out *drawing, c node, b box, stroke, fill, ink string) {
+	fmt.Fprintf(out, `<rect x="0" y="0" width="40" height="%d" stroke-width="%g" stroke="%s" fill="%s"/><rect x="0" y="%d" width="%g" height="%g" stroke-width="%g" stroke="%s" fill="%s"/>`, packageTabHeight, nodeStroke, stroke, fill, packageTabHeight, b.w, b.h-packageTabHeight, nodeStroke, stroke, fill)
+	c.metrics.rectLabel(c.Data.Name, b.w-24, b.h-packageTabHeight-5-16, "600").draw(out, b.w/2, packageTabHeight+12, ink, topLabel)
+}
+
+func drawColorKey(out *drawing, c node, b box, stroke, fill, ink string) {
+	fmt.Fprintf(out, `<path d="M 0 0 H %g V 15 H %g V %g H 0 Z" stroke-width="%g" stroke="%s" fill="%s"/><path d="M %g 0 v 15 h 15 Z" stroke-width="%g" stroke="%s" fill="%s"/>`, b.w-15, b.w, b.h, nodeStroke, stroke, fill, b.w-15, nodeStroke, stroke, fill)
+	c.metrics.rectLabel(c.Data.Name, b.w-24, b.h-16, "600").draw(out, b.w/2, b.h/2, ink, middleLabel)
+}
+
+func drawUseCase(out *drawing, c node, b box, stroke, fill, ink string) {
+	fmt.Fprintf(out, `<ellipse cx="%g" cy="%g" rx="%g" ry="%g" stroke="%s" fill="%s" stroke-width="%g"/>`, b.w/2, b.h/2, b.w/2, b.h/2, stroke, fill, nodeStroke)
+	c.metrics.measureLabel(c.metrics.ellipseLines(c.Data.Name, b), "600").draw(out, b.w/2, b.h/2, ink, middleLabel)
+}
+
+func drawClass(out *drawing, c node, b box, stroke, fill, ink string) {
+	head := c.header()
+	const inset = nodeStroke / 2
+	fmt.Fprintf(out, `<g data-apollon-element-id="%s"><rect stroke="%s" fill="#ffffff" stroke-width="%g" x="0" y="0" width="%g" height="%g"/><rect x="%g" y="%g" width="%g" height="%g" fill="%s"/>`, esc(c.ID), stroke, nodeStroke, b.w, b.h, inset, inset, b.w-nodeStroke, head-inset, fill)
+	fmt.Fprintf(out, `<text x="%g" y="%g" fill="%s" text-anchor="middle" font-weight="bold" %s font-size="%dpx">`, b.w/2, head/2, ink, font, fontSize)
+	y := head / 2
+	if st := c.Data.Stereotype; st != "" {
+		const size = .85 * fontSize // HeaderSection uses a relative font size of 85%.
+		sy := y - classStereotypeHalfGap
+		out.textBounds("«"+st+"»", b.w/2, sy, size, "middle", "bold", 0)
+		fmt.Fprintf(out, `<tspan x="%g" font-size="%gpx" y="%g">«%s»</tspan>`, b.w/2, size, sy+centralBaselineShiftEm*size, esc(st))
+		y += classStereotypeHalfGap
+	}
+	fmt.Fprintf(out, `<tspan x="%g" font-style="%s" y="%g">%s</tspan></text>`, b.w/2, face(c.Data.IsAbstract), y+nameBaselineShift, esc(c.Data.Name))
+	if c.Type != nodeClass && c.Data.Name != "" {
+		name := c.metrics.measureLabel([]string{c.Data.Name}, "bold")
+		out.includeTextBox(b.w/2, y, name.lines[0].left, name.lines[0].right, fontSize, 0)
+		out.underlineName(name, b.w/2, y, ink)
+	} else {
+		out.textBounds(c.Data.Name, b.w/2, y, fontSize, "middle", "bold", 0)
+	}
+	out.WriteString("</g>")
+	for k, rows := range [][]member{c.Data.Attributes, c.Data.Methods} {
+		if c.Type != nodeClass && len(rows) == 0 {
+			continue
+		}
+		h := []int{attributeHeight, methodHeight}[k]
+		fmt.Fprintf(out, `<line x1="0" x2="%g" y1="%g" y2="%g" stroke="%s" stroke-width="%g"/><g transform="translate(0, %g)">`, b.w, head, head, stroke, nodeStroke, head)
+		for i, m := range rows {
+			out.textBounds(m.Name, padding, head+float64(h*i)+float64(h)/2, fontSize, "start", face(m.IsAbstract), 0)
+			fmt.Fprintf(out, `<g data-apollon-element-id="%s"><rect x="%g" y="%g" width="%g" height="%g" fill="%s"/>`, esc(m.ID), inset, float64(h*i)+inset, b.w-nodeStroke, float64(h)-nodeStroke, paint(m.FillColor, "#ffffff"))
+			fmt.Fprintf(out, `<text x="%d" y="%g" fill="%s" text-anchor="start" font-weight="400" %s font-style="%s" font-size="%dpx">%s</text></g>`, padding, float64(h*i)+float64(h)/2+nameBaselineShift, paint(m.TextColor, "#000000"), font, face(m.IsAbstract), fontSize, esc(m.Name))
+		}
+		out.WriteString("</g>")
+		head += float64(h * len(rows))
+	}
+}
+
+func drawTitle(out *drawing, c node, b box, _, _, _ string) {
+	fmt.Fprintf(out, `<rect x="5" y="5" width="%g" height="%g" stroke="#000000" stroke-width="%g" fill="#ffffff"/><line x1="5" x2="%g" y1="40" y2="40" stroke="#000000" stroke-width="%g"/>`, b.w-10, b.h-10, nodeStroke, b.w-5, nodeStroke)
+	out.text(c.Data.Title, b.w/2, 25, 16, "bold", "middle", "#000000")
+	const descriptionY = 50 + nodeStroke
+	limit := int((b.h - descriptionY - 10) / 18)
+	for i, line := range c.metrics.wrap(c.Data.Description, (b.w-20)*fontSize/14, limit, "normal") {
+		y := descriptionY + 18*float64(i)
+		out.textBounds(line, 10, y+6.3, 14, "start", "normal", 0)
+		fmt.Fprintf(out, `<text x="10" y="%g" font-size="14px" fill="#000000" alignment-baseline="hanging" font-weight="400" %s>%s</text>`, y, font, esc(line))
+	}
+}

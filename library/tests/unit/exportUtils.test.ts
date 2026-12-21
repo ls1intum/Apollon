@@ -1,6 +1,43 @@
 import { describe, it, expect, beforeEach, vi } from "vitest"
 import { __testing, getSVG } from "@/utils/exportUtils"
 
+it("includes the SFC condition bar without inflating the entire connector", () => {
+  const container = document.createElement("div")
+  container.innerHTML = `<div class="react-flow__viewport"><svg>
+    <g class="react-flow__edge">
+      <path class="react-flow__edge-path" d="M 0 30 L 100 30" stroke-width="2" />
+      <g class="edge-labels">
+        <line data-sfc-crossbar="true" x1="50" y1="10" x2="50" y2="50" stroke-width="10" />
+      </g>
+    </g>
+  </svg></div>`
+  const flow = {} as Parameters<typeof __testing.getRenderedDiagramBounds>[0]
+  const clip = __testing.getRenderedDiagramBounds(flow, container)
+  expect(clip).toEqual({ x: -1, y: 5, width: 102, height: 50 })
+  const svg = getSVG(container, clip, { svgMode: "compat" })
+  const doc = new DOMParser().parseFromString(svg, "image/svg+xml")
+  expect(doc.querySelectorAll("line")).toHaveLength(1)
+})
+
+it.each(["web", "compat"] as const)(
+  "exports valid %s XML with nonbreaking spaces in labels",
+  (svgMode) => {
+    const container = document.createElement("div")
+    container.innerHTML = `<div class="react-flow__viewport">
+    <div class="react-flow__node"><svg><text>A&nbsp;B &amp; C</text></svg></div>
+  </div>`
+    const svg = getSVG(
+      container,
+      { x: 0, y: 0, width: 120, height: 60 },
+      { svgMode }
+    )
+    const doc = new DOMParser().parseFromString(svg, "image/svg+xml")
+    expect(doc.querySelector("parsererror")).toBeNull()
+    expect(doc.documentElement.namespaceURI).toBe("http://www.w3.org/2000/svg")
+    expect(doc.querySelector("text")?.textContent).toBe("A\u00a0B & C")
+  }
+)
+
 it("normalizes styled text and cumulative baselines without rescanning the SVG for each step", () => {
   const container = document.createElement("div")
   container.innerHTML = `<div class="react-flow__viewport">

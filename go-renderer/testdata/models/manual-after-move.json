@@ -1,0 +1,77 @@
+{
+  "id": "manual-after-move",
+  "version": "4.2.0",
+  "title": "manual-after-move",
+  "type": "ClassDiagram",
+  "nodes": [
+    {
+      "id": "origin",
+      "type": "class",
+      "width": 160,
+      "height": 40,
+      "measured": {
+        "width": 160,
+        "height": 40
+      },
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "name": "Source",
+        "attributes": [],
+        "methods": []
+      }
+    },
+    {
+      "id": "dest",
+      "type": "class",
+      "width": 160,
+      "height": 40,
+      "measured": {
+        "width": 160,
+        "height": 40
+      },
+      "position": {
+        "x": 400,
+        "y": 200
+      },
+      "data": {
+        "name": "Target",
+        "attributes": [],
+        "methods": []
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "manual",
+      "source": "origin",
+      "target": "dest",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "type": "ClassUnidirectional",
+      "data": {
+        "sourceAnchor": {
+          "side": "right",
+          "ratio": 0.5
+        },
+        "targetAnchor": {
+          "side": "left",
+          "ratio": 0.5
+        },
+        "points": [
+          {
+            "x": 160,
+            "y": 20
+          },
+          {
+            "x": 400,
+            "y": 20
+          }
+        ]
+      }
+    }
+  ],
+  "assessments": {}
+}
