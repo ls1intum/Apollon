@@ -39,6 +39,30 @@ describe("historical editor output", () => {
     }
   )
 
+  it("rejects orphaned lanes and connectors directly to a lane", () => {
+    const { savedPool, populatedPool } = historicalModels()
+    savedPool.nodes.splice(0, 1)
+    expect(() => importDiagram(savedPool)).toThrow(/belong to a pool/)
+    populatedPool.relationships.e = {
+      ...populatedPool.relationships.e,
+      target: { element: "lane", direction: "Left" },
+    }
+    expect(() => importDiagram(populatedPool)).toThrow(/connector endpoint/)
+  })
+
+  it("ignores an envelope revision but requires a supported model version", () => {
+    const { numericEnvelope } = historicalModels()
+    const { version, edges } = importDiagram(numericEnvelope)
+    expect(version).toBe("4.2.0")
+    expect(edges[0].data).toMatchObject({ flowType: 1 })
+    expect(() =>
+      importDiagram({
+        version: "4.2.0",
+        model: { ...numericEnvelope.model, version: 2 },
+      })
+    ).toThrow(/Unsupported diagram format/)
+  })
+
   it("uses the v3 subsystem visibility toggle", () => {
     const { subsystemShown, subsystemHidden } = historicalModels()
     for (const [raw, visible] of [

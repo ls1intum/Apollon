@@ -103,14 +103,14 @@ export function historicalModels() {
     a: { id: "a", type: "SfcStart", name: "Init", bounds: box(20, 0, 160, 70) },
     b: { id: "b", type: "SfcStep", name: "Run", bounds: box(300, 0, 160, 70) },
   }
-  const communication = (messages: unknown) =>
+  const communication = (messages: unknown, extra: object = {}) =>
     saved(
       "CommunicationDiagram",
       [
         v4Node("a", "communicationObjectName", "Sender", 0, 0, 160, 80),
         v4Node("b", "communicationObjectName", "Receiver", 400, 0, 160, 80),
       ],
-      [edge("CommunicationLink", { messages })]
+      [edge("CommunicationLink", { messages, ...extra })]
     )
   return {
     populatedPool: v3(
@@ -186,6 +186,11 @@ export function historicalModels() {
     savedLegend: saved("ClassDiagram", [
       v4Node("key", "colorlegend", "Ready", 10, 10, 160, 60),
     ]),
+    // A caller can version its envelope independently of the enclosed model.
+    numericEnvelope: {
+      version: 2,
+      model: communication([], { flowType: 1 }),
+    },
     mixedMessages: communication([
       { id: "e-message-1", text: "Hi", direction: "source" },
       { name: "Bye", direction: "target" },

@@ -148,7 +148,7 @@ export function convertV2ToV4(v2Data: V2DiagramFormat): UMLModel {
 export function isV2Format(data: any): data is V2DiagramFormat {
   return (
     data &&
-    data.version &&
+    typeof data.version === "string" &&
     data.version.startsWith("2.") &&
     data.size &&
     data.type &&
@@ -956,7 +956,7 @@ export function isV3Format(data: any): data is V3DiagramFormat {
 export function isV4Format(data: any): data is UMLModel {
   return (
     data &&
-    data.version &&
+    typeof data.version === "string" &&
     data.version.startsWith("4.") &&
     Array.isArray(data.nodes) &&
     Array.isArray(data.edges) &&
