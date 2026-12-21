@@ -159,3 +159,14 @@ func TestDescriptionRequiresOneFullLine(t *testing.T) {
 		}
 	}
 }
+
+// getBBox() on central text with the editor's Inter at the given CSS sizes.
+func TestCentralTextBounds(t *testing.T) {
+	for _, tc := range []struct{ size, height float64 }{{12, 15}, {13.6, 16}, {14, 17}, {16, 20}, {18, 21}, {20, 24}} {
+		var d drawing
+		d.includeTextBox(0, 0, -1, 1, tc.size, 0)
+		if d.minY != -tc.height/2 || d.maxY != tc.height/2 {
+			t.Errorf("Inter %gpx spans [%g,%g], want ±%g", tc.size, d.minY, d.maxY, tc.height/2)
+		}
+	}
+}

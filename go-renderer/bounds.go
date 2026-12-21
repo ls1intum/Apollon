@@ -46,15 +46,11 @@ func (out *drawing) textBounds(value string, x, y, size float64, align, style st
 }
 
 func (out *drawing) includeTextBox(x, y, left, right, size, angle float64) {
-	// Inter has a 20px line box at 16px, independent of the editor default.
-	scale := size / 16
+	// Chromium rounds the face metrics independently before centering.
+	halfHeight := (math.Round(interAscentEm*size) + math.Round(interDescentEm*size)) / 2
 	sine, cosine := math.Sincos(angle * math.Pi / 180)
-	ascent, descent := 10*scale, 10*scale
-	if size == 14 {
-		ascent, descent = 9, 8
-	}
 	for _, dx := range []float64{left, right} {
-		for _, dy := range []float64{-ascent, descent} {
+		for _, dy := range []float64{-halfHeight, halfHeight} {
 			p := point{out.origin.X + x + dx*cosine - dy*sine, out.origin.Y + y + dx*sine + dy*cosine}
 			if out.snapText {
 				p = point{grid(p.X), grid(p.Y)}
