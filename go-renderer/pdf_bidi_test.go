@@ -97,3 +97,65 @@ func TestPDFBidiNumberPosition(t *testing.T) {
 		t.Fatal("reference number was not painted")
 	}
 }
+
+// Readers such as PDFKit can use ToUnicode even when ActualText is present.
+// Each cluster must contribute its text once, including when a mark is
+// painted before its base or two letters share the same mark glyph.
+func TestPDFClusterMapping(t *testing.T) {
+	for _, tc := range []struct {
+		font, label, painted string
+	}{
+		{"arabic", "العربية", "ةيبرعلا"},
+		{"devanagari", "हिन्दी परीक्षण", "हिन्दी परीक्षण"},
+		{"devanagari", "बैंक खाता", "बैंक खाता"},
+		{"thai", "สวัสดีค่ะ", "สวัสดีค่ะ"},
+		{"devanagari", "बैंक ब खाता ख", "बैंक ब खाता ख"},
+		{"thai", "ว ค ด สวัสดีค่ะ", "ว ค ด สวัสดีค่ะ"},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			fonts, err := LoadFonts("testdata/fonts/notosans" + tc.font + ".ttf")
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := pdfPage{typography: typography{fonts: fonts}, fonts: make([]*pdfFont, len(fonts.sources))}
+			if err := p.convert([]byte(`<svg viewBox="0 0 360 64"><text x="12" y="32">` + tc.label + `</text></svg>`)); err != nil {
+				t.Fatal(err)
+			}
+			var mapped strings.Builder
+			for _, g := range p.line {
+				mapped.WriteString(p.fonts[g.index].text[g.cid])
+			}
+			if got := mapped.String(); got != tc.painted {
+				t.Errorf("glyph text in paint order %q, want %q", got, tc.painted)
+			}
+			doc, err := p.finish()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if file := verifyPDF(t, doc); file != "" {
+				if got := pdfTool(t, "pdftotext", "-bbox", file, "-"); !strings.Contains(got, tc.label) {
+					t.Errorf("missing logical label in extracted text %q", got)
+				}
+			}
+		})
+	}
+}
+
+func TestPDFGlyphMeanings(t *testing.T) {
+	f := pdfFont{cids: make(map[uint16]uint16), ids: []uint16{0}, text: []string{""}}
+	base, marked, accent := f.cid(12, "क"), f.cid(12, "कि"), f.cid(13, "")
+	if base == marked || f.cid(12, "क") != base || f.cid(12, "कि") != marked || f.cid(13, "") != accent {
+		t.Fatal("expected stable, distinct mappings for the same outline")
+	}
+	cmap := string(f.cmap())
+	if !strings.Contains(cmap, "2 beginbfchar\n<0001> <0915>\n<0002> <0915093F>\nendbfchar") || strings.Contains(cmap, "<0003>") {
+		t.Errorf("unexpected ToUnicode map %s", cmap)
+	}
+	f.ids = make([]uint16, 65535)
+	if f.cid(12, "की") != 0 {
+		t.Fatal("expected CID limit")
+	}
+	if _, err := f.embed(&pdfFile{}); err == nil {
+		t.Fatal("expected font embedding to reject CID overflow")
+	}
+}

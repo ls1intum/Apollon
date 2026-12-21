@@ -45,6 +45,8 @@ Keep a node's fitted lines, font weight and ink extents together in `labelLayout
 
 [Typography](typography.go) owns simple-label eligibility, the generated Inter measurements and the full shaping path. [PDF text](pdf_text.go) uses the same advances and placement rules. Inter takes precedence in both formats, even for spaces next to fallback glyphs. Keep mutable shaping state local to a conversion. Test changes with both formats, including an accented pair, a combining sequence and a right-to-left label. Verify font updates against HarfBuzz and check copied PDF text as well as appearance. The bidi segmenter supplies embedding levels. Reorder runs once per line while retaining the logical rune ranges used for PDF text selection. The pinned go-text revision preserves positioning for accented pairs. Rerun those tests when updating it.
 
+PDF readers can use either the logical label in `ActualText` or the font's `ToUnicode` map when searching and copying. Map each cluster once, even when a mark is painted separately. The same outline can represent different text in different clusters. Preserve those distinctions when assigning character codes and subsetting the font. [PDF text tests](pdf_bidi_test.go) check the glyph mappings, extracted labels and visual placement separately.
+
 ## Quality checks
 
 The [workflow](../.github/workflows/go-renderer.yml) runs the race detector, vet, Staticcheck on both Go modules and a cyclomatic complexity limit of 25 per handwritten production function. It runs these additional checks from `go-renderer` without race instrumentation.

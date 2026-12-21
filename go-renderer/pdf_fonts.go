@@ -52,12 +52,19 @@ func newFontProgram(data []byte, index int) *fontProgram {
 	})}
 }
 
+type glyphText struct {
+	gid  uint16
+	text string
+}
+
 type pdfFont struct {
-	source *tt.SFNT
-	name   string
-	cids   map[uint16]uint16
-	ids    []uint16
-	text   []string
+	source   *tt.SFNT
+	name     string
+	cids     map[uint16]uint16
+	variants map[glyphText]uint16
+	overflow bool
+	ids      []uint16
+	text     []string
 }
 
 func (p *pdfPage) useFont(index int) (*pdfFont, error) {
@@ -84,14 +91,33 @@ func (p *pdfPage) useFont(index int) (*pdfFont, error) {
 	return f, nil
 }
 
-// The subsetter preserves the order of requested glyphs and appends any
-// composite dependencies. The emitted CIDs therefore index the font directly.
+// A CID names a painted glyph and its Unicode meaning. The subsetter
+// preserves request order, so a glyph used with two different clusters
+// can have two CIDs pointing to identical outlines. Keep the common case
+// (one meaning per glyph) on the integer lookup path.
 func (f *pdfFont) cid(gid uint16, text string) uint16 {
-	if id := f.cids[gid]; id != 0 {
-		return id
+	first := f.cids[gid]
+	if first != 0 {
+		if f.text[first] == text {
+			return first
+		}
+		if id := f.variants[glyphText{gid, text}]; id != 0 {
+			return id
+		}
+	}
+	if len(f.ids) >= math.MaxUint16 {
+		f.overflow = true
+		return 0
 	}
 	id := uint16(len(f.ids))
-	f.cids[gid] = id
+	if first == 0 {
+		f.cids[gid] = id
+	} else {
+		if f.variants == nil {
+			f.variants = make(map[glyphText]uint16)
+		}
+		f.variants[glyphText{gid, text}] = id
+	}
 	f.ids = append(f.ids, gid)
 	f.text = append(f.text, text)
 	return id
@@ -129,8 +155,17 @@ begincmap
 <0000> <FFFF>
 endcodespacerange
 `)
-	for start := 1; start < len(f.text); start += 100 {
-		end := min(start+100, len(f.text))
+	// Omit glyphs that only paint part of another character. Each block
+	// maps at most 100 consecutive character codes with nonempty text.
+	for start := 1; start < len(f.text); {
+		if f.text[start] == "" {
+			start++
+			continue
+		}
+		end := start + 1
+		for end < len(f.text) && end-start < 100 && f.text[end] != "" {
+			end++
+		}
 		fmt.Fprintf(&out, "%d beginbfchar\n", end-start)
 		for i := start; i < end; i++ {
 			out.WriteByte('<')
@@ -140,6 +175,7 @@ endcodespacerange
 			out.WriteString(">\n")
 		}
 		out.WriteString("endbfchar\n")
+		start = end
 	}
 	out.WriteString("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend")
 	return out.Bytes()
@@ -152,6 +188,9 @@ func (f *pdfFont) units(value int) int {
 func (f *pdfFont) width(gid uint16) int { return f.units(int(f.source.GlyphAdvance(gid))) }
 
 func (f *pdfFont) embed(file *pdfFile) (int, error) {
+	if f.overflow {
+		return 0, fmt.Errorf("too many glyph mappings for %s", f.name)
+	}
 	subset, err := f.source.Subset(f.ids, tt.SubsetOptions{Tables: tt.KeepPDFTables})
 	if err != nil {
 		return 0, fmt.Errorf("subset %s: %w", f.name, err)

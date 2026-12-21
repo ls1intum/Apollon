@@ -6,6 +6,8 @@ import (
 	"math"
 	"slices"
 	"strconv"
+
+	"github.com/go-text/typesetting/shaping"
 )
 
 func (s svgStyle) face() string {
@@ -92,8 +94,8 @@ func (p *pdfPage) label(s svgStyle, x, y float64, text string) error {
 		p.numbers("re", x, y-s.size, advance*scale, s.size/14)
 		p.WriteString("f\n")
 	}
-	// One cluster can paint several glyphs, or different source strings
-	// can select the same glyph. Preserve the logical label for copying.
+	// Preserve the logical label for copying across multi-glyph and
+	// multi-rune clusters, including mixed-direction text.
 	if p.actualText {
 		p.WriteString("/Span << /ActualText <FEFF")
 		writeUTF16(&p.Buffer, text)
@@ -175,15 +177,22 @@ func (p *pdfPage) shape(text, style string) (float64, error) {
 		if err != nil {
 			return 0, err
 		}
-		for _, g := range output.Glyphs {
+		textAt := 0
+		for i, g := range output.Glyphs {
 			from, to := g.TextIndex(), g.TextIndex()+g.RunesCount()
 			if g.GlyphID == 0 || g.GlyphID > 65535 {
 				return 0, fmt.Errorf("no PDF glyph for %U", runes[from])
 			}
 			gid := uint16(g.GlyphID)
-			cluster := string(runes[from:min(to, from+32)])
+			if i == 0 || output.Glyphs[i-1].TextIndex() != from {
+				textAt = i + clusterBase(output.Glyphs[i:])
+			}
+			var cluster string
+			if i == textAt {
+				cluster = string(runes[from:min(to, from+32)])
+			}
 			cid := f.cid(gid, cluster)
-			if g.GlyphsCount() > 1 || g.RunesCount() > 1 || f.text[cid] != cluster {
+			if g.GlyphsCount() > 1 || g.RunesCount() > 1 {
 				p.actualText = true
 			}
 			p.line = append(p.line, pdfGlyph{index, cid, f.width(gid), pen + float64(g.XOffset)*unit, float64(g.YOffset) * unit})
@@ -191,4 +200,17 @@ func (p *pdfPage) shape(text, style string) (float64, error) {
 		}
 	}
 	return pen, nil
+}
+
+// Some readers use the font's ToUnicode map instead of the label's
+// ActualText. Give a cluster's text to its widest glyph only. A combining
+// mark can precede its base and be shared across different letters.
+func clusterBase(glyphs []shaping.Glyph) int {
+	best := 0
+	for i := 1; i < len(glyphs) && glyphs[i].TextIndex() == glyphs[0].TextIndex(); i++ {
+		if glyphs[i].Advance > glyphs[best].Advance {
+			best = i
+		}
+	}
+	return best
 }
