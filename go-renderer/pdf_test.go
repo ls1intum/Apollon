@@ -3,6 +3,7 @@ package diagram
 import (
 	"bytes"
 	"compress/zlib"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"image/png"
@@ -12,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	tt "github.com/tdewolff/font"
 )
 
 func TestInterMatchesServer(t *testing.T) {
@@ -106,9 +109,7 @@ func TestPDFStylesAndText(t *testing.T) {
 	}
 }
 
-// The subsetter writes the current time into each font's head table.
-// Compare the uncompressed page operators, which include glyph positions,
-// independently of those timestamps and the resulting xref offsets.
+// Read the page operators for geometry and text-position assertions.
 func pageOperators(t *testing.T, doc []byte) []byte {
 	t.Helper()
 	_, stream, ok := bytes.Cut(doc, []byte("\nstream\n"))
@@ -133,12 +134,12 @@ func TestPDFConcurrent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := pageOperators(t, doc)
+	pageOperators(t, doc)
 	for i := range 8 {
 		t.Run(fmt.Sprint(i), func(t *testing.T) {
 			t.Parallel()
 			got, err := RenderPDF(raw)
-			if err != nil || !bytes.Equal(pageOperators(t, got), want) {
+			if err != nil || !bytes.Equal(got, doc) {
 				t.Fatalf("concurrent render: %v", err)
 			}
 		})
@@ -292,5 +293,40 @@ func TestPDFComplexText(t *testing.T) {
 		if !strings.Contains(extracted, text) {
 			t.Fatal("complex text did not round-trip", extracted)
 		}
+	}
+}
+
+func TestSubsetTimestamp(t *testing.T) {
+	data, err := fontFiles.ReadFile("fonts/Inter-Regular.ttf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	font, err := tt.ParseSFNT(data, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	subset, err := font.Subset([]uint16{0, 1, 2}, tt.SubsetOptions{Tables: tt.KeepMinTables})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Exercise two distinct modification dates without sleeping or mocking time.
+	program := subset.Write()
+	source := bytes.Clone(font.Tables["head"])
+	original := bytes.Clone(source)
+	for _, stamp := range []uint64{3200000000, 3300000000} {
+		binary.BigEndian.PutUint64(source[28:], stamp)
+		if err := restoreFontTimestamp(program, source); err != nil {
+			t.Fatal(err)
+		}
+		parsed, err := tt.ParseSFNT(bytes.Clone(program), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if binary.BigEndian.Uint64(parsed.Tables["head"][28:]) != stamp || fontChecksum(program) != 0xb1b0afba {
+			t.Fatal("incorrect head timestamp or file checksum")
+		}
+	}
+	if !bytes.Equal(original, font.Tables["head"]) {
+		t.Fatal("modified shared source")
 	}
 }

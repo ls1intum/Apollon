@@ -4,6 +4,7 @@ package diagram
 import (
 	"bytes"
 	"embed"
+	"encoding/binary"
 	"fmt"
 	"math"
 	"strconv"
@@ -196,6 +197,9 @@ func (f *pdfFont) embed(file *pdfFile) (int, error) {
 		return 0, fmt.Errorf("subset %s: %w", f.name, err)
 	}
 	program := subset.Write()
+	if err := restoreFontTimestamp(program, f.source.Tables["head"]); err != nil {
+		return 0, fmt.Errorf("font metadata for %s: %w", f.name, err)
+	}
 	stream := file.stream(program, "/Length1 "+strconv.Itoa(len(program)))
 	h := f.source.Head
 	asc := f.units(int(f.source.Hhea.Ascender))
@@ -214,4 +218,52 @@ func (f *pdfFont) embed(file *pdfFile) (int, error) {
 	descendant := file.object("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /%s /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor %d 0 R /CIDToGIDMap /Identity /W [0 [%s]] >>", f.name, descriptor, widths.Bytes())
 	unicode := file.stream(f.cmap(), "")
 	return file.object("<< /Type /Font /Subtype /Type0 /BaseFont /%s /Encoding /Identity-H /DescendantFonts [%d 0 R] /ToUnicode %d 0 R >>", f.name, descendant, unicode), nil
+}
+
+// The subsetter stamps each new font with the wall clock, so even identical
+// renderings could differ across a second boundary. Use the source font's
+// modified time. This touches only the private, freshly serialized subset.
+// See the OpenType head and sfnt table directory specifications.
+func restoreFontTimestamp(program, sourceHead []byte) error {
+	const (
+		directory  = 12
+		recordSize = 16
+		modified   = 28
+		timeEnd    = 36
+	)
+	if len(program) < directory || len(program)%4 != 0 || len(sourceHead) < timeEnd {
+		return fmt.Errorf("invalid TrueType header")
+	}
+	be := binary.BigEndian
+	records := int(be.Uint16(program[4:]))
+	if records > (len(program)-directory)/recordSize {
+		return fmt.Errorf("truncated TrueType directory")
+	}
+	for i := range records {
+		entry := program[directory+i*recordSize:]
+		if string(entry[:4]) != "head" {
+			continue
+		}
+		offset, length := int(be.Uint32(entry[8:])), int(be.Uint32(entry[12:]))
+		if offset < directory+records*recordSize || length < timeEnd || offset%4 != 0 || length > len(program)-offset {
+			return fmt.Errorf("invalid head table")
+		}
+		head := program[offset : offset+(length+3)&^3]
+		copy(head[modified:timeEnd], sourceHead[modified:timeEnd])
+		// Both checksums are computed with checkSumAdjustment set to zero.
+		be.PutUint32(head[8:], 0)
+		be.PutUint32(entry[4:], fontChecksum(head))
+		be.PutUint32(head[8:], 0xb1b0afba-fontChecksum(program))
+		return nil
+	}
+	return fmt.Errorf("missing head table")
+}
+
+func fontChecksum(padded []byte) uint32 {
+	var sum uint32
+	for len(padded) >= 4 {
+		sum += binary.BigEndian.Uint32(padded)
+		padded = padded[4:]
+	}
+	return sum
 }
