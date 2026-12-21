@@ -52,7 +52,7 @@ type renderer diagram.Options
 func main() {
 	var paths []string
 	format := flag.String("format", "svg", "output format for a file: svg or pdf")
-	flag.Func("font", "TTF, OTF or TTC font file, repeat for each style and fallback", func(path string) error { paths = append(paths, path); return nil })
+	flag.Func("font", "TTF, OTF or TTC fallback after Inter, repeat in preference order", func(path string) error { paths = append(paths, path); return nil })
 	aligned := flag.Bool("pixel-aligned-ink", false, "include pixel-rounded glyph bounds for Linux Chromium")
 	strict := flag.Bool("strict-glyphs", false, "reject labels missing glyphs during layout")
 	listen := flag.String("listen", "", "benchmark HTTP address, e.g. 127.0.0.1:8080")

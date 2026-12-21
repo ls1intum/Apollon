@@ -12,7 +12,8 @@ import (
 	"strings"
 )
 
-const font = `font-family="&quot;Apollon Inter&quot;, Inter, system-ui, Avenir, Helvetica, Arial, sans-serif"`
+const primaryFonts = `font-family="&quot;Apollon Inter&quot;, Inter, `
+const font = primaryFonts + `system-ui, Avenir, Helvetica, Arial, sans-serif"`
 
 func esc(s string) string {
 	var out bytes.Buffer
@@ -107,8 +108,8 @@ func (options Options) svg(body *drawing) ([]byte, error) {
 		}
 	}
 	if options.Fonts != nil && len(options.Fonts.families) > 0 {
-		stack := strings.Join(options.Fonts.families, ", ")
-		return bytes.ReplaceAll(out.Bytes(), []byte(font), []byte(`font-family="`+stack+`, `+strings.TrimPrefix(font, `font-family="`))), nil
+		stack := primaryFonts + strings.Join(options.Fonts.families, ", ") + ", "
+		return bytes.ReplaceAll(out.Bytes(), []byte(primaryFonts), []byte(stack)), nil
 	}
 	return out.Bytes(), nil
 }

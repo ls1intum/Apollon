@@ -23,7 +23,9 @@ func (options Options) RenderPDF(raw []byte) ([]byte, error) {
 		return nil, err
 	}
 	if options.Fonts != nil && len(options.Fonts.sources) > 0 {
-		fonts = &Fonts{sources: append(append([]fontSource{}, fonts.sources...), options.Fonts.sources...)}
+		// Render the internal SVG with the same faces, omitting family names
+		// that only the external SVG viewer needs.
+		fonts = &Fonts{sources: options.Fonts.sources}
 	}
 	options.Fonts = fonts
 	svg, err := options.Render(raw)

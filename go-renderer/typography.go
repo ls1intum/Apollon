@@ -32,11 +32,20 @@ type fontSource struct {
 	pdf   *fontProgram
 }
 
-// LoadFonts reads TTF, OTF or collection files in preference order. Provide
-// Inter first and the same fallback families available in the SVG viewer.
+// LoadFonts reads TTF, OTF or collection files as fallbacks after Inter.
+// List families in the order they should be used in both SVG and PDF.
 func LoadFonts(paths ...string) (*Fonts, error) {
 	set := &Fonts{}
-	seen := map[string]bool{}
+	if len(paths) == 0 {
+		return set, nil
+	}
+	inter, err := interFonts()
+	if err != nil {
+		return nil, err
+	}
+	// Copy the slice before appending. The shared Inter set is immutable.
+	set.sources = append(set.sources, inter.sources...)
+	seen := map[string]bool{"Inter": true, "Apollon Inter": true}
 	for _, path := range paths {
 		data, err := os.ReadFile(path)
 		if err != nil {
