@@ -32,7 +32,7 @@ func prepare(d diagram, boxes map[string]box) (*scene, error) {
 			return nil, fmt.Errorf("invalid relationship %q", e.ID)
 		}
 		seen[e.ID] = true
-		if e.Data.Name != "" || (e.Data.Label != "" && d.Type == "ClassDiagram") || paint(e.Data.StrokeColor, "#000") == "" || paint(e.Data.TextColor, "#000") == "" {
+		if e.Data.Name != "" || (e.Data.Label != "" && d.Type == diagramClassDiagram) || paint(e.Data.StrokeColor, "#000") == "" || paint(e.Data.TextColor, "#000") == "" {
 			return nil, errors.New("unsupported edge data")
 		}
 		u, v := sc.nodes[e.Source].Type, sc.nodes[e.Target].Type
@@ -104,7 +104,7 @@ func (s *scene) obstacles(j *edgeJob) []body {
 		rest = append(rest, body{s.boxes[id], frame(n.Type), ""})
 	}
 	for pass := range 4 {
-		neighborhood := region.pad(corridor)
+		neighborhood := region.pad(corridorPad)
 		remaining := rest[:0]
 		for _, w := range rest {
 			if !neighborhood.intersects(w.box) {
@@ -201,7 +201,7 @@ func (s *scene) routeEdge(j *edgeJob, occupied []route) (route, error) {
 	}
 	// A touching step and action table can share one port. Retain
 	// two endpoints for geometry, and emit the editor's move-only path.
-	if len(r) == 1 && j.e.Type == "SfcDiagramEdge" {
+	if len(r) == 1 && j.e.Type == edgeSfcDiagramEdge {
 		return route{r[0], r[0]}, nil
 	}
 	if len(r) < 2 {
@@ -216,6 +216,9 @@ func searchTurns(a, b []terminal, walls []body, occupied []route) (route, error)
 	r, err := joint(a, b, walls, occupied)
 	if err != nil || len(r) > 0 {
 		return r, err
+	}
+	if lane := forcedLane(a, b, walls); lane != nil {
+		return lane, nil
 	}
 	changedA, changedB := relaxTurns(a), relaxTurns(b)
 	if changedA || changedB {
@@ -234,6 +237,23 @@ func searchTurns(a, b []terminal, walls []body, occupied []route) (route, error)
 		}
 	}
 	return alignedFallback(a, b), nil
+}
+
+// Keep the editor's midpoint bend for two facing stubs when their exits
+// line up. The full path, including both stubs, must clear hard obstacles.
+func forcedLane(a, b []terminal, walls []body) route {
+	if len(a) != 1 || len(b) != 1 {
+		return nil
+	}
+	u, v := a[0], b[0]
+	if !u.force || !v.force || u.dir != v.dir.opposite() {
+		return nil
+	}
+	r := simplify(route{u.p, u.exit(), v.exit(), v.p})
+	if !validManual(r, u.dir, v.dir) || !clearElbow(r, walls, nil) {
+		return nil
+	}
+	return r
 }
 
 func relaxTurns(ends []terminal) bool {
@@ -372,7 +392,7 @@ func clearElbow(r route, walls []body, neighbors []route) bool {
 			if w.soft {
 				continue
 			}
-			if s.crossesBox(w.box) || !w.contains(r[0]) && !w.contains(r[len(r)-1]) && s.crossesBox(w.pad(clearance)) {
+			if s.crossesBox(w.box) || !w.contains(r[0]) && !w.contains(r[len(r)-1]) && s.crossesBox(w.pad(nodeClearance)) {
 				return false
 			}
 		}

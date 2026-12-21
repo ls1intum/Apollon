@@ -177,6 +177,25 @@ func TestBlockedPinnedTurns(t *testing.T) {
 	}
 }
 
+func TestForcedLane(t *testing.T) {
+	// Adapter's two inward-facing handles have a clear lane at y=230.
+	a := []terminal{{p: point{275, 265}, dir: top, length: 35, force: true}}
+	b := []terminal{{p: point{365, 190}, dir: bottom, length: 40, force: true}}
+	want := route{a[0].p, {275, 230}, {365, 230}, b[0].p}
+	if r := forcedLane(a, b, nil); !slices.Equal(r, want) {
+		t.Fatalf("got %v, want %v", r, want)
+	}
+	for _, wall := range []box{{270, 240, 10, 10}, {320, 225, 10, 10}, {360, 205, 10, 10}} {
+		if r := forcedLane(a, b, []body{{box: wall}}); r != nil {
+			t.Errorf("accepted lane %v through %v", r, wall)
+		}
+	}
+	b[0].length++
+	if r := forcedLane(a, b, nil); r != nil {
+		t.Errorf("accepted diagonal lane %v", r)
+	}
+}
+
 func TestRoutingBudgetCannotBypassBlocker(t *testing.T) {
 	// Both pins face each other, but the grid exceeds maxCells. Stopping
 	// early is not evidence that every possible detour is blocked.

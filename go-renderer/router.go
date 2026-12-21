@@ -18,7 +18,6 @@ const (
 	bottom
 	left
 	top
-	clearance = 5 * snap
 )
 
 var normals = [4]point{{1, 0}, {0, 1}, {-1, 0}, {0, -1}}
@@ -173,9 +172,7 @@ type intent struct {
 
 // Preserve authored bends while both ends can still leave their pins outwards.
 func manual(t intent) (route, error) {
-	// The converter emits this flag on both manual and generated
-	// legacy routes. In either case the old endpoints are stale.
-	legacy := t.e.Data.IsManuallyLayouted != nil
+	legacy := t.e.hasMigratedEndpoints()
 	path, err := manualPoints(t.e.Data.Points, legacy)
 	if err != nil {
 		return nil, err
@@ -190,7 +187,7 @@ func manual(t intent) (route, error) {
 		return nil, err
 	}
 	if socket(t.e.Type) {
-		dst.p = move(dst.p, dst.side, 4)
+		dst.p = move(dst.p, dst.side, socketGap)
 	}
 	moveManualLeg(path, 0, 1, src)
 	moveManualLeg(path, last, -1, dst)
@@ -473,7 +470,7 @@ func migratedLane(old []point, p, q point, start, end side) route {
 	for _, k := range []struct{ prev, now, sign float64 }{{x, a, start.sign()}, {y, b, end.sign()}} {
 		offset := math.Abs(v - k.prev)
 		if offset >= snap-1 && offset <= loopStub+1 {
-			return lane(k.now + k.sign*clamp(offset, snap, gap-snap))
+			return lane(k.now + k.sign*clamp(offset, minStubLength, gap-minStubLength))
 		}
 	}
 	return lane(v)

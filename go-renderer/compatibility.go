@@ -9,15 +9,15 @@ import (
 // normalize handles historical v4 representations and the editor's v2/v3
 // import output. Layout and drawing consume only the resulting v4 model.
 func (d *diagram) normalize(spec notation) error {
-	if d.Type == "BPMN" {
+	if d.Type == diagramBPMN {
 		if err := d.removePoolMetadata(); err != nil {
 			return err
 		}
 	}
 	for i := range d.Nodes {
 		n := &d.Nodes[i]
-		if d.Type == "CommunicationDiagram" && n.Type == "objectName" {
-			n.Type = "communicationObjectName"
+		if d.Type == diagramCommunicationDiagram && n.Type == nodeObjectName {
+			n.Type = nodeCommunicationObjectName
 		}
 		if err := n.normalizeStereotype(); err != nil {
 			return err
@@ -34,7 +34,7 @@ func (d *diagram) normalize(spec notation) error {
 
 // Early v4 exports represented abstract classes as a stereotype.
 func (n *node) normalizeStereotype() error {
-	if n.Type == "deploymentNode" {
+	if n.Type == nodeDeploymentNode {
 		return nil
 	}
 	d := &n.Data
@@ -68,10 +68,16 @@ func (d *diagram) removePoolMetadata() error {
 		kinds[n.ID] = n.Type
 	}
 	for _, n := range d.Nodes {
-		if n.Type == lane && kinds[n.ParentID] != "bpmnPool" {
+		if n.Type == lane && kinds[n.ParentID] != nodeBpmnPool {
 			return fmt.Errorf("invalid swimlane parent %q", n.ParentID)
 		}
 	}
 	d.Nodes = slices.DeleteFunc(d.Nodes, func(n node) bool { return n.Type == lane })
 	return nil
+}
+
+// The editor's importer emits the flag for both manual and generated
+// legacy routes. In either case the old endpoints are stale.
+func (e *edge) hasMigratedEndpoints() bool {
+	return e.Data.IsManuallyLayouted != nil
 }
