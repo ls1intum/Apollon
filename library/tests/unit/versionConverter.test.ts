@@ -346,6 +346,17 @@ describe("convertV3EdgeTypeToV4", () => {
       )
     })
 
+    it("imports the spaced data association spelling written by the old BPMN editor", () => {
+      const flow = makeV3Relationship({
+        type: "BPMNFlow",
+        flowType: "data association",
+      })
+      const model = importDiagram(
+        makeV3Model({ type: "BPMN", relationships: { flow } })
+      )
+      expect(model.edges[0].type).toBe("BPMNDataAssociationFlow")
+    })
+
     it("defaults BPMNFlow with unknown flowType to BPMNSequenceFlow", () => {
       expect(convertV3EdgeTypeToV4("BPMNFlow", "unknownFlowType")).toBe(
         "BPMNSequenceFlow"
@@ -377,6 +388,28 @@ describe("convertV3MessagesToV4", () => {
       { id: "m1", text: "hello", direction: "source" as const },
     ]
     expect(convertV3MessagesToV4(v4Messages)).toBe(v4Messages)
+  })
+
+  it("imports v2 message names and arrows and keeps IDs stable across repeated imports", () => {
+    const link = makeV3Relationship({
+      type: "CommunicationLink",
+      messages: [
+        { name: "call()", direction: "source" },
+        { id: "m2", name: "reply()", direction: "target" },
+        { id: "m3", text: "modern", direction: "target" },
+      ],
+    })
+    const model = makeV2Data({
+      type: "CommunicationDiagram",
+      relationships: [link],
+    })
+    const converted = importDiagram(model).edges[0].data?.messages
+    expect(converted).toEqual([
+      { id: expect.any(String), text: "call()", direction: "target" },
+      { id: "m2", text: "reply()", direction: "source" },
+      { id: "m3", text: "modern", direction: "target" },
+    ])
+    expect(importDiagram(model).edges[0].data?.messages).toEqual(converted)
   })
 
   it("converts V3 message object to V4 array with inverted direction (source→target)", () => {

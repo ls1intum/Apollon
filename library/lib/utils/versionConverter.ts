@@ -363,6 +363,7 @@ export function convertV3EdgeTypeToV4(
       message: "BPMNMessageFlow",
       association: "BPMNAssociationFlow",
       dataAssociation: "BPMNDataAssociationFlow",
+      "data association": "BPMNDataAssociationFlow",
     }
     return flowTypeMap[flowType] || "BPMNSequenceFlow" // Default to sequence flow
   }
@@ -671,32 +672,30 @@ function convertV3NodeDataToV4(
  * Convert V3 messages format to V4 MessageData array
  */
 export function convertV3MessagesToV4(
-  messages: V3Messages | MessageData[] | undefined
+  messages: V3Messages | (V3Message | MessageData)[] | undefined,
+  relationshipId = "link"
 ): MessageData[] {
-  if (!messages) {
-    return []
-  }
+  if (!messages) return []
 
-  // If already V4 format (array), return as is
-  if (Array.isArray(messages)) {
-    return messages as MessageData[]
-  }
+  // Both formats can be arrays. Legacy arrows name the sender, v4 arrows
+  // name the recipient. Do not flip an already converted message a second time.
+  if (
+    Array.isArray(messages) &&
+    messages.every((m): m is MessageData => "text" in m)
+  )
+    return messages
 
-  // If V3 format (object with IDs), convert to array
-  if (typeof messages === "object" && messages !== null) {
-    return Object.values(messages).map((message: V3Message) => ({
+  const values = Array.isArray(messages) ? messages : Object.values(messages)
+  return values.map((message, index) => {
+    if ("text" in message) return message
+    return {
       text: message.name,
       direction: message.direction === "source" ? "target" : "source",
-      id: message.id,
-    }))
-  }
-
-  return []
+      id: message.id ?? `${relationshipId}-message-${index}`,
+    }
+  })
 }
 
-/**
- * Convert v3 element to v4 node
- */
 function convertV3ElementToV4Node(
   element: V3UMLElement,
   allElements: Record<string, V3UMLElement>
@@ -774,7 +773,7 @@ function convertV3RelationshipToV4Edge(
       sourceRole: relationship.source.role || "",
       targetRole: relationship.target.role || "",
       isManuallyLayouted: relationship.isManuallyLayouted || false,
-      messages: convertV3MessagesToV4(relationship.messages),
+      messages: convertV3MessagesToV4(relationship.messages, relationship.id),
       // Preserve flowType for BPMN edges
       ...(relationship.flowType && { flowType: relationship.flowType }),
       // Visual properties

@@ -155,13 +155,7 @@ export type V3UMLRelationship = V3UMLModelElement & {
   }
   isManuallyLayouted?: boolean
   // Communication Link specific
-  messages?: {
-    [id: string]: {
-      id: string
-      name: string
-      direction: "source" | "target"
-    }
-  }
+  messages?: V3Messages | V3Message[]
   // BPMN specific
   flowType?: string
 }
@@ -188,7 +182,8 @@ export type V3DiagramFormat = {
 }
 
 export type V3Message = {
-  id: string
+  // Early communication diagrams stored inline messages without IDs.
+  id?: string
   name: string
   direction: "source" | "target"
 }
