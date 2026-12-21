@@ -15,8 +15,6 @@ import type {
   V3UMLElement,
   V3UMLRelationship,
   V3Assessment,
-  V3Message,
-  V3Messages,
 } from "./v3Typings"
 import { log } from "../logger"
 import { applyTags, taggableElements } from "./tagUtils"
@@ -35,6 +33,7 @@ import type {
   BPMNGatewayProps,
   BPMNEventProps,
   ReachabilityGraphMarkingProps,
+  SfcActionRow,
 } from "../types/nodes/NodeProps"
 import type { MessageData } from "@/edges/EdgeProps"
 
@@ -289,6 +288,7 @@ export function convertV3NodeTypeToV4(v3Type: string): string {
     SfcPreviewSpacer: "sfcPreviewSpacer",
 
     // Special nodes
+    ColorLegend: "colorDescription",
     ColorDescription: "colorDescription",
     TitleAndDescription: "titleAndDesctiption", // Note the typo in V4: "desctiption"
   }
@@ -356,6 +356,7 @@ export function convertV3EdgeTypeToV4(
 
     // Flowchart
     FlowchartFlowline: "FlowChartFlowline",
+    SfcTransition: "SfcDiagramEdge",
   }
   if (v3Type === "BPMNFlow" && flowType) {
     const flowTypeMap: Record<string, string> = {
@@ -393,6 +394,34 @@ function calculateRelativePosition(
  */
 function sortedByBoundsY(elements: V3UMLElement[]): V3UMLElement[] {
   return elements.sort((a, b) => (a.bounds?.y ?? 0) - (b.bounds?.y ?? 0))
+}
+
+// The v3 SFC editor stored the two cells as JSON in each child row's name.
+function importActionRow(row: V3UMLElement): SfcActionRow {
+  let identifier = ""
+  let name = row.name ?? ""
+  try {
+    const cells: unknown = JSON.parse(name)
+    if (
+      Array.isArray(cells) &&
+      cells.length === 2 &&
+      typeof cells[0] === "string" &&
+      typeof cells[1] === "string"
+    ) {
+      identifier = cells[0]
+      name = cells[1]
+    }
+  } catch {
+    // Preserve unstructured labels verbatim.
+  }
+  return {
+    id: row.id,
+    identifier,
+    name,
+    ...(row.fillColor && { fillColor: row.fillColor }),
+    ...(row.strokeColor && { strokeColor: row.strokeColor }),
+    ...(row.textColor && { textColor: row.textColor }),
+  }
 }
 
 /**
@@ -580,6 +609,17 @@ function convertV3NodeDataToV4(
       return deploymentComponentData
     }
 
+    case "SfcActionTable": {
+      const rows = Object.values(allElements).filter(
+        (child) =>
+          child.owner === element.id && child.type === "SfcActionTableRow"
+      )
+      return {
+        ...baseData,
+        actionRows: sortedByBoundsY(rows).map(importActionRow),
+      }
+    }
+
     case "PetriNetPlace": {
       let capacity: number | "Infinity" = "Infinity"
       if (element.capacity !== undefined) {
@@ -668,32 +708,58 @@ function convertV3NodeDataToV4(
       return baseData
   }
 }
-/**
- * Convert V3 messages format to V4 MessageData array
- */
+
+function isCurrentMessage(value: unknown): value is MessageData {
+  return (
+    !!value &&
+    typeof value === "object" &&
+    "id" in value &&
+    typeof value.id === "string" &&
+    value.id !== "" &&
+    "text" in value &&
+    typeof value.text === "string" &&
+    "direction" in value &&
+    (value.direction === "source" || value.direction === "target")
+  )
+}
+
+// Both formats can be arrays. Legacy arrows name the sender, v4 arrows
+// name the recipient. Keep valid siblings when a saved message is damaged.
 export function convertV3MessagesToV4(
-  messages: V3Messages | (V3Message | MessageData)[] | undefined,
+  messages: unknown,
   relationshipId = "link"
 ): MessageData[] {
-  if (!messages) return []
-
-  // Both formats can be arrays. Legacy arrows name the sender, v4 arrows
-  // name the recipient. Do not flip an already converted message a second time.
-  if (
-    Array.isArray(messages) &&
-    messages.every((m): m is MessageData => "text" in m)
-  )
+  if (!messages || typeof messages !== "object") return []
+  if (Array.isArray(messages) && messages.every(isCurrentMessage))
     return messages
 
-  const values = Array.isArray(messages) ? messages : Object.values(messages)
-  return values.map((message, index) => {
-    if ("text" in message) return message
-    return {
-      text: message.name,
-      direction: message.direction === "source" ? "target" : "source",
-      id: message.id ?? `${relationshipId}-message-${index}`,
+  const values: unknown[] = Array.isArray(messages)
+    ? messages
+    : Object.values(messages)
+  const result: MessageData[] = []
+  for (const [index, m] of values.entries()) {
+    if (
+      !m ||
+      typeof m !== "object" ||
+      !("direction" in m) ||
+      (m.direction !== "source" && m.direction !== "target")
+    )
+      continue
+    const id =
+      "id" in m && typeof m.id === "string" && m.id
+        ? m.id
+        : `${relationshipId}-message-${index}`
+    if ("text" in m && typeof m.text === "string") {
+      result.push({ id, text: m.text, direction: m.direction })
+    } else if ("name" in m && typeof m.name === "string") {
+      result.push({
+        id,
+        text: m.name,
+        direction: m.direction === "source" ? "target" : "source",
+      })
     }
-  })
+  }
+  return result
 }
 
 function convertV3ElementToV4Node(
@@ -829,6 +895,7 @@ export function convertV3ToV4(v3Data: V3DiagramFormat | V3UMLModel): UMLModel {
           "ClassMethod",
           "ObjectAttribute",
           "ObjectMethod",
+          "SfcActionTableRow",
         ].includes(element.type)
     )
     .map((element) => convertV3ElementToV4Node(element, model.elements))
@@ -1045,12 +1112,48 @@ function stripRuntimeInteractionState(model: UMLModel): UMLModel {
   return changed ? { ...model, nodes, edges } : model
 }
 
+// Some older imports were saved as v4 with unconverted message arrays
+// or a sequence flow where BPMN only permits a data association.
+function repairImportedEdges(model: UMLModel) {
+  if (model.type === UMLDiagramType.CommunicationDiagram) {
+    for (const { type, id, data } of model.edges) {
+      if (type !== "CommunicationLink" || data?.messages == null) continue
+      const messages = convertV3MessagesToV4(data.messages, id)
+      if (messages !== data.messages) data.messages = messages
+    }
+  } else if (model.type === UMLDiagramType.BPMN) {
+    const dataNodes = new Set(
+      model.nodes
+        .filter(
+          (n) => n.type === "bpmnDataObject" || n.type === "bpmnDataStore"
+        )
+        .map((n) => n.id)
+    )
+    for (const edge of model.edges) {
+      if (
+        edge.data?.flowType !== "data association" ||
+        typeof edge.data.isManuallyLayouted !== "boolean"
+      )
+        continue
+      if (
+        edge.type === "BPMNSequenceFlow" &&
+        (dataNodes.has(edge.source) || dataNodes.has(edge.target))
+      ) {
+        edge.type = "BPMNDataAssociationFlow"
+      }
+      // Retire the obsolete spelling so future user edits always win.
+      edge.data.flowType = "dataAssociation"
+    }
+  }
+}
+
 /**
  * The single normalization pass every incoming model must pass through, whatever
  * its origin. Keep it idempotent and version-agnostic so already-saved `4.0.0`
  * files are repaired on load rather than gated behind a version check.
  */
 export function normalizeModel(model: UMLModel): UMLModel {
+  repairImportedEdges(model)
   return stripRuntimeInteractionState(
     normalizeElementTags(
       normalizeClassStereotypes(normalizeStraightEdgeWaypoints(model))
