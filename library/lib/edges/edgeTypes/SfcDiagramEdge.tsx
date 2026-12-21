@@ -191,9 +191,10 @@ export const SfcDiagramEdge = ({
         >
           {/* SFC transition crossbar + condition label. Decorative, so it sets
               pointer-events:none and renders above the bend handles. */}
-          <g>
+          <g className="edge-labels">
             {showBar && (
               <line
+                data-sfc-crossbar="true"
                 x1={crossbarCoordinates.x1}
                 y1={crossbarCoordinates.y1}
                 x2={crossbarCoordinates.x2}
