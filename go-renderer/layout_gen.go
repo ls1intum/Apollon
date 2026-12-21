@@ -180,6 +180,18 @@ func frame(kind string) bool {
 	return false
 }
 
+var editorSwatches = map[string]string{
+	"var(--apollon-swatch-slate)":  "#64748b",
+	"var(--apollon-swatch-red)":    "#dc2626",
+	"var(--apollon-swatch-orange)": "#ea580c",
+	"var(--apollon-swatch-amber)":  "#d97706",
+	"var(--apollon-swatch-green)":  "#16a34a",
+	"var(--apollon-swatch-teal)":   "#0d9488",
+	"var(--apollon-swatch-blue)":   "#2563eb",
+	"var(--apollon-swatch-violet)": "#7c3aed",
+	"var(--apollon-swatch-pink)":   "#db2777",
+}
+
 // Clockwise slots within each side.
 var handleSlots = map[string]int{
 	"top-left":                        0,

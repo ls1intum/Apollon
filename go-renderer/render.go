@@ -83,7 +83,7 @@ func (options Options) Render(raw []byte) ([]byte, error) {
 	}
 	body.WriteString("</g><g>")
 	body.origin = point{}
-	if err := drawEdges(&body, d.Edges, routes); err != nil {
+	if err := drawEdges(&body, d, routes); err != nil {
 		return nil, err
 	}
 	body.WriteString("</g></svg>")

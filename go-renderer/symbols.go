@@ -12,20 +12,20 @@ func label(out *drawing, lines []string, x, y float64, weight, ink string, first
 func rotatedLabel(out *drawing, lines []string, x, y float64, weight, ink string, first bool, angle float64) {
 	fmt.Fprintf(out, `<text x="%g" y="%g" text-anchor="middle" font-size="%dpx" font-weight="%s" %s fill="%s">`, x, y, fontSize, weight, font, ink)
 	if !first {
-		y -= float64(len(lines)-1) * lineHeight / 2
+		y -= float64(len(lines)-1) * nameLineHeight / 2
 	}
 	style := "bold"
 	if weight == "400" {
 		style = "normal"
 	}
 	for i, s := range lines {
-		out.textBounds(strings.TrimSpace(s), x, y+float64(i*lineHeight), fontSize, "middle", style, angle)
-		fmt.Fprintf(out, `<tspan x="%g" y="%g">%s</tspan>`, x, y+5.6+float64(i*lineHeight), esc(s))
+		out.textBounds(strings.TrimSpace(s), x, y+float64(i*nameLineHeight), fontSize, "middle", style, angle)
+		fmt.Fprintf(out, `<tspan x="%g" y="%g">%s</tspan>`, x, y+5.6+float64(i*nameLineHeight), esc(s))
 	}
 	out.WriteString("</text>")
 }
 func (m *typography) actorLines(b box, name string) []string {
-	return m.linesFor(name, b.w, max(2, int((b.h-118)/lineHeight)))
+	return m.linesFor(name, b.w, max(2, int((b.h-118)/nameLineHeight)))
 }
 func (m *typography) actorBounds(b box, name string) box {
 	lines := m.actorLines(b, name)
@@ -34,37 +34,37 @@ func (m *typography) actorBounds(b box, name string) box {
 		l, r := m.centeredBounds(strings.TrimSpace(line), "bold")
 		left, right = min(left, l), max(right, r)
 	}
-	return box{b.x + b.w/2 + left, b.y + 10, right - left, 127.5 + float64(len(lines)-1)*lineHeight}
+	return box{b.x + b.w/2 + left, b.y + 10, right - left, 127.5 + float64(len(lines)-1)*nameLineHeight}
 }
 func drawSymbol(out *drawing, c node, b box, stroke, fill, ink string) {
 	w, h, name := b.w, b.h, c.Data.Name
 	switch c.Type {
-	case "useCaseActor":
+	case nodeUseCaseActor:
 		fmt.Fprintf(out, `<g transform="translate(%g, 0)" stroke-width="2" stroke="%s"><circle cx="45" cy="25" r="15" fill="%s"/><line x1="45" y1="40" x2="45" y2="80"/><line x1="15" y1="55" x2="75" y2="55"/><line x1="45" y1="80" x2="15" y2="110"/><line x1="45" y1="80" x2="75" y2="110"/></g>`, max(0, (w-90)/2), stroke, fill)
 		label(out, c.metrics.actorLines(b, name), w/2, 127.5, "bold", ink, true)
-	case "activityInitialNode", "activityFinalNode":
+	case nodeActivityInitialNode, nodeActivityFinalNode:
 		fmt.Fprintf(out, `<circle cx="%g" cy="%g" r="%g" fill="#000000"/>`, w/2, h/2, w/2)
-		if c.Type == "activityFinalNode" {
+		if c.Type == nodeActivityFinalNode {
 			fmt.Fprintf(out, `<circle cx="%g" cy="%g" r="%g" fill="#000000" stroke="#ffffff" stroke-width="2"/>`, w/2, h/2, w*.4)
 		}
-	case "activityForkNode", "activityForkNodeHorizontal":
+	case nodeActivityForkNode, nodeActivityForkNodeHorizontal:
 		fmt.Fprintf(out, `<rect x="0" y="0" width="%g" height="%g" fill="%s"/>`, w, h, paint(c.Data.FillColor, "#000000"))
-	case "activityMergeNode":
+	case nodeActivityMergeNode:
 		fmt.Fprintf(out, `<polyline points="%g,0 %g,%g %g,%g 0,%g %g,0" fill="%s" stroke="%s" stroke-width="2"/>`, w/2, w, h/2, w/2, h, h/2, w/2, fill, stroke)
 		label(out, c.metrics.diamondLines(name, b), w/2, h/2, "bold", ink, false)
 	default:
 		curve := ""
-		if c.Type == "activity" || c.Type == "activityActionNode" {
+		if c.Type == nodeActivity || c.Type == nodeActivityActionNode {
 			curve = ` rx="10" ry="10"`
 		}
 		fmt.Fprintf(out, `<rect stroke="%s" fill="%s" stroke-width="2" x="0" y="0" width="%g" height="%g"%s/>`, stroke, fill, w, h, curve)
 		switch c.Type {
-		case "activity", "useCaseSystem":
-			label(out, c.metrics.linesFor(name, w-24, max(1, int((h-28)/lineHeight))), w/2, 22, "600", ink, true)
-		case "activitySwimlane":
+		case nodeActivity, nodeUseCaseSystem:
+			label(out, c.metrics.linesFor(name, w-24, max(1, int((h-28)/nameLineHeight))), w/2, 22, "600", ink, true)
+		case nodeActivitySwimlane:
 			drawLanes(out, c, b, stroke, ink)
 		default:
-			label(out, c.metrics.linesFor(name, w-16, max(1, int((h-16)/lineHeight))), w/2, h/2, "bold", ink, false)
+			label(out, c.metrics.linesFor(name, w-16, max(1, int((h-16)/nameLineHeight))), w/2, h/2, "bold", ink, false)
 		}
 	}
 }

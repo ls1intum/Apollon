@@ -2,42 +2,48 @@ package diagram
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
 )
 
-// Exercise the actual editor records. A new diagram family, node or edge in
-// TypeScript should require both an implementation and a native fixture.
+// The generator checks the editor constants. Separately check coverage
+// of the public v4 schema so a missing fixture cannot hide behind an enum.
 func TestEditorRegistryCoverage(t *testing.T) {
-	diagrams, elements := map[string]bool{}, map[string]bool{}
+	var schema struct {
+		Definitions map[string]struct{ Enum []string }
+	}
+	raw, err := os.ReadFile("../library/schema/uml-model-4.schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]map[string]bool{"UMLDiagramType": {}, "DiagramNodeType": {}, "DiagramEdgeType": {}}
 	for _, name := range fixtures(t) {
 		d, err := parse(fixture(t, name))
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		diagrams[d.Type] = true
+		seen["UMLDiagramType"][d.Type] = true
 		for _, n := range d.Nodes {
-			elements[n.Type] = true
+			seen["DiagramNodeType"][n.Type] = true
 		}
 		for _, e := range d.Edges {
-			elements[e.Type] = true
+			seen["DiagramEdgeType"][e.Type] = true
 		}
 	}
-	for file, seen := range map[string]map[string]bool{"types/DiagramType.ts": diagrams, "modelElementTypes.ts": elements} {
-		data, err := os.ReadFile("../library/lib/" + file)
-		if err != nil {
-			t.Fatal(err)
+	for record, covered := range seen {
+		values := schema.Definitions[record].Enum
+		if len(values) == 0 {
+			t.Fatalf("missing schema enum %s", record)
 		}
-		records := regexp.MustCompile(`:\s*"(\w+)"`).FindAllSubmatch(data, -1)
-		if len(records) == 0 {
-			t.Fatalf("no records found in %s", file)
-		}
-		for _, match := range records {
-			if !seen[string(match[1])] {
-				t.Errorf("%s: no fixture for %s", file, match[1])
+		for _, value := range values {
+			if !covered[value] {
+				t.Errorf("%s: no fixture for %s", record, value)
 			}
 		}
 	}

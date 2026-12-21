@@ -40,6 +40,9 @@ func main() {
 	if err := emitModelTypes(&out, lib); err != nil {
 		log.Fatal(err)
 	}
+	if err := emitSwatches(&out, read("library/lib/constants.ts")); err != nil {
+		log.Fatal(err)
+	}
 	emitHandles(&out, read("library/lib/nodes/wrappers/DefaultNodeWrapper.tsx"))
 	for _, style := range []string{"Regular", "Italic", "Bold"} {
 		f := must(sfnt.Parse(read("standalone/server/assets/fonts/Inter-" + style + ".ttf")))

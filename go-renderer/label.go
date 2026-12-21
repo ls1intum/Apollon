@@ -11,7 +11,7 @@ import (
 // proximity to the path midpoint and the default side, in that order.
 func flowLabel(out *drawing, path route, name, ink string, all []segment) {
 	_, middle := midSegment(path)
-	const gap, height, clearance = 14., 14., 5.
+	const gap, height = labelGap, float64(labelLineHeight)
 	width := out.metrics.width(name, "bold") * 12 / fontSize
 	var best []int
 	var x, y float64
@@ -26,7 +26,7 @@ func flowLabel(out *drawing, path route, name, ink string, all []segment) {
 		at := []float64{(lo + hi) / 2}
 		if lo <= hi {
 			at = []float64{clamp(target, lo, hi), lo, hi}
-			for v := lo; v <= hi; v += max(height, along/2, (hi-lo)/20) {
+			for v := lo; v <= hi; v += max(height, along/2, (hi-lo)/maxArmSamples) {
 				at = append(at, v)
 			}
 		}
@@ -56,7 +56,7 @@ func flowLabel(out *drawing, path route, name, ink string, all []segment) {
 					yy += 3
 					anchor = "end"
 				}
-				b = box{b.x - clearance, b.y - clearance, b.w + 2*clearance, b.h + 2*clearance}
+				b = box{b.x - labelClearance, b.y - labelClearance, b.w + 2*labelClearance, b.h + 2*labelClearance}
 				cost := []int{0, 0, btoi(lo > hi), int(rounded(math.Hypot(p.X-middle.X, p.Y-middle.Y))), side}
 				for _, node := range out.obstacles {
 					if node.x < b.x+b.w && node.x+node.w > b.x && node.y < b.y+b.h && node.y+node.h > b.y {

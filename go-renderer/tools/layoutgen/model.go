@@ -105,3 +105,19 @@ func parentTypes(source []byte) ([]string, error) {
 	}
 	return names, nil
 }
+
+// Only exact editor swatch references may be expanded in a drawing.
+// Copy the export palette, never arbitrary CSS from a user model.
+func emitSwatches(out *bytes.Buffer, source []byte) error {
+	literal := regexp.MustCompile(`(?m)^\s*"(--apollon-swatch-[a-z0-9-]+)":\s*"(#[0-9a-fA-F]{6})",?\s*$`)
+	pairs := literal.FindAllSubmatch(source, -1)
+	if len(pairs) == 0 || len(pairs) != bytes.Count(source, []byte(`"--apollon-swatch-`)) {
+		return fmt.Errorf("expected literal hex colors in the editor swatch palette")
+	}
+	out.WriteString("var editorSwatches = map[string]string{\n")
+	for _, pair := range pairs {
+		fmt.Fprintf(out, "%q: %q,\n", "var("+string(pair[1])+")", pair[2])
+	}
+	out.WriteString("}\n\n")
+	return nil
+}

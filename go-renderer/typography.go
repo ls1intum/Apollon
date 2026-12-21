@@ -425,12 +425,12 @@ func (m *typography) shapeLines(text string, b box, fraction func(float64) float
 		words = append(words, breakWords(line)...)
 	}
 	var best []string
-	for count := 1; count <= 32 && float64(count*lineHeight) < height; count++ {
+	for count := 1; count <= 32 && float64(count*nameLineHeight) < height; count++ {
 		lines := make([]string, 0, count)
 		pending := words
 		rest := ""
 		for row := 0; row < count && (len(pending) > 0 || rest != ""); row++ {
-			edge := float64(max(count-2*row, 2*row-count+2)) * lineHeight
+			edge := float64(max(count-2*row, 2*row-count+2)) * nameLineHeight
 			available := width * fraction(edge/height)
 			line := ""
 			for len(pending) > 0 || rest != "" {

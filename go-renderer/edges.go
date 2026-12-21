@@ -8,14 +8,16 @@ import (
 	"strings"
 )
 
-func drawEdges(out *drawing, edges []edge, paths []route) error {
+func drawEdges(out *drawing, d diagram, paths []route) error {
+	edges := d.Edges
+	straight := notations[d.Type].straight
 	var all []segment
 	for i, path := range paths {
 		for j := range path {
 			path[j] = path[j].round()
 		}
 		for j := 1; j < len(path); j++ {
-			if path[j] == path[j-1] && !(len(path) == 2 && edges[i].Type == "SfcDiagramEdge") {
+			if path[j] == path[j-1] && !(len(path) == 2 && edges[i].Type == edgeSfcDiagramEdge) {
 				return fmt.Errorf("edge collapses at pixel resolution")
 			}
 		}
@@ -24,7 +26,7 @@ func drawEdges(out *drawing, edges []edge, paths []route) error {
 	for i, e := range edges {
 		path := paths[i]
 		stroke := paint(e.Data.StrokeColor, "#000000")
-		if strings.HasPrefix(e.Type, "UseCase") || e.Type == "PetriNetArc" || e.Type == "SyntaxTreeLink" {
+		if straight {
 			if err := drawStraightLink(out, e, path, stroke); err != nil {
 				return err
 			}
@@ -37,7 +39,7 @@ func drawEdges(out *drawing, edges []edge, paths []route) error {
 			}
 		}
 		fmt.Fprintf(out, `" fill="none" stroke="%s" stroke-width="%d"`, stroke, edgeStroke)
-		if e.Type == "ClassRealization" || strings.HasSuffix(e.Type, "Dependency") || strings.HasPrefix(e.Type, "BPMN") && e.Type != "BPMNSequenceFlow" {
+		if e.Type == edgeClassRealization || strings.HasSuffix(e.Type, "Dependency") || strings.HasPrefix(e.Type, "BPMN") && e.Type != edgeBPMNSequenceFlow {
 			out.WriteString(` stroke-dasharray="10"`)
 		}
 		out.WriteString("/>")
@@ -50,12 +52,12 @@ func drawEdges(out *drawing, edges []edge, paths []route) error {
 		}
 		ink := paint(e.Data.TextColor, "#000000")
 		drawMessages(out, path, e.Data.Messages, ink)
-		if e.Type == "BPMNMessageFlow" {
+		if e.Type == edgeBPMNMessageFlow {
 			p, q := path[0], path[1]
 			f := 6 / dist(p, q)
 			fmt.Fprintf(out, `<circle cx="%g" cy="%g" r="5.5" fill="#ffffff" stroke="%s" stroke-width="1.3"/>`, p.X+f*(q.X-p.X), p.Y+f*(q.Y-p.Y), stroke)
 		}
-		if e.Data.Label != "" && e.Type == "SfcDiagramEdge" {
+		if e.Data.Label != "" && e.Type == edgeSfcDiagramEdge {
 			_, p := midSegment(path)
 			out.text(e.Data.Label, p.X+30, p.Y-1.4, 14, "400", "start", ink)
 		} else if e.Data.Label != "" {
@@ -151,19 +153,20 @@ func markerPoints(kind string, r segment) []point {
 	p := func(back, side float64) point {
 		return point{rounded(r.to.X - ux*back - uy*side), rounded(r.to.Y - uy*back + ux*side)}
 	}
-	const half = 18 * .866 / 2
-	if strings.HasSuffix(kind, "Interface") || kind == "SfcDiagramEdge" || kind == "CommunicationLink" || kind == "DeploymentAssociation" || kind == "BPMNAssociationFlow" {
+	const half = markerSize * .866 / 2
+	if strings.HasSuffix(kind, "Interface") || kind == edgeSfcDiagramEdge || kind == edgeCommunicationLink || kind == edgeDeploymentAssociation || kind == edgeBPMNAssociationFlow {
 		return nil
 	}
 	switch kind {
-	case "BPMNSequenceFlow", "BPMNMessageFlow", "BPMNDataAssociationFlow":
-		return []point{p(0, 0), p(11, -5), p(11, 5)}
-	case "ObjectLink", "SyntaxTreeLink", "ClassBidirectional", "UseCaseAssociation":
+	case edgeBPMNSequenceFlow, edgeBPMNMessageFlow, edgeBPMNDataAssociationFlow:
+		return []point{p(0, 0), p(bpmnMarkerSize, -rounded(bpmnMarkerSize*.866/2)), p(bpmnMarkerSize, rounded(bpmnMarkerSize*.866/2))}
+	case edgeObjectLink, edgeSyntaxTreeLink, edgeClassBidirectional, edgeUseCaseAssociation:
 		return nil
-	case "ClassComposition", "ClassAggregation":
-		return []point{p(0, 0), p(12, 7), p(24, 0), p(12, -7)}
+	case edgeClassComposition, edgeClassAggregation:
+		halfHeight := rounded(rhombusSize * rhombusHeightFactor / 2)
+		return []point{p(0, 0), p(rhombusSize/2.0, halfHeight), p(rhombusSize, 0), p(rhombusSize/2.0, -halfHeight)}
 	default:
-		return []point{p(0, 0), p(18, -half), p(18, half)}
+		return []point{p(0, 0), p(markerSize, -half), p(markerSize, half)}
 	}
 }
 func drawMarker(out *drawing, kind string, r segment, stroke string) error {
@@ -175,19 +178,19 @@ func drawMarker(out *drawing, kind string, r segment, stroke string) error {
 	var path string
 	fill := "#ffffff"
 	switch kind {
-	case "ObjectLink", "SyntaxTreeLink", "ClassBidirectional", "UseCaseAssociation":
+	case edgeObjectLink, edgeSyntaxTreeLink, edgeClassBidirectional, edgeUseCaseAssociation:
 		return nil
-	case "ComponentDependency", "DeploymentDependency", "BPMNDataAssociationFlow", "FlowChartFlowline", "ReachabilityGraphArc", "ClassDependency", "ClassUnidirectional", "ActivityControlFlow", "UseCaseInclude", "UseCaseExtend":
-		fmt.Fprintf(out, `<path d="M%s L%s L%s" stroke="%s" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>`, p(1), p(0), p(2), stroke)
+	case edgeComponentDependency, edgeDeploymentDependency, edgeBPMNDataAssociationFlow, edgeFlowChartFlowline, edgeReachabilityGraphArc, edgeClassDependency, edgeClassUnidirectional, edgeActivityControlFlow, edgeUseCaseInclude, edgeUseCaseExtend:
+		fmt.Fprintf(out, `<path d="M%s L%s L%s" stroke="%s" fill="none" stroke-width="%g" stroke-linecap="round" stroke-linejoin="round"/>`, p(1), p(0), p(2), stroke, iconStroke)
 		return nil
-	case "BPMNSequenceFlow", "BPMNMessageFlow", "PetriNetArc", "ClassInheritance", "ClassRealization", "UseCaseGeneralization":
-		if kind == "PetriNetArc" || kind == "BPMNSequenceFlow" {
+	case edgeBPMNSequenceFlow, edgeBPMNMessageFlow, edgePetriNetArc, edgeClassInheritance, edgeClassRealization, edgeUseCaseGeneralization:
+		if kind == edgePetriNetArc || kind == edgeBPMNSequenceFlow {
 			fill = stroke
 		}
 		path = fmt.Sprintf("M%s L%s L%s Z", p(0), p(1), p(2))
-	case "ClassComposition", "ClassAggregation":
+	case edgeClassComposition, edgeClassAggregation:
 		path = fmt.Sprintf("M%s L%s L%s L%s Z", p(0), p(1), p(2), p(3))
-		if kind == "ClassComposition" {
+		if kind == edgeClassComposition {
 			fill = stroke
 		}
 	default:

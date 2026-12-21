@@ -55,7 +55,7 @@ func distribute(group []*seat) {
 	}
 	l, h := face.b.span(!face.dir.alongX())
 	length := h - l
-	margin := min(minClear, .3*length)
+	margin := min(minNodeClearance, .3*length)
 	lo, hi := l+margin, h-margin
 	sets := orderPartners(group, length)
 	seats := initialSeats(sets, face, l, h, margin)

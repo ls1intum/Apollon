@@ -23,7 +23,7 @@ func (out *drawing) text(value string, x, y, size float64, weight, align, ink st
 // Derive occupied sides from the solved path, since the stored handles can
 // disagree with the actual attachments. Socket edges stop before the circle.
 func resolveInterfaces(d diagram, boxes map[string]box, routes []route) {
-	if d.Type != "ComponentDiagram" && d.Type != "DeploymentDiagram" {
+	if d.Type != diagramComponentDiagram && d.Type != diagramDeploymentDiagram {
 		return
 	}
 	occupied := map[string]map[side]bool{}
@@ -66,7 +66,7 @@ func resolveInterfaces(d diagram, boxes map[string]box, routes []route) {
 		d.Edges[i].reducedSocket = len(sides) > 2 || len(sides) == 2 && sides[0].opposite() != sides[1]
 		radius := radii[e.Target]
 		if radius == 0 {
-			radius = 15
+			radius = interfaceRadius
 		}
 		d.Edges[i].socketRadius = radius
 	}
@@ -93,11 +93,11 @@ func resolveInterfaces(d diagram, boxes map[string]box, routes []route) {
 func drawComponent(out *drawing, c node, b box, stroke, fill, ink string) {
 	w, h, d := b.w, b.h, c.Data
 	if strings.HasSuffix(c.Type, "Interface") {
-		fmt.Fprintf(out, `<circle cx="%g" cy="%g" r="%g" stroke="%s" stroke-width="2" fill="%s"/>`, w/2, h/2, w/2, stroke, fill)
-		x, y, align := w/2, h+14.5, "middle"
+		fmt.Fprintf(out, `<circle cx="%g" cy="%g" r="%g" stroke="%s" stroke-width="%d" fill="%s"/>`, w/2, h/2, w/2, stroke, interfaceStroke, fill)
+		x, y, align := w/2, h+(padding+nameLineHeight)/2.0, "middle"
 		switch c.labelSide {
 		case "top":
-			y = -14.5
+			y = -(padding + nameLineHeight) / 2.0
 		case "left":
 			x, y, align = -5, h/2, "end"
 		case "right":
@@ -113,7 +113,7 @@ func drawComponent(out *drawing, c node, b box, stroke, fill, ink string) {
 	show := d.IsComponentHeaderShown
 	reserve := 20.
 	topAligned := false
-	if c.Type == "deploymentNode" {
+	if c.Type == nodeDeploymentNode {
 		fmt.Fprintf(out, `<g stroke="%s" stroke-width="2" fill="%s"><path d="M 0 8 l 8 -8 H %g l -8 8 Z"/><path d="M %g 0 V %g l -8 8 V 8 Z"/><rect y="8" width="%g" height="%g"/></g>`, stroke, fill, w, w, h-8, w-8, h-8)
 		topAligned = true
 		stereotype = d.Stereotype
@@ -121,17 +121,17 @@ func drawComponent(out *drawing, c node, b box, stroke, fill, ink string) {
 		reserve = 24
 	} else {
 		fmt.Fprintf(out, `<rect stroke="%s" stroke-width="2" fill="%s" width="%g" height="%g"/>`, stroke, fill, w, h)
-		if c.Type == "deploymentArtifact" {
+		if c.Type == nodeDeploymentArtifact {
 			fmt.Fprintf(out, `<g transform="translate(%g,7)" stroke="%s" stroke-width="1.5" stroke-miterlimit="10"><path d="M 0 0 L 13 0 L 19.2 7.25 L 19.2 24 L 0 24 L 0 0 Z" fill="%s"/><path d="M 13 0 L 13 7.25 L 19.2 7.25" fill="none"/></g>`, w-25, stroke, fill)
 			show = false
 			reserve = 60
 		} else {
 			iconFill := "none"
-			if c.Type == "deploymentComponent" {
+			if c.Type == nodeDeploymentComponent {
 				iconFill = fill
 			}
 			fmt.Fprintf(out, `<g transform="translate(%g,8)" stroke="%s" stroke-width="1.5" stroke-miterlimit="10"><path d="M 4.8 0 L 24 0 L 24 24 L 4.8 24 L 4.8 19.2 L 0 19.2 L 0 14.4 L 4.8 14.4 L 4.8 9.6 L 0 9.6 L 0 4.8 L 4.8 4.8 Z" fill="%s"/><path d="M 4.8 4.8 L 9.6 4.8 L 9.6 9.6 L 4.8 9.6 M 4.8 14.4 L 9.6 14.4 L 9.6 19.2 L 4.8 19.2" fill="none"/></g>`, w-32, stroke, iconFill)
-			if c.Type == "componentSubsystem" {
+			if c.Type == nodeComponentSubsystem {
 				topAligned = true
 				show = d.IsComponentSubsystemHeaderShown
 				stereotype = "subsystem"
@@ -140,14 +140,14 @@ func drawComponent(out *drawing, c node, b box, stroke, fill, ink string) {
 	}
 	budget := h - 16
 	if show {
-		budget -= 19
+		budget -= stereotypeLineHeight + stereotypeNameGap
 	}
 	if topAligned {
-		budget = h - 49
+		budget = h - 30 - nameLineHeight
 	}
-	lines := c.metrics.linesFor(name, max(1, w-reserve), max(1, int(budget/19)))
-	y := h/2 - float64(len(lines)-1)*9.5
-	if c.Type == "deploymentArtifact" {
+	lines := c.metrics.linesFor(name, max(1, w-reserve), max(1, int(budget/nameLineHeight)))
+	y := h/2 - float64(len(lines)-1)*nameLineHeight/2
+	if c.Type == nodeDeploymentArtifact {
 		// DeploymentArtifactSVG anchors the first line beside the icon
 		// even when the artifact has been resized.
 		y = 25
@@ -158,7 +158,7 @@ func drawComponent(out *drawing, c node, b box, stroke, fill, ink string) {
 		if topAligned {
 			y += 11
 		} else {
-			y += 9.5
+			y += (stereotypeLineHeight + stereotypeNameGap) / 2.0
 		}
 		sy := y - 21
 		if topAligned {
@@ -167,10 +167,10 @@ func drawComponent(out *drawing, c node, b box, stroke, fill, ink string) {
 		out.text("«"+stereotype+"»", w/2, sy, 12.8, "bold", "middle", ink)
 	}
 	label(out, lines, w/2, y, "bold", ink, true)
-	if c.Type == "deploymentNode" {
+	if c.Type == nodeDeploymentNode {
 		for i, s := range lines {
 			a, z := c.metrics.centeredBounds(strings.TrimSpace(s), "bold")
-			ly := y + 9.6 + float64(i*lineHeight)
+			ly := y + 9.6 + float64(i*nameLineHeight)
 			fmt.Fprintf(out, `<line x1="%g" x2="%g" y1="%g" y2="%g" stroke="%s" stroke-width="1.2"/>`, w/2+a, w/2+z, ly, ly, ink)
 		}
 	}
@@ -182,12 +182,12 @@ func socket(kind string) bool {
 
 func drawSocket(out *drawing, r segment, e edge, stroke string) {
 	// Required-interface sockets follow the actual target ball radius.
-	radius := e.socketRadius + 4
+	radius := e.socketRadius + socketGap
 	a := math.Atan2(r.to.Y-r.from.Y, r.to.X-r.from.X)
 	sin, cos := math.Sincos(a)
-	delta := 82.5 * math.Pi / 180
+	delta := socketArcDegrees * math.Pi / 360
 	if e.reducedSocket {
-		delta = 42.5 * math.Pi / 180
+		delta = quarterSocketArcDegrees * math.Pi / 360
 	}
 	dx, dy := radius*math.Cos(delta), radius*math.Sin(delta)
 	c := point{r.to.X + radius*cos, r.to.Y + radius*sin}
@@ -197,5 +197,5 @@ func drawSocket(out *drawing, r segment, e edge, stroke string) {
 	mid := at(0)
 	out.include(point{mid.X - radius - 1, mid.Y - radius - 1})
 	out.include(point{mid.X + radius + 1, mid.Y + radius + 1})
-	fmt.Fprintf(out, `<path d="M%g,%g A%g,%g 0 0,0 %g,%g" fill="none" stroke="%s" stroke-width="2"/>`, u.X, u.Y, radius, radius, v.X, v.Y, stroke)
+	fmt.Fprintf(out, `<path d="M%g,%g A%g,%g 0 0,0 %g,%g" fill="none" stroke="%s" stroke-width="%d"/>`, u.X, u.Y, radius, radius, v.X, v.Y, stroke, interfaceStroke)
 }

@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
+	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -139,6 +142,81 @@ func TestLineHeightAndSocketArcs(t *testing.T) {
 	for _, old := range []string{"Math.round", "required-interface-quarter", "270"} {
 		if err := emitTextAndSockets(&out, strings.Replace(source, old, "other", 1), "18"); err == nil {
 			t.Errorf("accepted changed %s", old)
+		}
+	}
+}
+
+func TestSwatches(t *testing.T) {
+	var out bytes.Buffer
+	src := `"--apollon-swatch-red": "#dc2626",`
+	if err := emitSwatches(&out, []byte(src)); err != nil || !strings.Contains(out.String(), `"var(--apollon-swatch-red)": "#dc2626"`) {
+		t.Fatalf("invalid swatch table %q: %v", out.String(), err)
+	}
+	if err := emitSwatches(&out, []byte(src+"\n"+`"--apollon-swatch-blue": computed,`)); err == nil {
+		t.Fatal("silently skipped a swatch")
+	}
+}
+
+// Exercise the complete generation path with a modified editor checkout in
+// memory. A missed input to -check would keep the old generated constant.
+func TestSocketGapDrift(t *testing.T) {
+	source := fstest.MapFS{}
+	read := func(name string) {
+		data, err := os.ReadFile("../../../library/lib/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		source[name] = &fstest.MapFile{Data: data}
+	}
+	read("fontStack.ts")
+	for _, file := range layoutSources {
+		read(file.file)
+	}
+	const file = "utils/geometry/routingConstants.ts"
+	gap := regexp.MustCompile(`const INTERFACE_SOCKET_GAP = [0-9]+`)
+	for _, value := range []string{"4", "8"} {
+		source[file].Data = gap.ReplaceAll(source[file].Data, []byte("const INTERFACE_SOCKET_GAP = "+value))
+		var out bytes.Buffer
+		if err := emitLayout(&out, source); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), "socketGap = "+value+"\n") {
+			t.Fatalf("socket gap %s not propagated", value)
+		}
+	}
+}
+
+// Compare sets so reordering either source does not change model support.
+func TestEditorRecordsMatchSchema(t *testing.T) {
+	const base = "../../../library/"
+	var schema struct {
+		Definitions map[string]struct{ Enum []string }
+	}
+	raw, err := os.ReadFile(base + "schema/uml-model-4.schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatal(err)
+	}
+	for _, record := range []struct{ file, name, enum string }{
+		{"types/DiagramType.ts", "UMLDiagramType", "UMLDiagramType"},
+		{"modelElementTypes.ts", "DiagramNodeTypeRecord", "DiagramNodeType"},
+		{"modelElementTypes.ts", "DiagramEdgeTypeRecord", "DiagramEdgeType"},
+	} {
+		body, err := os.ReadFile(base + "lib/" + record.file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys, err := recordKeys(string(body), record.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		values := schema.Definitions[record.enum].Enum
+		slices.Sort(keys)
+		slices.Sort(values)
+		if !slices.Equal(keys, values) {
+			t.Errorf("%s differs from the v4 schema: %v vs %v", record.name, keys, values)
 		}
 	}
 }

@@ -27,28 +27,28 @@ func drawBPMN(out *drawing, c node, b box, stroke, fill, ink string) {
 		fmt.Fprintf(out, `<text x="%g" y="%g" font-size="14px" font-weight="400" fill="%s" %s text-anchor="middle">%s</text>`, w/2, h+20.5, ink, font, esc(d.Name))
 	}
 	switch c.Type {
-	case "bpmnPool":
+	case nodeBpmnPool:
 		fmt.Fprintf(out, `<rect width="%g" height="%g" stroke="%s" stroke-width="2" fill="%s"/><line x1="40" y1="0" x2="40" y2="%g" stroke="%s" stroke-width="2"/>`, w, h, stroke, fill, h, stroke)
 		fmt.Fprintf(out, `<text x="20" y="%g" font-size="16px" font-weight="400" fill="%s" %s text-anchor="middle" transform="rotate(-90,20,%g)">%s</text>`, h/2+5.6, ink, font, h/2, esc(d.Name))
 		out.textBounds(d.Name, 20, h/2, 16, "middle", "normal", -90)
 		// The editor includes the unrotated local text box in the viewport.
 		out.textBounds(d.Name, 20, h/2, 16, "middle", "normal", 0)
-	case "bpmnStartEvent", "bpmnIntermediateEvent", "bpmnEndEvent":
+	case nodeBpmnStartEvent, nodeBpmnIntermediateEvent, nodeBpmnEndEvent:
 		radius := math.Min(w, h) / 2
 		circle := func(r float64, weight int) {
 			fmt.Fprintf(out, `<circle cx="%g" cy="%g" r="%g" stroke-width="%d" stroke="%s" fill="%s"/>`, w/2, h/2, r, weight, stroke, fill)
 		}
-		if c.Type == "bpmnEndEvent" {
+		if c.Type == nodeBpmnEndEvent {
 			circle(radius, 4)
 		} else {
 			circle(radius, 2)
 		}
-		if c.Type == "bpmnIntermediateEvent" {
+		if c.Type == nodeBpmnIntermediateEvent {
 			circle(radius-3.5, 2)
 		}
 		icon(c.Type+"/"+d.EventType, w/2-10, h/2-10)
 		caption()
-	case "bpmnGateway":
+	case nodeBpmnGateway:
 		x, y, r := w/2, h/2, math.Min(w, h)/2
 		fmt.Fprintf(out, `<polygon points="%g,%g %g,%g %g,%g %g,%g" stroke-width="2" stroke="%s" fill="%s"/>`, x, y-r, x+r, y, x, y+r, x-r, y, stroke, fill)
 		if d.GatewayType == "" {
@@ -56,18 +56,18 @@ func drawBPMN(out *drawing, c node, b box, stroke, fill, ink string) {
 		}
 		icon(c.Type+"/"+d.GatewayType, x-20, y-20)
 		caption()
-	case "bpmnAnnotation":
+	case nodeBpmnAnnotation:
 		fill = paint(d.FillColor, "none")
 		// The editor includes the chord midpoint plus the corner radius
 		// when computing the annotation bracket's overflow.
 		out.include(point{b.x - 5, b.y - 5})
 		out.include(point{b.x - 5, b.y + h + 5})
 		fmt.Fprintf(out, `<path d="M20,0 L10,0 A10 10 280 0 0 0 10 L0,%g A10 10 180 0 0 10 %g L20,%g" fill="%s" stroke-width="2" stroke="%s"/><rect x="19" width="%g" height="%g" fill="%s"/>`, h-10, h, h, fill, stroke, w-20, h, fill)
-		label(out, c.metrics.linesFor(d.Name, w-28, max(1, int((h-16)/19))), (w+20)/2, h/2, "bold", ink, false)
-	case "bpmnDataObject":
+		label(out, c.metrics.linesFor(d.Name, w-28, max(1, int((h-16)/nameLineHeight))), (w+20)/2, h/2, "bold", ink, false)
+	case nodeBpmnDataObject:
 		fmt.Fprintf(out, `<path d="M0,0 L0,%g L%g,%g L%g,15 L%g,0 L%g,15 L%g,15 L%g,0 L0,0" stroke="%s" stroke-width="2" fill="%s"/>`, h, w, h, w, w-15, w-15, w, w-15, stroke, fill)
 		caption()
-	case "bpmnDataStore":
+	case nodeBpmnDataStore:
 		fmt.Fprintf(out, `<path d="M0 10 L0 %g A%g 10 0 0 0 %g %g L%g 10 A%g 10 180 0 0 0 10" stroke="%s" stroke-width="2" fill="%s"/>`, h-10, w/2, w, h-10, w, w/2, stroke, fill)
 		for _, y := range []int{30, 20, 10} {
 			fmt.Fprintf(out, `<path d="M0 %d A%g 10 0 0 0 %g %d" stroke="%s" stroke-width="2" fill="none"/>`, y, w/2, w, y, stroke)
@@ -78,14 +78,14 @@ func drawBPMN(out *drawing, c node, b box, stroke, fill, ink string) {
 		weight := 2
 		space := 16.
 		switch c.Type {
-		case "bpmnCallActivity":
+		case nodeBpmnCallActivity:
 			weight = 6
-		case "bpmnGroup":
+		case nodeBpmnGroup:
 			extra = ` stroke-dasharray="10"`
 			fill = "none"
-		case "bpmnSubprocess":
+		case nodeBpmnSubprocess:
 			space = 28
-		case "bpmnTask":
+		case nodeBpmnTask:
 			if d.TaskType != "" {
 				space += 22
 			}
@@ -95,17 +95,17 @@ func drawBPMN(out *drawing, c node, b box, stroke, fill, ink string) {
 		}
 		fmt.Fprintf(out, `<rect width="%g" height="%g" rx="10" ry="10" fill="%s" stroke="%s" stroke-width="%d"%s/>`, w, h, fill, stroke, weight, extra)
 		switch c.Type {
-		case "bpmnTransaction":
+		case nodeBpmnTransaction:
 			fmt.Fprintf(out, `<rect x="3" y="3" width="%g" height="%g" rx="7" ry="7" fill="none" stroke="%s" stroke-width="2"/>`, w-6, h-6, stroke)
-		case "bpmnSubprocess":
+		case nodeBpmnSubprocess:
 			// A nested transform can shift the stroke at fractional zoom.
 			x, y := w/2, h-7
 			fmt.Fprintf(out, `<rect x="%g" y="%g" width="14" height="14" fill="none" stroke="%s" stroke-width="2"/><line x1="%g" y1="%g" x2="%g" y2="%g" stroke="%s" stroke-width="2"/><line x1="%g" y1="%g" x2="%g" y2="%g" stroke="%s" stroke-width="2"/>`, x-7, y-7, stroke, x-4, y, x+4, y, stroke, x, y-4, x, y+4, stroke)
-		case "bpmnTask":
+		case nodeBpmnTask:
 			icon(c.Type+"/"+d.TaskType, 10, 10)
 		}
-		label(out, c.metrics.linesFor(d.Name, w-16, max(1, int((h-space)/19))), w/2, h/2, "bold", ink, false)
-		if c.Type == "bpmnTask" {
+		label(out, c.metrics.linesFor(d.Name, w-16, max(1, int((h-space)/nameLineHeight))), w/2, h/2, "bold", ink, false)
+		if c.Type == nodeBpmnTask {
 			icon("marker/"+d.Marker, w/2-7, h-16)
 		}
 	}

@@ -9,12 +9,15 @@ import (
 	"strings"
 )
 
-// Only allow literal CSS hex colors in presentation attributes.
+// Resolve the editor palette to literal hex. No other CSS is allowed.
 func paint(s, fallback string) string {
 	if s == "" {
 		return fallback
 	}
-	if (len(s) != 4 && len(s) != 7) || s[0] != '#' || strings.Trim(s[1:], "0123456789abcdefABCDEF") != "" {
+	if s[0] != '#' {
+		return editorSwatches[s]
+	}
+	if (len(s) != 4 && len(s) != 7) || strings.Trim(s[1:], "0123456789abcdefABCDEF") != "" {
 		return ""
 	}
 	return s
@@ -125,7 +128,7 @@ func layout(nodes []node) (map[string]box, error) {
 		}
 		if c.ParentID != "" {
 			j, ok := index[c.ParentID]
-			if !ok || (!frame(nodes[j].Type) && nodes[j].Type != "component") {
+			if !ok || (!frame(nodes[j].Type) && nodes[j].Type != nodeComponent) {
 				return box{}, errors.New("missing or unsupported parent node")
 			}
 			parent, err := place(j)
@@ -196,7 +199,7 @@ func drawNode(out *drawing, c node, b box) {
 }
 
 func drawPackage(out *drawing, c node, b box, stroke, fill, ink string) {
-	fmt.Fprintf(out, `<rect x="0" y="0" width="40" height="10" stroke-width="2" stroke="%s" fill="%s"/><rect x="0" y="10" width="%g" height="%g" stroke-width="2" stroke="%s" fill="%s"/>`, stroke, fill, b.w, b.h-10, stroke, fill)
+	fmt.Fprintf(out, `<rect x="0" y="0" width="40" height="%d" stroke-width="%d" stroke="%s" fill="%s"/><rect x="0" y="%d" width="%g" height="%g" stroke-width="%d" stroke="%s" fill="%s"/>`, packageTabHeight, nodeStroke, stroke, fill, packageTabHeight, b.w, b.h-packageTabHeight, nodeStroke, stroke, fill)
 	centered(out, b.w/2, 22, []string{c.Data.Name}, ink)
 }
 
@@ -210,13 +213,11 @@ func drawUseCase(out *drawing, c node, b box, stroke, fill, ink string) {
 	centered(out, b.w/2, b.h/2, c.metrics.ellipseLines(c.Data.Name, b), ink)
 }
 
-const lineHeight = 19
-
 func centered(out *drawing, x, y float64, lines []string, ink string) {
 	fmt.Fprintf(out, `<text x="%g" y="%g" text-anchor="middle" font-size="%dpx" font-weight="600" %s fill="%s">`, x, y, fontSize, font, ink)
 	for i, l := range lines {
-		out.textBounds(strings.TrimSpace(l), x, y+float64(2*i+1-len(lines))*lineHeight/2, fontSize, "middle", "bold", 0)
-		fmt.Fprintf(out, `<tspan x="%g" y="%g">%s</tspan>`, x, y+5.6+float64(2*i+1-len(lines))*lineHeight/2, esc(l))
+		out.textBounds(strings.TrimSpace(l), x, y+float64(2*i+1-len(lines))*nameLineHeight/2, fontSize, "middle", "bold", 0)
+		fmt.Fprintf(out, `<tspan x="%g" y="%g">%s</tspan>`, x, y+5.6+float64(2*i+1-len(lines))*nameLineHeight/2, esc(l))
 	}
 	out.WriteString("</text>")
 }
@@ -233,12 +234,12 @@ func drawClass(out *drawing, c node, b box, stroke, fill, ink string) {
 	}
 	out.textBounds(c.Data.Name, b.w/2, y-5.6, fontSize, "middle", "bold", 0)
 	fmt.Fprintf(out, `<tspan x="%g" font-style="%s" y="%g">%s</tspan></text>`, b.w/2, face(c.Data.IsAbstract), y, esc(c.Data.Name))
-	if c.Type != "class" && c.Data.Name != "" {
+	if c.Type != nodeClass && c.Data.Name != "" {
 		out.underlines = append(out.underlines, underline{out.Len(), b.w / 2, y + 4, c.Data.Name, ink})
 	}
 	out.WriteString("</g>")
 	for k, rows := range [][]member{c.Data.Attributes, c.Data.Methods} {
-		if c.Type != "class" && len(rows) == 0 {
+		if c.Type != nodeClass && len(rows) == 0 {
 			continue
 		}
 		h := []int{attributeHeight, methodHeight}[k]

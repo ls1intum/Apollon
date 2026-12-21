@@ -87,9 +87,9 @@ func drawStraightLink(out *drawing, e edge, r route, stroke string) error {
 	ux, uy := dx/length, dy/length
 	marker := segment{r[len(r)-2], r[len(r)-1]}
 	tag := ""
-	if e.Type == "UseCaseInclude" {
+	if e.Type == edgeUseCaseInclude {
 		tag = "include"
-	} else if e.Type == "UseCaseExtend" {
+	} else if e.Type == edgeUseCaseExtend {
 		tag = "extend"
 	}
 	sep := ","
@@ -101,8 +101,8 @@ func drawStraightLink(out *drawing, e edge, r route, stroke string) error {
 	write("M", r[0])
 	for k := 1; k < len(r); k++ {
 		if tag != "" && k == i {
-			write(" L", point{p.X - 40*ux, p.Y - 40*uy})
-			gapEnd := point{p.X + 40*ux, p.Y + 40*uy}.round()
+			write(" L", point{p.X - labelHalfExtent*ux, p.Y - labelHalfExtent*uy})
+			gapEnd := point{p.X + labelHalfExtent*ux, p.Y + labelHalfExtent*uy}.round()
 			write(" M", gapEnd)
 			if k == len(r)-1 {
 				marker.from = gapEnd
@@ -127,7 +127,7 @@ func drawStraightLink(out *drawing, e edge, r route, stroke string) error {
 		out.textBounds(value, x, y, 12, "middle", "bold", angle)
 		fmt.Fprintf(out, `<text x="%g" y="%g" text-anchor="middle" transform="rotate(%g %g %g)" font-size="12px" font-weight="700" font-style="%s" %s fill="%s">%s</text>`, x, y+4.2, angle, x, y, face, font, ink, esc(value))
 	}
-	if e.Data.Label != "" && e.Type != "UseCaseGeneralization" && !(e.Type == "PetriNetArc" && e.Data.Label == "1") {
+	if e.Data.Label != "" && e.Type != edgeUseCaseGeneralization && !(e.Type == edgePetriNetArc && e.Data.Label == "1") {
 		text(p.X-15*uy, p.Y+15*ux, e.Data.Label, "normal")
 	}
 	if tag != "" {

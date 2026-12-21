@@ -6,13 +6,13 @@ import "fmt"
 func drawSFC(out *drawing, c node, b box, stroke, fill, ink string) {
 	w, h, d := b.w, b.h, c.Data
 	switch c.Type {
-	case "sfcStart", "sfcStep":
+	case nodeSfcStart, nodeSfcStep:
 		fmt.Fprintf(out, `<rect width="%g" height="%g" stroke="%s" fill="%s" stroke-width="2"/>`, w, h, stroke, fill)
-		if c.Type == "sfcStart" {
+		if c.Type == nodeSfcStart {
 			fmt.Fprintf(out, `<rect x="5" y="5" width="%g" height="%g" stroke="%s" fill="none" stroke-width="2"/>`, w-10, h-10, stroke)
 		}
-		label(out, c.metrics.linesFor(d.Name, w-16, max(1, int((h-16)/19))), w/2, h/2, "600", ink, false)
-	case "sfcActionTable":
+		label(out, c.metrics.linesFor(d.Name, w-16, max(1, int((h-16)/nameLineHeight))), w/2, h/2, "600", ink, false)
+	case nodeSfcActionTable:
 		fmt.Fprintf(out, `<rect width="%g" height="%g" stroke="%s" stroke-width="2" fill="none"/>`, w, h, stroke)
 		for i, row := range d.ActionRows {
 			y := float64(30 * i)
@@ -22,12 +22,12 @@ func drawSFC(out *drawing, c node, b box, stroke, fill, ink string) {
 			out.text(row.Name, 40, y+15, 14, "normal", "start", color)
 		}
 		fmt.Fprintf(out, `<line x1="30" y1="0" x2="30" y2="%g" stroke="%s" stroke-width="2"/>`, h, stroke)
-	case "sfcTransitionBranch":
+	case nodeSfcTransitionBranch:
 		fmt.Fprintf(out, `<circle cx="%g" cy="%g" r="%g" fill="%s" stroke="%s" stroke-width="2"/>`, w/2, h/2, w/2, paint(d.FillColor, stroke), stroke)
 		if d.ShowHint {
 			out.text(d.Name, w/2, h+15, 16, "400", "middle", ink)
 		}
-	case "sfcJump":
+	case nodeSfcJump:
 		fmt.Fprintf(out, `<polyline points="8,6 8,26 28,16 8,6" fill="%s" stroke="%s" stroke-width="2" stroke-linejoin="miter"/>`, fill, stroke)
 		out.text(d.Name, 36, h/2, 16, "600", "start", ink)
 	}

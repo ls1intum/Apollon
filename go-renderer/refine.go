@@ -63,7 +63,7 @@ func (s *scene) score(paths []route, focus []*edgeJob) quality {
 			length := b.length(d)
 			groups[k] = append(groups[k], clamp(grid(length*t), 0, length))
 		}
-		if j.straight && j.tier == 3 && len(r) > 2 && s.d.Type == "ClassDiagram" {
+		if j.straight && j.tier == 3 && len(r) > 2 && s.d.Type == diagramClassDiagram {
 			q.broken++
 		}
 		q.turns += float64(len(r) - 2)

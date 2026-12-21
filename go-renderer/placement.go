@@ -49,7 +49,7 @@ func (s side) rank() int { return (int(s) + 1) % 4 }
 func (b box) band(c box, s side) (float64, float64) {
 	l, h := b.span(!s.alongX())
 	a, d := c.span(!s.alongX())
-	margin := min(minClear, .3*min(h-l, d-a))
+	margin := min(minNodeClearance, .3*min(h-l, d-a))
 	return max(l, a) + margin, min(h, d) - margin
 }
 func (b box) straight(c box, s side) bool { l, h := b.band(c, s); return l <= h }
@@ -97,7 +97,7 @@ func conflict(a, b route) (cross, overlap, crowd float64) {
 				gap := math.Abs(at - v.from.axis(!x))
 				if gap == 0 {
 					overlap += shared
-				} else if gap < minClear {
+				} else if gap < crowdCells*snap {
 					crowd += shared
 				}
 			} else if line := v.from.axis(x); l < line && line < h && p < at && at < q {
@@ -147,7 +147,7 @@ func approx(a, b box, u, v side, walls []box) route {
 	}
 	for _, w := range walls {
 		l, h := w.span(x)
-		for _, c := range []float64{l - minClear, h + minClear} {
+		for _, c := range []float64{l - minNodeClearance, h + minNodeClearance} {
 			if u == v && (c-start)*u.sign() >= 0 || u != v && c >= min(start, end) && c <= max(start, end) {
 				candidates = append(candidates, c)
 			}

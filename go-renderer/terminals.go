@@ -5,8 +5,8 @@ import "math"
 
 func (b box) surface(kind string) box {
 	if nodeDefinitions[kind].ports == tabbed {
-		b.y += 10
-		b.h -= 10
+		b.y += packageTabHeight
+		b.h -= packageTabHeight
 	}
 	return b
 }
@@ -82,7 +82,7 @@ func (p *seat) candidates() []terminal {
 	b, c := p.b, p.other
 	if p.pin != nil {
 		s, r, _ := p.preferred()
-		return []terminal{{p.attach(s, r), s, loopStub, 0, min(r, 1-r)*b.length(s) <= minClear}}
+		return []terminal{{p.attach(s, r), s, loopStub, 0, min(r, 1-r)*b.length(s) <= minNodeClearance}}
 	}
 	list := make([]terminal, 0, 12)
 	add := func(s side, r float64) {
@@ -105,7 +105,7 @@ func (p *seat) candidates() []terminal {
 		}
 		length := b.length(s)
 		lo, _ := b.span(!s.alongX())
-		margin := min(minClear, .3*length)
+		margin := min(minNodeClearance, .3*length)
 		for _, at := range []float64{toward.axis(!s.alongX()) - lo, length / 2} {
 			add(s, clamp(grid(clamp(at, margin, length-margin)), margin, length-margin)/length)
 		}
@@ -119,7 +119,7 @@ func (p *seat) candidates() []terminal {
 			return
 		}
 		l, h := b.span(!s.alongX())
-		m := min(minClear, .3*(h-l))
+		m := min(minNodeClearance, .3*(h-l))
 		coord := v.axis(!s.alongX())
 		if coord >= l+m && coord <= h-m {
 			add(s, (coord-l)/(h-l))
@@ -148,7 +148,7 @@ func (j *edgeJob) ends() ([]terminal, []terminal) {
 	a, b := j.a.candidates(), j.b.candidates()
 	if socket(j.e.Type) {
 		for i := range b {
-			b[i].p = move(b[i].p, b[i].dir, 4)
+			b[i].p = move(b[i].p, b[i].dir, socketGap)
 		}
 	}
 	if len(a) == 1 && len(b) == 1 && a[0].dir == b[0].dir.opposite() && along(a[0].dir, a[0].p, b[0].p) > 0 {

@@ -110,7 +110,7 @@ func joint(s, t []terminal, walls []body, neighbors []route) (route, error) {
 
 	xs, ys := lanes(true, ends, walls, links), lanes(false, ends, walls, links)
 	size := len(xs) * len(ys)
-	if size > maxCells {
+	if size > maxRouterCells {
 		return nil, errors.New("routing grid too large")
 	}
 	g := jointSearch{
@@ -133,7 +133,7 @@ func searchField(ends []terminal, walls []body, neighbors []route) (field, []lin
 			b = b.expand(w.box)
 		}
 	}
-	ls := clipRoutes(neighbors, b.pad(4*snap+clearance))
+	ls := clipRoutes(neighbors, b.pad(4*snap+nodeClearance))
 	f := field{walls, ls}
 	// Only perimeter detours can see the wider band. Price that band
 	// separately so distant neighbors don't add extra turning lanes.
@@ -145,7 +145,7 @@ func searchField(ends []terminal, walls []body, neighbors []route) (field, []lin
 		}
 	}
 	if hasEscape && len(neighbors) > 0 {
-		f.nearby = clipRoutes(neighbors, b.pad(corridor))
+		f.nearby = clipRoutes(neighbors, b.pad(corridorPad))
 	}
 	return f, ls
 }
@@ -293,7 +293,7 @@ func (g *jointSearch) search() (route, error) {
 		}
 		a.closed = true
 		expanded++
-		if expanded > maxExpanded {
+		if expanded > maxRouterExpansions {
 			return nil, errors.New("routing search limit exceeded")
 		}
 		if a.dst == 0 {

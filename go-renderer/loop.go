@@ -46,7 +46,7 @@ func (g *router) loop(t intent, index int) (route, error) {
 			z.p = t.dst.attach(z.side, 2.0/3)
 		}
 	}
-	gap := float64(loopStub + index*clearance)
+	gap := float64(loopStub + index*nodeClearance)
 	u, v := stub(a, gap), stub(z, gap)
 	var path route
 	switch {

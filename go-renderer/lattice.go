@@ -9,13 +9,7 @@ import (
 
 // Static-export counterpart of Apollon's orthogonalRouter. A lattice line is
 // either an exact endpoint coordinate or a grid-aligned opportunity to turn.
-const (
-	corridor    = 2*loopStub + clearance
-	minClear    = 2 * snap
-	maxCells    = 40000
-	maxExpanded = 60000
-	bendPrice   = bendCells * snap
-)
+const bendPrice = bendCells * snap
 
 var directions = [...]side{top, right, bottom, left}
 
@@ -109,14 +103,14 @@ func lanes(x bool, ends []terminal, walls []body, links []link) []float64 {
 		}
 		lo = min(lo, a)
 		hi = max(hi, b)
-		v = append(v, grid(a), grid(b), grid(a-clearance), grid(b+clearance))
+		v = append(v, grid(a), grid(b), grid(a-nodeClearance), grid(b+nodeClearance))
 		l, h := o.span(!x)
 		for _, p := range walls {
 			if p.outer != "" {
 				continue
 			}
 			c, _ := p.span(x)
-			if c <= b || c-b >= 4*clearance {
+			if c <= b || c-b >= 4*nodeClearance {
 				continue
 			}
 			d, e := p.span(!x)
@@ -129,20 +123,20 @@ func lanes(x bool, ends []terminal, walls []body, links []link) []float64 {
 	}
 	v = append(v, lo-4*snap, hi+4*snap)
 	if outerLo < lo {
-		for s := snap * math.Floor((outerLo-clearance)/snap); s >= outerLo-corridor+clearance; s -= snap {
+		for s := snap * math.Floor((outerLo-nodeClearance)/snap); s >= outerLo-corridorPad+nodeClearance; s -= snap {
 			v = append(v, s)
 		}
 	}
 	if outerHi > hi {
-		for s := snap * math.Ceil((outerHi+clearance)/snap); s <= outerHi+corridor-clearance; s += snap {
+		for s := snap * math.Ceil((outerHi+nodeClearance)/snap); s <= outerHi+corridorPad-nodeClearance; s += snap {
 			v = append(v, s)
 		}
 	}
 	escape := func(a, b float64) float64 {
 		if a < b {
-			return snap * math.Floor((a-minClear)/snap)
+			return snap * math.Floor((a-minNodeClearance)/snap)
 		}
-		return snap * math.Ceil((a+minClear)/snap)
+		return snap * math.Ceil((a+minNodeClearance)/snap)
 	}
 	for _, l := range links {
 		a, b := l.from.axis(x), l.to.axis(x)
@@ -216,16 +210,16 @@ func clearanceCost(low, high, length float64) float64 {
 	nearest := min(low, high)
 	proximity := 0.
 	if !math.IsInf(nearest, 1) {
-		room := min(clearance, (low+high)/2)
+		room := min(nodeClearance, (low+high)/2)
 		deficit := math.Ceil((room - nearest) / snap)
 		if deficit > 0 {
-			proximity += deficit * (1. / (clearance / snap)) * length
+			proximity += deficit * (float64(clearanceRate) / (nodeClearance / snap)) * length
 		}
-		if nearest == 0 || nearest < minClear && room >= minClear {
+		if nearest == 0 || nearest < minNodeClearance && room >= minNodeClearance {
 			proximity += hugRate * length
 		}
-		if low+high > 0 && low+high < 4*clearance {
-			proximity += 1e-6 * (math.Abs(low-high) / (low + high)) * length
+		if low+high > 0 && low+high < 4*nodeClearance {
+			proximity += channelTieBreak * (math.Abs(low-high) / (low + high)) * length
 		}
 	}
 	return proximity
@@ -246,7 +240,7 @@ func (f field) neighborPenalty(x bool, start, end, at float64) float64 {
 			gap := math.Abs(at - s.from.axis(!x))
 			if gap == 0 {
 				penalty += overlapRate * shared
-			} else if gap < minClear {
+			} else if gap < crowdCells*snap {
 				penalty += crowdRate * shared
 			}
 		} else if c < at && at < d {
