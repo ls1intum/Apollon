@@ -13,7 +13,7 @@ Start at [Options.Render](render.go). Both export formats use the same v4 parser
 | Drawing  | Apply CSS rounding after routing. Include labels and decorations in the viewBox, paint parents before children and draw edges last | [render.go](render.go), [edges.go](edges.go), [label.go](label.go)                                                                 |
 | PDF      | Read the renderer's internal SVG vocabulary, write vector paths and embed font subsets with Unicode mappings                       | [pdf.go](pdf.go), [pdf_svg.go](pdf_svg.go), [pdf_paths.go](pdf_paths.go), [pdf_text.go](pdf_text.go), [pdf_fonts.go](pdf_fonts.go) |
 
-Keep the API v4-only. Call the editor's importer upstream for older formats. Put compatibility decisions for the resulting v4 records in [compatibility.go](compatibility.go). For example, the presence of the old manual-layout flag indicates migrated endpoints, even when its value is false.
+Keep layout and painting v4-only. [legacy.go](legacy.go) and [legacy_edges.go](legacy_edges.go) import historical inputs before normal validation. Preserve object enumeration order, nested member IDs and the distinction between absolute and parent-relative coordinates. The generator reads the four type and handle maps from the [editor importer](../library/lib/utils/versionConverter.ts). Run `go generate` after changing those maps. Put compatibility decisions for the resulting v4 records in [compatibility.go](compatibility.go). For example, the presence of the old manual-layout flag indicates migrated endpoints, even when its value is false.
 
 ## Adding a diagram type
 

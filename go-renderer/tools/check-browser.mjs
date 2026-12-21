@@ -332,8 +332,9 @@ function variants(original, fonts) {
   return inputs
 }
 
-async function artemisCases(page, base) {
-  // Feed the native renderer only v4. The editor owns migration of v2/v3.
+async function artemisCases(page, base, legacyInputs) {
+  // Only the browser reference goes through TypeScript. Feed the original
+  // v2/v3 JSON independently to Go and compare both native output formats.
   const cases = new Map()
   const compass =
     "src/test/resources/de/tum/cit/aet/artemis/modeling/compass/umlmodel"
@@ -355,6 +356,7 @@ async function artemisCases(page, base) {
       raw
     )
     assert.match(model.version, /^4\./)
+    legacyInputs.set(path, raw)
     cases.set(path, model)
   }
   for (const path of [
@@ -617,6 +619,7 @@ try {
   )
   if (suite === "artemis")
     assert(artemis, "--suite artemis requires --artemis <checkout>")
+  const legacyInputs = new Map()
   const groups = new Map()
   const { types, validate } = validator()
   const fallbacks = new Map()
@@ -649,7 +652,7 @@ try {
     }
   }
   if (artemis && ["regression", "artemis", "all"].includes(suite))
-    groups.set("artemis", await artemisCases(page, artemis))
+    groups.set("artemis", await artemisCases(page, artemis, legacyInputs))
   if (suite === "all" || suite === "layout")
     groups.set("layout", layoutCases(fixtures(), validate))
   if (["all", "layout", "routes"].includes(suite))
@@ -666,7 +669,8 @@ try {
       expectedErrors = 0
     assert(cases.size > 0)
     for (const [name, model] of cases) {
-      writeFileSync(input, JSON.stringify(model))
+      const legacy = group === "artemis" && legacyInputs.get(name)
+      writeFileSync(input, JSON.stringify(legacy || model))
       try {
         const family = fallbacks.get(name)
         const fallback = family && join(root, "testdata/fonts", family + ".ttf")
@@ -677,6 +681,26 @@ try {
           encoding: "utf8",
           timeout: 20000,
         })
+        if (legacy) {
+          const reference = join(dir, "imported.json")
+          writeFileSync(reference, JSON.stringify(model))
+          assert.equal(
+            actual,
+            execFileSync(binary, [...args, reference], { encoding: "utf8" }),
+            "native legacy SVG differs from editor-imported v4"
+          )
+          if (pdf) {
+            const renderPDF = (path) =>
+              execFileSync(binary, [...args, "-format", "pdf", path], {
+                timeout: 20000,
+                maxBuffer: 16000000,
+              })
+            assert(
+              renderPDF(input).equals(renderPDF(reference)),
+              "native legacy PDF differs from editor-imported v4"
+            )
+          }
+        }
         const mismatch = await page.evaluate(compare, {
           model,
           actual,

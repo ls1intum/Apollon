@@ -40,6 +40,9 @@ func main() {
 	if err := emitModelTypes(&out, lib); err != nil {
 		log.Fatal(err)
 	}
+	if err := emitLegacyMaps(&out, string(read("library/lib/utils/versionConverter.ts"))); err != nil {
+		log.Fatal(err)
+	}
 	if err := emitSwatches(&out, read("library/lib/constants.ts")); err != nil {
 		log.Fatal(err)
 	}

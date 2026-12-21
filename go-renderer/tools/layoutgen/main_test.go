@@ -221,3 +221,16 @@ func TestEditorRecordsMatchSchema(t *testing.T) {
 		}
 	}
 }
+
+func TestLegacyEntries(t *testing.T) {
+	const prefix = "const example: Record<string, string> = {\n"
+	for _, s := range []string{"// empty", "...other,", "key: expr,", "key: \"x\",\nkey: \"y\","} {
+		if _, err := legacyEntries(prefix+s+"\n}", "example"); err == nil {
+			t.Errorf("accepted %q", s)
+		}
+	}
+	entries, err := legacyEntries(prefix+"Topright: \"top-right\", // iOS\n\"data association\": \"BPMNDataAssociationFlow\",\n}", "example")
+	if err != nil || !slices.Equal(entries, [][2]string{{"Topright", "top-right"}, {"data association", "BPMNDataAssociationFlow"}}) {
+		t.Fatal(entries, err)
+	}
+}

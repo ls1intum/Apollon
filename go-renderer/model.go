@@ -86,27 +86,44 @@ func (e *edge) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
-func parse(raw []byte) (diagram, error) {
+// A request may wrap a saved editor model in an additional string or object.
+func decodeModel(raw []byte) (diagram, error) {
 	var d diagram
 	if len(raw) > 4<<20 {
 		return d, errors.New("input exceeds 4 MiB")
 	}
-	var outer struct{ Model json.RawMessage }
-	if err := json.Unmarshal(raw, &outer); err != nil {
-		return d, err
-	}
-	if body := outer.Model; len(body) > 0 {
-		if body[0] == '"' {
+	for depth := 0; depth <= 2; depth++ {
+		var envelope struct {
+			Model   json.RawMessage
+			Version string
+		}
+		if err := json.Unmarshal(raw, &envelope); err != nil {
+			return d, err
+		}
+		if len(envelope.Model) == 0 {
+			if legacyVersion.MatchString(envelope.Version) {
+				return importLegacy(raw, envelope.Version)
+			}
+			if err := json.Unmarshal(raw, &d); err != nil {
+				return d, err
+			}
+			return d, nil
+		}
+		raw = envelope.Model
+		if raw[0] == '"' {
 			var s string
-			if err := json.Unmarshal(body, &s); err != nil {
+			if err := json.Unmarshal(raw, &s); err != nil {
 				return d, err
 			}
 			raw = []byte(s)
-		} else {
-			raw = body
 		}
 	}
-	if err := json.Unmarshal(raw, &d); err != nil {
+	return d, errors.New("too many model wrappers")
+}
+
+func parse(raw []byte) (diagram, error) {
+	d, err := decodeModel(raw)
+	if err != nil {
 		return d, err
 	}
 	spec, ok := notations[d.Type]

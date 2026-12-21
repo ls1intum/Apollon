@@ -1,4 +1,4 @@
-// Package diagram converts Apollon v4 models to SVG and PDF in pure Go.
+// Package diagram converts Apollon v2, v3 and v4 models to SVG and PDF in pure Go.
 package diagram
 
 //go:generate go -C tools/layoutgen run .
@@ -41,7 +41,10 @@ func Render(raw []byte) ([]byte, error) { return Options{}.Render(raw) }
 
 // Options configures font selection for one independent rendering.
 type Options struct {
-	Fonts *Fonts
+	// EmbedInter includes the four built-in Inter faces in SVG exports.
+	// PDF always embeds subsets and ignores this option.
+	EmbedInter bool
+	Fonts      *Fonts
 	// StrictGlyphs reports an error instead of estimating an unsupported glyph's advance.
 	StrictGlyphs bool
 	// PixelAlignedInk includes outward-rounded glyph bounds in text extents, as on Linux Chromium.
@@ -101,6 +104,11 @@ func (options Options) svg(body *drawing) ([]byte, error) {
 	var out bytes.Buffer
 	out.Grow(body.Len() + 180)
 	fmt.Fprintf(&out, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="%g %g %g %g" width="%g" height="%g" shape-rendering="geometricPrecision"><g>`, minX-margin, minY-margin, w, h, w, h)
+	if options.EmbedInter {
+		if err := writeInterCSS(&out); err != nil {
+			return nil, err
+		}
+	}
 	body.writeBody(&out, w, h)
 	if options.StrictGlyphs {
 		if err := body.metrics.checkCoverage(out.Bytes()); err != nil {
