@@ -58,7 +58,7 @@ func flowLabel(out *drawing, path route, name, ink string, all []segment) {
 				}
 				b = box{b.x - clearance, b.y - clearance, b.w + 2*clearance, b.h + 2*clearance}
 				cost := []int{0, 0, btoi(lo > hi), int(rounded(math.Hypot(p.X-middle.X, p.Y-middle.Y))), side}
-				for _, node := range out.boxes {
+				for _, node := range out.obstacles {
 					if node.x < b.x+b.w && node.x+node.w > b.x && node.y < b.y+b.h && node.y+node.h > b.y {
 						cost[0]++
 					}
@@ -74,6 +74,8 @@ func flowLabel(out *drawing, path route, name, ink string, all []segment) {
 			}
 		}
 	}
+	out.snapText = true
 	out.textBounds(name, x, y-4.2, 12, align, "bold", 0)
+	out.snapText = false
 	fmt.Fprintf(out, `<text x="%g" y="%g" text-anchor="%s" font-size="12px" font-weight="700" %s fill="%s">%s</text>`, x, y, align, font, ink, esc(name))
 }

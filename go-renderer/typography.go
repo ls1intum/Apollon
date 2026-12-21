@@ -132,6 +132,26 @@ func (m *typography) selectStyle(style string) {
 	m.style = style
 }
 
+// Hanging captions can have ink below the nominal line box (e.g. g).
+func (m *typography) descent(s string, size, minimum float64) float64 {
+	m.selectStyle("normal")
+	for _, r := range s {
+		f := m.ResolveFace(r)
+		gid, ok := f.NominalGlyph(r)
+		if !ok {
+			continue
+		}
+		if bounds, ok := f.GlyphExtents(gid); ok {
+			depth := -float64(bounds.YBearing+bounds.Height) * size / float64(f.Upem())
+			if m.pixelAlignedInk {
+				depth = math.Ceil(depth)
+			}
+			minimum = max(minimum, depth)
+		}
+	}
+	return minimum
+}
+
 // centeredBounds returns the horizontal SVG text box relative to its anchor.
 // The advance positions the text. Glyph ink can extend past that advance when
 // the rasterizer rounds the individual glyph bounds to whole device pixels.
@@ -139,6 +159,10 @@ func (m *typography) centeredBounds(s, style string) (float64, float64) {
 	return m.boundsAt(s, style, fontSize)
 }
 func (m *typography) boundsAt(s, style string, size float64) (float64, float64) {
+	// SVG text in a single span collapses line breaks and runs of spaces.
+	if strings.ContainsAny(s, "\n\t\r") || strings.Contains(s, "  ") {
+		s = strings.Join(strings.Fields(s), " ")
+	}
 	advance := m.width(s, style) * size / fontSize
 	w := math.Ceil(advance*64) / 64
 	left, right := -w/2, -w/2
@@ -147,9 +171,9 @@ func (m *typography) boundsAt(s, style string, size float64) (float64, float64) 
 	}
 	m.selectStyle(style)
 	runes := []rune(norm.NFC.String(s))
-	input := shaping.Input{Text: runes, RunEnd: len(runes), Direction: di.DirectionLTR, Size: fixed.I(int(4 * size))}
+	input := shaping.Input{Text: runes, RunEnd: len(runes), Direction: di.DirectionLTR, Size: fixed.I(4 * fontSize)}
 	pen := left
-	const units = 4 * 64.0
+	units := 4 * 64.0 * fontSize / size
 	for _, run := range m.split.Split(input, m) {
 		out := m.shaper.Shape(run)
 		for _, g := range out.Glyphs {
@@ -243,37 +267,44 @@ func (m *typography) linesFor(text string, w float64, limit int) []string {
 }
 
 func (m *typography) wrap(text string, w float64, limit int, style string) []string {
+	// The editor fits lines first, then appends the ellipsis to the last
+	// visible row. Reserving its width early loses an extra grapheme.
+	w = max(1, w)
 	var lines []string
-	for _, s := range strings.Split(text, "\n") {
-		var line string
-		for _, word := range breakWords(s) {
+	appendLine := func(line string) bool {
+		if len(lines) == limit {
+			lines[limit-1] = strings.TrimRight(lines[limit-1], " \t") + "…"
+			return false
+		}
+		lines = append(lines, line)
+		return true
+	}
+	for _, paragraph := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		line := ""
+		for _, word := range breakWords(paragraph) {
 			if line != "" && m.width(strings.TrimRight(line+word, " "), style) > w {
-				lines = append(lines, line)
+				if !appendLine(line) {
+					return lines
+				}
 				line = ""
 			}
-			line += word
-		}
-		lines = append(lines, strings.TrimRight(line, " "))
-	}
-	extra := len(lines) > limit
-	if extra {
-		lines = lines[:limit]
-	}
-	for i, line := range lines {
-		if !(extra && i == limit-1) && m.width(line, style) <= w {
-			continue
-		}
-		parts := clusters(strings.TrimRight(line, " "))
-		lo, hi := 0, len(parts)
-		for lo < hi {
-			mid := (lo + hi + 1) / 2
-			if m.width(strings.Join(parts[:mid], "")+"…", style) <= w {
-				lo = mid
+			if m.width(strings.TrimRight(word, " "), style) > w {
+				for _, g := range clusters(word) {
+					if line != "" && g != " " && m.width(line+g, style) > w {
+						if !appendLine(line) {
+							return lines
+						}
+						line = ""
+					}
+					line += g
+				}
 			} else {
-				hi = mid - 1
+				line += word
 			}
 		}
-		lines[i] = strings.Join(parts[:lo], "") + "…"
+		if !appendLine(strings.TrimRight(line, " ")) {
+			return lines
+		}
 	}
 	return lines
 }

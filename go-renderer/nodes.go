@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 )
 
@@ -34,9 +35,15 @@ func widthOf(s string, style string) float64 {
 	}
 	total := 0
 	var last rune
-	for _, r := range s {
+	for i, r := range s {
 		if r >= 32 && r <= 126 && last >= 32 && last <= 126 {
 			total += int(kern[uint16(256*last+r)])
+			// Inter's contextual colon.case changes the T/colon pair by
+			// -12 units in all three faces. The base pair tables disable
+			// contextual alternates because they depend on the next rune.
+			if last == 'T' && r == ':' && (i+1 == len(s) || s[i+1] < 'a' || s[i+1] > 'z') {
+				total -= 12
+			}
 		}
 		last = r
 		if r >= 32 && r <= 255 {
@@ -131,7 +138,7 @@ func layout(nodes []node) (map[string]box, error) {
 		}
 		if c.ParentID != "" {
 			j, ok := index[c.ParentID]
-			if !ok || !frame(nodes[j].Type) {
+			if !ok || (!frame(nodes[j].Type) && nodes[j].Type != "component") {
 				return box{}, errors.New("missing or unsupported parent node")
 			}
 			parent, err := place(j)
@@ -153,18 +160,39 @@ func layout(nodes []node) (map[string]box, error) {
 	return boxes, nil
 }
 
-// layout has already checked the hierarchy for cycles. Paint the roots
-// and then each generation in input order so children stay above parents.
+// Keep the editor's paint order for overlapping siblings and their
+// neighbours. Only move a parent forward when its child precedes it.
 func paintOrder(nodes []node) []int {
-	children := map[string][]int{}
+	index := make(map[string]int, len(nodes))
 	for i, n := range nodes {
-		children[n.ParentID] = append(children[n.ParentID], i)
+		index[n.ID] = i
 	}
-	order := children[""]
-	for i := 0; i < len(order); i++ {
-		order = append(order, children[nodes[order[i]].ID]...)
+	order := make([]int, 0, len(nodes))
+	seen := make([]bool, len(nodes))
+	var add func(int)
+	add = func(i int) {
+		if seen[i] {
+			return
+		}
+		seen[i] = true
+		if parent := nodes[i].ParentID; parent != "" {
+			add(index[parent])
+		}
+		order = append(order, i)
+	}
+	for i := range nodes {
+		add(i)
 	}
 	return order
+}
+
+// Chromium serializes CSS translations with six significant digits.
+func cssPosition(x float64) float64 {
+	if x == math.Trunc(x) {
+		return x
+	}
+	value, _ := strconv.ParseFloat(strconv.FormatFloat(x, 'g', 6, 64), 64)
+	return value
 }
 
 func drawNode(out *drawing, c node, b box) {
@@ -231,8 +259,7 @@ func drawClass(out *drawing, c node, b box, stroke, fill, ink string) {
 	out.textBounds(c.Data.Name, b.w/2, y-5.6, fontSize, "middle", "bold", 0)
 	fmt.Fprintf(out, `<tspan x="%g" font-style="%s" y="%g">%s</tspan></text>`, b.w/2, face(c.Data.IsAbstract), y, esc(c.Data.Name))
 	if c.Type != "class" && c.Data.Name != "" {
-		left, right := c.metrics.centeredBounds(c.Data.Name, "bold")
-		fmt.Fprintf(out, `<line x1="%g" x2="%g" y1="%g" y2="%g" stroke="%s" stroke-width="1.2"/>`, b.w/2+left, b.w/2+right, y+4, y+4, ink)
+		out.underlines = append(out.underlines, underline{out.Len(), b.w / 2, y + 4, c.Data.Name, ink})
 	}
 	out.WriteString("</g>")
 	for k, rows := range [][]member{c.Data.Attributes, c.Data.Methods} {

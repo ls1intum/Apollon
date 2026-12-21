@@ -176,12 +176,15 @@ func manual(t intent) (route, error) {
 	if len(t.e.Data.Points) < 2 || len(t.e.Data.Points) > 512 {
 		return nil, errors.New("invalid manual point count")
 	}
+	// The converter emits this flag on both manual and generated
+	// legacy routes. In either case the old endpoints are stale.
+	legacy := t.e.Data.IsManuallyLayouted != nil
 	path := slices.Clone(t.e.Data.Points)
 	for i, p := range path {
 		if math.Abs(p.X) > 1e6 || math.Abs(p.Y) > 1e6 {
 			return nil, errors.New("manual point outside bounds")
 		}
-		if i > 0 && path[i-1].X != p.X && path[i-1].Y != p.Y {
+		if !legacy && i > 0 && path[i-1].X != p.X && path[i-1].Y != p.Y {
 			return nil, errors.New("manual segment is diagonal")
 		}
 	}
@@ -200,19 +203,34 @@ func manual(t intent) (route, error) {
 			if err != nil {
 				return nil, err
 			}
-			p = move(p, s, 1)
-			if s.alongX() {
-				p.Y = path[i].Y
+			if legacy {
+				p, err = handlePoint(b, s, h, false)
+				if err != nil {
+					return nil, err
+				}
+				if endpoint.slanted && s.alongX() {
+					// The I/O parallelogram is inset 10px at mid-height.
+					p = move(b.port(s, .5), s, 1-10)
+				}
+				p = p.round()
 			} else {
-				p.X = path[i].X
+				p = move(p, s, 1)
+				if s.alongX() {
+					p.Y = path[i].Y
+				} else {
+					p.X = path[i].X
+				}
 			}
 		}
 		lo, hi := b.span(!s.alongX())
 		if at := p.axis(!s.alongX()); at < lo || at > hi {
 			return nil, errors.New("manual endpoint outside node side")
 		}
-		if len(ends) != 1 {
+		if !legacy && len(ends) != 1 {
 			p = endpoint.outline(s, p)
+		}
+		if !source && socket(t.e.Type) {
+			p = move(p, s, 4)
 		}
 		if len(ends) != 1 && len(path) > 3 && dist(path[i], path[j]) <= loopStub {
 			delta := point{p.X - path[i].X, p.Y - path[i].Y}
@@ -242,6 +260,29 @@ func manual(t intent) (route, error) {
 		}
 	}
 	p, q := path[0], path[len(path)-1]
+	if legacy {
+		if len(path) == 4 || len(path) == 2 {
+			if r := migratedLane(t.e.Data.Points, p, q, start, end); validManual(r, start, end) {
+				return r, nil
+			}
+		}
+		if len(path) > 4 && start.alongX() != end.alongX() && socket(t.e.Type) {
+			last := len(path) - 1
+			axis := end.alongX()
+			// A lane within a pixel of the router's 30px stub follows
+			// the grid. A separately dragged lane stays absolute.
+			lane := path[last-1].axis(axis)
+			safe := grid(move(q, end, loopStub).axis(axis))
+			if math.Abs(rounded(lane)-safe) <= 1 {
+				lane = safe
+			}
+			if axis {
+				path[last-1].X, path[last-2].X = lane, lane
+			} else {
+				path[last-1].Y, path[last-2].Y = lane, lane
+			}
+		}
+	}
 	if len(path) > 3 {
 		path = simplify(path)
 		// With separate lanes, moving one bend does not overwrite the
@@ -352,4 +393,65 @@ func manualTurn(p, q point, dir side, length float64) point {
 		}
 	}
 	return move(p, dir, length)
+}
+
+// Migrated models retain the previous route, including endpoints, even
+// when the relationship was never dragged. Reproject a shared lane onto
+// the new handles using the same router-stub test as the editor.
+func migratedLane(old []point, p, q point, start, end side) route {
+	axis := start.alongX()
+	if axis != end.alongX() {
+		return nil
+	}
+	a, b := p.axis(axis), q.axis(axis)
+	lane := func(v float64) route {
+		u, w := p, q
+		if axis {
+			u.X, w.X = v, v
+		} else {
+			u.Y, w.Y = v, v
+		}
+		return simplify(route{p, u, w, q})
+	}
+	if start == end {
+		if len(old) == 4 {
+			v := old[1].axis(axis)
+			if math.Abs(v-old[0].axis(axis)) <= loopStub+1 {
+				v += a - old[0].axis(axis)
+			}
+			return lane(v)
+		}
+		return nil
+	}
+	gap := along(start, p, q)
+	if gap < 2*snap {
+		return nil
+	}
+	center := func(l, r float64) float64 {
+		stub := min(loopStub, math.Floor(math.Abs(l-r)/(2*snap))*snap)
+		v := midpoint(l, r)
+		if min(math.Abs(v-l), math.Abs(v-r)) < stub {
+			return (l + r) / 2
+		}
+		return v
+	}
+	current := center(a, b)
+	if len(old) == 2 {
+		return lane(current)
+	}
+	x, y, v := old[0].axis(axis), old[3].axis(axis), old[1].axis(axis)
+	previous := center(x, y)
+	// When a saved point sits off the pixel grid, its old segment
+	// cannot coincide with the router's horizontal/vertical stub.
+	aligned := old[0].axis(!axis) == rounded(old[0].axis(!axis)) || old[3].axis(!axis) == rounded(old[3].axis(!axis))
+	if aligned && math.Abs(v-previous) <= 1 || math.Abs(rounded(v)-rounded(current)) <= 1 {
+		return lane(current)
+	}
+	for _, k := range []struct{ prev, now, sign float64 }{{x, a, start.sign()}, {y, b, end.sign()}} {
+		offset := math.Abs(v - k.prev)
+		if offset >= snap-1 && offset <= loopStub+1 {
+			return lane(k.now + k.sign*clamp(offset, snap, gap-snap))
+		}
+	}
+	return lane(v)
 }

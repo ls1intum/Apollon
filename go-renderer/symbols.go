@@ -60,11 +60,11 @@ func drawSymbol(out *drawing, c node, b box, stroke, fill, ink string) {
 		fmt.Fprintf(out, `<rect stroke="%s" fill="%s" stroke-width="2" x="0" y="0" width="%g" height="%g"%s/>`, stroke, fill, w, h, curve)
 		switch c.Type {
 		case "activity", "useCaseSystem":
-			label(out, c.metrics.linesFor(name, w-24, max(1, int((h-12)/lineHeight))), w/2, 22, "600", ink, true)
+			label(out, c.metrics.linesFor(name, w-24, max(1, int((h-28)/lineHeight))), w/2, 22, "600", ink, true)
 		case "activitySwimlane":
 			drawLanes(out, c, b, stroke, ink)
 		default:
-			label(out, c.metrics.linesFor(name, w-16, max(1, int((h-10)/lineHeight))), w/2, h/2, "bold", ink, false)
+			label(out, c.metrics.linesFor(name, w-16, max(1, int((h-16)/lineHeight))), w/2, h/2, "bold", ink, false)
 		}
 	}
 }

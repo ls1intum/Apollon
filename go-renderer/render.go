@@ -38,7 +38,7 @@ type node struct {
 		IsComponentHeaderShown, IsComponentSubsystemHeaderShown bool
 		ActionRows                                              []actionRow
 		Capacity                                                json.RawMessage
-		IsInitialMarking                                        bool
+		IsInitialMarking, ShowHint                              bool
 		Name, Stereotype, Orientation                           string
 		Lanes                                                   []lane
 		IsAbstract                                              bool
@@ -51,8 +51,11 @@ type anchor struct {
 	Ratio float64
 }
 type edge struct {
+	socketRadius                                         float64
+	reducedSocket                                        bool
 	ID, Type, Source, Target, SourceHandle, TargetHandle string
 	Data                                                 struct {
+		IsManuallyLayouted                                                   *bool
 		Messages                                                             []message
 		Points                                                               []point
 		Label, StrokeColor, TextColor                                        string
@@ -96,7 +99,20 @@ func parse(raw []byte) (diagram, error) {
 	if !ok || !strings.HasPrefix(d.Version, "4.") {
 		return d, errors.New("unsupported Apollon diagram type or version")
 	}
-	for _, n := range d.Nodes {
+	if len(d.Nodes) == 0 || len(d.Nodes) > 1000 || len(d.Edges) > 2000 {
+		return d, errors.New("unsupported node or edge count")
+	}
+	if d.Type == "BPMN" {
+		if err := d.removePoolMetadata(); err != nil {
+			return d, err
+		}
+	}
+	// Older Artemis imports use the object notation for communication nodes.
+	for i := range d.Nodes {
+		n := &d.Nodes[i]
+		if d.Type == "CommunicationDiagram" && n.Type == "objectName" {
+			n.Type = "communicationObjectName"
+		}
 		if n.Type != "titleAndDesctiption" && n.Type != "colorDescription" && !slices.Contains(spec.nodes, n.Type) {
 			return d, fmt.Errorf("unsupported %s node %q", d.Type, n.Type)
 		}
@@ -109,9 +125,6 @@ func parse(raw []byte) (diagram, error) {
 		if spec.straight && (strings.HasPrefix(d.Version, "4.0.") || strings.HasPrefix(d.Version, "4.1.")) {
 			e.Data.Points = nil
 		}
-	}
-	if len(d.Nodes) == 0 || len(d.Nodes) > 1000 || len(d.Edges) > 2000 {
-		return d, errors.New("unsupported node or edge count")
 	}
 	// Early v4 exports used capitalized keywords and encoded abstractness as a stereotype.
 	for i := range d.Nodes {
@@ -185,6 +198,11 @@ func (options Options) Render(raw []byte) ([]byte, error) {
 		return nil, err
 	}
 	resolveInterfaces(d, boxes, routes)
+	// React Flow routes with the model's dimensions. Its nested SVGs
+	// paint at the measured integer size and the serialized CSS offset.
+	for id, b := range boxes {
+		boxes[id] = box{cssPosition(b.x), cssPosition(b.y), rounded(b.w), rounded(b.h)}
+	}
 	minX, minY, maxX, maxY := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
 	for _, c := range d.Nodes {
 		b := boxes[c.ID]
@@ -238,7 +256,14 @@ func (options Options) Render(raw []byte) ([]byte, error) {
 			expand(p)
 		}
 	}
-	body := drawing{metrics: m, boxes: boxes, minX: minX, minY: minY, maxX: maxX, maxY: maxY}
+	// Frame interiors may host labels. Only solid nodes obstruct them.
+	obstacles := make([]box, 0, len(d.Nodes))
+	for _, n := range d.Nodes {
+		if !frame(n.Type) {
+			obstacles = append(obstacles, boxes[n.ID])
+		}
+	}
+	body := drawing{metrics: m, obstacles: obstacles, minX: minX, minY: minY, maxX: maxX, maxY: maxY}
 	for _, i := range paintOrder(d.Nodes) {
 		c := d.Nodes[i]
 		drawNode(&body, c, boxes[c.ID])
@@ -258,7 +283,7 @@ func (options Options) Render(raw []byte) ([]byte, error) {
 	var out bytes.Buffer
 	out.Grow(body.Len() + 180)
 	fmt.Fprintf(&out, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="%g %g %g %g" width="%g" height="%g" shape-rendering="geometricPrecision"><g>`, minX-margin, minY-margin, w, h, w, h)
-	out.Write(body.Bytes())
+	body.writeBody(&out, w, h)
 	if options.StrictGlyphs {
 		if err := m.checkCoverage(out.Bytes()); err != nil {
 			return nil, err

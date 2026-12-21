@@ -10,12 +10,12 @@ import (
 
 func drawEdges(out *drawing, edges []edge, paths []route) error {
 	var all []segment
-	for _, path := range paths {
+	for i, path := range paths {
 		for j := range path {
 			path[j] = path[j].round()
 		}
 		for j := 1; j < len(path); j++ {
-			if path[j] == path[j-1] {
+			if path[j] == path[j-1] && !(len(path) == 2 && edges[i].Type == "SfcDiagramEdge") {
 				return fmt.Errorf("edge collapses at pixel resolution")
 			}
 		}
@@ -32,7 +32,9 @@ func drawEdges(out *drawing, edges []edge, paths []route) error {
 		}
 		fmt.Fprintf(out, `<path id="%s" d="M %g %g`, esc(e.ID), path[0].X, path[0].Y)
 		for j := 1; j < len(path); j++ {
-			drawLine(out, segment{path[j-1], path[j]}, all)
+			if path[j] != path[j-1] {
+				drawLine(out, segment{path[j-1], path[j]}, all)
+			}
 		}
 		fmt.Fprintf(out, `" fill="none" stroke="%s" stroke-width="%d"`, stroke, edgeStroke)
 		if e.Type == "ClassRealization" || strings.HasSuffix(e.Type, "Dependency") || strings.HasPrefix(e.Type, "BPMN") && e.Type != "BPMNSequenceFlow" {
@@ -40,7 +42,10 @@ func drawEdges(out *drawing, edges []edge, paths []route) error {
 		}
 		out.WriteString("/>")
 		last := len(path) - 1
-		if err := drawMarker(out, e.Type, segment{path[last-1], path[last]}, stroke); err != nil {
+		tip := segment{path[last-1], path[last]}
+		if socket(e.Type) {
+			drawSocket(out, tip, e, stroke)
+		} else if err := drawMarker(out, e.Type, tip, stroke); err != nil {
 			return err
 		}
 		ink := paint(e.Data.TextColor, "#000000")
@@ -92,7 +97,9 @@ func endLabels(out *drawing, p, next point, role, multiplicity, ink string) {
 				x += 10
 			}
 		}
+		out.snapText = true
 		out.textBounds(s, x, y-5.6, fontSize, align, "normal", 0)
+		out.snapText = false
 		fmt.Fprintf(out, `<text x="%g" y="%g" text-anchor="%s" font-size="%dpx" fill="%s" font-weight="400" %s>%s</text>`, x, y, align, fontSize, ink, font, esc(s))
 	}
 }
@@ -160,10 +167,6 @@ func markerPoints(kind string, r segment) []point {
 	}
 }
 func drawMarker(out *drawing, kind string, r segment, stroke string) error {
-	if socket(kind) {
-		drawSocket(out, r, stroke)
-		return nil
-	}
 	pts := markerPoints(kind, r)
 	if len(pts) == 0 {
 		return nil

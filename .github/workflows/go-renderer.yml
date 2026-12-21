@@ -4,6 +4,11 @@ on:
     paths:
       - "go-renderer/**"
       - "library/lib/**"
+      - "library/schema/uml-model-4.schema.json"
+      - "docs/src/components/ApollonEmbed/heroModel.json"
+      - "standalone/webapp/app-store-screenshots/fixtures/**"
+      - "standalone/webapp/assets/diagramTemplates/**"
+      - "pnpm-lock.yaml"
       - "standalone/webapp/tests/fixtures/**"
       - "standalone/server/assets/fonts/**"
       - ".github/workflows/go-renderer.yml"
@@ -44,9 +49,40 @@ jobs:
         working-directory: go-renderer
         run: |
           go -C tools/layoutgen run . -check
+
+  differential:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [regression, structures]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go-renderer/go.mod
+          cache-dependency-path: go-renderer/go.sum
       - uses: ./.github/actions/setup
+      - name: Fetch pinned Artemis examples for the editor migration
+        if: matrix.suite == 'regression'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: ls1intum/Artemis
+          ref: 30e4cd1d43ce975de9f140b2e9e5e5d1637fc9cf
+          path: .tmp/artemis
+          persist-credentials: false
+          sparse-checkout: |
+            src/main/resources/demo/modeling
+            src/test/javascript/spec/helpers/sample/modeling/test-models
+            src/test/resources/de/tum/cit/aet/artemis/modeling/compass/umlmodel
       - name: Compare paths and pixels with the browser editor
         run: |
           pnpm build:lib
           pnpm --filter @tumaet/webapp exec node node_modules/@playwright/test/cli.js install --with-deps chromium
-          node go-renderer/tools/check-browser.mjs
+          sudo apt-get install -y qpdf
+          args=(--suite "${{ matrix.suite }}" --pdf)
+          if [[ "${{ matrix.suite }}" == regression ]]; then
+            args+=(--artemis .tmp/artemis)
+          fi
+          node go-renderer/tools/check-browser.mjs "${args[@]}"

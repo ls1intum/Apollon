@@ -203,16 +203,29 @@ func (s *scene) pass(jobs []*edgeJob, fixed []route, variant int, overrides map[
 				border := route{{f.x, f.y}, {f.x + f.w, f.y}, {f.x + f.w, f.y + f.h}, {f.x, f.y + f.h}, {f.x, f.y}}
 				frames = append(frames, border)
 				_, o, c := conflict(r, border)
-				if o+c > 0 {
+				if o+c > 0 || closeCrossing(r, border) {
 					needs = true
 				}
 			}
 			if needs {
-				rr, _ := joint(singleEnd(a, r[0]), singleEnd(b, r[len(r)-1]), walls, append(slices.Clone(occupied), frames...))
+				src, dst := singleEnd(a, r[0]), singleEnd(b, r[len(r)-1])
+				neighbors := append(slices.Clone(occupied), frames...)
+				rr, _ := joint(src, dst, walls, neighbors)
+				if len(src) > 0 && len(dst) > 0 && src[0].dir.alongX() != dst[0].dir.alongX() {
+					cheap := simplify(shortManual(r[0], r[len(r)-1], src[0].dir, dst[0].dir))
+					if clearElbow(cheap, walls, neighbors) {
+						rr = cheap
+					}
+				}
 				if len(rr) >= 2 {
 					r = rr
 				}
 			}
+		}
+		// A touching step and action table can share one port. Retain
+		// two endpoints for geometry, and emit the editor's move-only path.
+		if len(r) == 1 && j.e.Type == "SfcDiagramEdge" {
+			r = route{r[0], r[0]}
 		}
 		if len(r) < 2 {
 			return nil, fmt.Errorf("no route for %s", j.e.ID)
@@ -262,4 +275,48 @@ func (p *seat) original(handle string, def side) point {
 		return p.b.port(def, .5)
 	}
 	return q
+}
+
+// The editor permits a border crossing only when both segments have room
+// for the bridge to clear the nearest corner.
+func closeCrossing(r, border route) bool {
+	for _, u := range r.segments() {
+		x := u.horizontal()
+		l, h := u.span()
+		y := u.from.axis(!x)
+		for _, v := range border.segments() {
+			if v.horizontal() == x {
+				continue
+			}
+			p, q := v.span()
+			at := v.from.axis(x)
+			if l < at && at < h && p < y && y < q && min(at-l, h-at, y-p, q-y) < cornerDistance {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func clearElbow(r route, walls []body, neighbors []route) bool {
+	if len(r) < 3 {
+		return false
+	}
+	for _, s := range r.segments() {
+		for _, w := range walls {
+			if w.soft {
+				continue
+			}
+			if s.crossesBox(w.box) || !w.contains(r[0]) && !w.contains(r[len(r)-1]) && s.crossesBox(w.pad(clearance)) {
+				return false
+			}
+		}
+	}
+	for _, n := range neighbors {
+		_, o, c := conflict(r, n)
+		if o+c > 0 || closeCrossing(r, n) {
+			return false
+		}
+	}
+	return true
 }

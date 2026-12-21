@@ -3,6 +3,7 @@ package diagram
 
 import (
 	"bytes"
+	"fmt"
 	"math"
 )
 
@@ -11,8 +12,9 @@ import (
 type drawing struct {
 	bytes.Buffer
 	metrics                *typography
+	underlines             []underline
 	snapText               bool
-	boxes                  map[string]box
+	obstacles              []box
 	origin                 point
 	minX, minY, maxX, maxY float64
 }
@@ -54,4 +56,31 @@ func (out *drawing) textBounds(value string, x, y, size float64, align, style st
 			out.include(p)
 		}
 	}
+}
+
+// The editor measures underlines after the outer SVG has a viewport.
+// Defer only these lines so the viewBox is known without a second layout.
+type underline struct {
+	at        int
+	x, y      float64
+	text, ink string
+}
+
+func (out *drawing) writeBody(dst *bytes.Buffer, w, h float64) {
+	// CSS sizes are quantized to 1/64px. SVG uses the smaller scale
+	// on both axes, then the font backend quantizes the scaled em.
+	scale := min(math.Floor(w*64)/(64*w), math.Floor(h*64)/(64*h))
+	units := 100.
+	if out.metrics.pixelAlignedInk {
+		units = 64
+	}
+	size := math.Floor(fontSize*scale*units) / units
+	from := 0
+	for _, line := range out.underlines {
+		dst.Write(out.Bytes()[from:line.at])
+		from = line.at
+		left, right := out.metrics.boundsAt(line.text, "bold", size)
+		fmt.Fprintf(dst, `<line x1="%g" x2="%g" y1="%g" y2="%g" stroke="%s" stroke-width="1.2"/>`, line.x+left/scale, line.x+right/scale, line.y, line.y, line.ink)
+	}
+	dst.Write(out.Bytes()[from:])
 }

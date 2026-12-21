@@ -4,8 +4,33 @@ package diagram
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 )
+
+// The v2/v3 importer can leave legacy lane records inside a BPMN pool.
+// The editor paints only the pool. Remove only pool-owned metadata before
+// layout so a lane can't become an invisible obstacle or edge endpoint.
+func (d *diagram) removePoolMetadata() error {
+	const lane = "bpmnswimlane"
+	if !slices.ContainsFunc(d.Nodes, func(n node) bool { return n.Type == lane }) {
+		return nil
+	}
+	kinds := make(map[string]string, len(d.Nodes))
+	for _, n := range d.Nodes {
+		if _, ok := kinds[n.ID]; ok || n.ID == "" {
+			return fmt.Errorf("invalid BPMN node ID %q", n.ID)
+		}
+		kinds[n.ID] = n.Type
+	}
+	for _, n := range d.Nodes {
+		if n.Type == lane && kinds[n.ParentID] != "bpmnPool" {
+			return fmt.Errorf("invalid swimlane parent %q", n.ParentID)
+		}
+	}
+	d.Nodes = slices.DeleteFunc(d.Nodes, func(n node) bool { return n.Type == lane })
+	return nil
+}
 
 func drawBPMN(out *drawing, c node, b box, stroke, fill, ink string) {
 	w, h, d := b.w, b.h, c.Data
@@ -23,7 +48,7 @@ func drawBPMN(out *drawing, c node, b box, stroke, fill, ink string) {
 		// rewrites the baseline after calculating the clip.
 		left, right := c.metrics.boundsAt(d.Name, "normal", 14)
 		out.include(point{b.x + w/2 + left, b.y + h + 7.203125})
-		out.include(point{b.x + w/2 + right, b.y + h + 24.203125})
+		out.include(point{b.x + w/2 + right, b.y + h + 21.203125 + c.metrics.descent(d.Name, 14, 3)})
 		fmt.Fprintf(out, `<text x="%g" y="%g" font-size="14px" font-weight="400" fill="%s" %s text-anchor="middle">%s</text>`, w/2, h+20.5, ink, font, esc(d.Name))
 	}
 	switch c.Type {
@@ -98,7 +123,9 @@ func drawBPMN(out *drawing, c node, b box, stroke, fill, ink string) {
 		case "bpmnTransaction":
 			fmt.Fprintf(out, `<rect x="3" y="3" width="%g" height="%g" rx="7" ry="7" fill="none" stroke="%s" stroke-width="2"/>`, w-6, h-6, stroke)
 		case "bpmnSubprocess":
-			fmt.Fprintf(out, `<g transform="translate(%g,%g)" fill="none" stroke="%s" stroke-width="2"><rect width="14" height="14"/><line x1="3" y1="7" x2="11" y2="7"/><line x1="7" y1="3" x2="7" y2="11"/></g>`, w/2-7, h-14, stroke)
+			// A nested transform can shift the stroke at fractional zoom.
+			x, y := w/2, h-7
+			fmt.Fprintf(out, `<rect x="%g" y="%g" width="14" height="14" fill="none" stroke="%s" stroke-width="2"/><line x1="%g" y1="%g" x2="%g" y2="%g" stroke="%s" stroke-width="2"/><line x1="%g" y1="%g" x2="%g" y2="%g" stroke="%s" stroke-width="2"/>`, x-7, y-7, stroke, x-4, y, x+4, y, stroke, x, y-4, x, y+4, stroke)
 		case "bpmnTask":
 			icon(c.Type+"/"+d.TaskType, 10, 10)
 		}

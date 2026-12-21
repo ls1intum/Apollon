@@ -35,7 +35,7 @@ func drawBlock(out *drawing, c node, b box, stroke, fill, ink string) {
 	if strings.HasPrefix(c.Type, "syntaxTree") {
 		weight = "bold"
 	}
-	limit := max(1, int((h-12)/lineHeight))
+	limit := max(1, int((h-16)/lineHeight))
 	width := w - 16
 	switch c.Type {
 	case "flowchartDecision":
@@ -51,6 +51,9 @@ func drawBlock(out *drawing, c node, b box, stroke, fill, ink string) {
 			rounded = ` rx="10" ry="10"`
 		}
 		fmt.Fprintf(out, `<rect width="%g" height="%g"%s stroke="%s" stroke-width="2" fill="%s"/>`, w, h, rounded, stroke, fill)
+		if c.Type == "flowchartTerminal" {
+			width = w - 24
+		}
 		if c.Type == "flowchartFunctionCall" {
 			width = w - 36
 			for _, x := range []float64{10, w - 10} {

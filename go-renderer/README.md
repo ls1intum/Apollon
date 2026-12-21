@@ -60,6 +60,10 @@ Chromium on Linux can round the painted edges of glyphs outwards, affecting unde
 
 The router handles distributed slots, pinned anchors, obstacle avoidance, manually placed bends, line jumps and self-loops. It follows the editor's choice of paths even when an opposite-side self-loop crosses its own node. When moved pins invalidate a saved bend, Go shifts the affected lane or inserts a detour to keep both terminal legs pointing outwards. Paths can differ from the editor when it doubles back over the same line, for example after a target moves behind its source or when aligned pins face the same direction. [notation.go](notation.go) lists the supported node and edge types.
 
+Artemis can pass the result of the editor’s `importDiagram` to the renderer. The native API still requires v4. Migrated connectors retain their old endpoints even with `isManuallyLayouted: false`. Go projects those bends onto the current handles, accepts `objectName` in communication diagrams and resolves component children relative to their parent.
+
+The compatibility target is the editor’s v4 export. Legacy `bpmnswimlane` records owned by a pool add no separate drawing. A connector to such a record is rejected. Communication messages need a `text` field. Older entries with only `name` have no visible caption in either renderer.
+
 From this directory, run the Go tests and check the generated metrics. Regeneration and the drift check require `hb-shape` from HarfBuzz (`libharfbuzz-bin` on Ubuntu).
 
 ```sh
@@ -82,15 +86,24 @@ The registry test requires fixtures for every diagram, node and connector in the
 
 After an intentional change to the editor's constants, [parent node types](../library/lib/utils/geometry/nodeGeometry.ts), handle definitions or Inter fonts, run `go generate .` and review [layout_gen.go](layout_gen.go). The generator reads the TypeScript sources and font files directly. The routing and drawing algorithms are maintained in Go.
 
-The optional browser comparison uses the monorepo's JavaScript development dependencies. From the repository root, run
+The browser comparison in CI uses the monorepo's JavaScript development dependencies. From the repository root, run
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm build:lib
 pnpm --filter @tumaet/webapp exec node node_modules/@playwright/test/cli.js install chromium
-node go-renderer/tools/check-browser.mjs
+node go-renderer/tools/check-browser.mjs --pdf --artemis ../Artemis
 ```
+
+Use the [Artemis revision pinned by CI](../.github/workflows/go-renderer.yml) for the 60 cross-repository examples. The runner reads JSON from that checkout and executes the migration in Apollon. Omit `--artemis` to run the local corpus alone. Omit `--pdf` to skip the additional qpdf checks.
+
+| CI suite             | SVG comparisons | Inputs                                                                                                                                     |
+| -------------------- | --------------: | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--suite regression` |             658 | 125 fixtures, 335 variants, 130 position and label probes, eight Apollon examples, four v4 Artemis examples and 56 migrated Artemis inputs |
+| `--suite structures` |           1,300 | 100 distinct trees per diagram type, with five to fourteen nodes each                                                                      |
+
+The [generator](tools/diagrams.mjs) validates the new trees against the v4 schema. It reconstructs adjacency from the emitted diagram, sorts child signatures recursively and chooses the least signature across all possible roots. Changing IDs, orientation, labels, node types, geometry or style cannot inflate the count. The generator focuses on trees. The regression suite also exercises loops, crossings, containers and manual bends.
 
 The check exports each model through the live editor in Chromium and the Go CLI. It compares dimensions, viewBox, every connector path by ID and every rasterized pixel in the same browser. Inputs include the webapp fixtures, [additional models](testdata/models) and deterministic variants covering Unicode, colors, labels, obstacles, shifted nodes and all 16 self-loop side pairs. A missing connector fails the check even if both exports omitted it.
 
-The deployment fixture includes a legacy off-center handle on a four-port interface. The browser comparison uses the equivalent cardinal handle on the reference side to keep React Flow from discarding that edge. Go receives the unmodified model. The pixel comparison covers SVG. PDF rasterization can vary with font hinting and anti-aliasing in different viewers.
+The deployment fixture includes a legacy off-center handle on a four-port interface. The browser comparison uses the equivalent cardinal handle on the reference side to keep React Flow from discarding that edge. For fractional Artemis layouts the harness centers the browser viewport on a whole pixel at unit zoom. This prevents a race between initial fit and node measurement from changing half-pixel handle coordinates. Go receives the unmodified v4 model. The pixel comparison covers SVG. PDF rasterization can vary with font hinting and anti-aliasing in different viewers.

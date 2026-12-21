@@ -188,6 +188,10 @@ func TestRoutingInvariants(t *testing.T) {
 					b, a, v := boxes[e.Source], e.Data.SourceAnchor, p[0]
 					if end {
 						b, a, v = boxes[e.Target], e.Data.TargetAnchor, p[len(p)-1]
+						// A required interface terminates on the socket arc.
+						if socket(e.Type) {
+							b = b.pad(4)
+						}
 					}
 					checkedShape := false
 					node := e.Source

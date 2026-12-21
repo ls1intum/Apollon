@@ -1,4 +1,4 @@
-// Optional differential test. The browser only supplies expected output.
+// Differential test. The browser only supplies expected output.
 // Run after pnpm build:lib and installing Playwright's Chromium.
 import { execFileSync } from "node:child_process"
 import { createRequire } from "node:module"
@@ -10,6 +10,9 @@ import {
   writeFileSync,
 } from "node:fs"
 import { join, resolve, basename } from "node:path"
+import { probes, structures } from "./diagrams.mjs"
+import { parseArgs } from "node:util"
+import assert from "node:assert/strict"
 import { tmpdir } from "node:os"
 
 const root = resolve(import.meta.dirname, "..")
@@ -340,7 +343,67 @@ function corpus() {
   return inputs
 }
 
-async function compare({ model, actual }) {
+async function artemisCases(page, base) {
+  // Feed the native renderer only v4. The editor owns migration of v2/v3.
+  const cases = new Map()
+  const compass =
+    "src/test/resources/de/tum/cit/aet/artemis/modeling/compass/umlmodel"
+  const helpers = "src/test/javascript/spec/helpers/sample/modeling/test-models"
+  const paths = readdirSync(join(base, compass), { recursive: true })
+    .filter((n) => n.endsWith(".json"))
+    .sort()
+    .map((n) => join(compass, n))
+  paths.push(join(helpers, "class-diagram.json"))
+  assert.equal(
+    paths.length,
+    56,
+    "Use the Artemis revision pinned in go-renderer.yml"
+  )
+  for (const path of paths) {
+    const raw = JSON.parse(readFileSync(join(base, path), "utf8"))
+    const model = await page.evaluate(
+      (m) => window.Editor.importDiagram(m),
+      raw
+    )
+    assert.match(model.version, /^4\./)
+    cases.set(path, model)
+  }
+  for (const path of [
+    join(helpers, "class-diagram-v4.json"),
+    ...["complete", "without-cart", "without-order-items"].map(
+      (name) => "src/main/resources/demo/modeling/online-shop-" + name + ".json"
+    ),
+  ])
+    cases.set(path, JSON.parse(readFileSync(join(base, path), "utf8")))
+  return cases
+}
+
+function regressionCases(original) {
+  const cases = probes(original)
+  assert.equal(cases.size, 130)
+  for (const path of [
+    "docs/src/components/ApollonEmbed/heroModel.json",
+    "standalone/webapp/app-store-screenshots/fixtures/apollon-platform.json",
+    "standalone/webapp/app-store-screenshots/fixtures/order-fulfillment.json",
+    ...["Adapter", "Bridge", "Command", "Factory", "Observer"].map(
+      (name) => "standalone/webapp/assets/diagramTemplates/" + name + ".json"
+    ),
+  ])
+    cases.set(path, JSON.parse(readFileSync(resolve(root, "..", path), "utf8")))
+  return cases
+}
+
+function generatedCases() {
+  const req = createRequire(join(lib, "package.json"))
+  const Ajv = req("ajv")
+  const schema = req("./schema/uml-model-4.schema.json")
+  return structures(
+    schema.definitions.UMLDiagramType.enum,
+    new Ajv({ strict: false }).compile(schema)
+  )
+}
+
+async function compare({ model, actual, migrated }) {
   const { ApollonEditor, importDiagram } = window.Editor
   // Old exports can store off-centre handle names on four-port interfaces.
   // React Flow will drop those edges before the routing pass. Supply the
@@ -355,10 +418,61 @@ async function compare({ model, actual }) {
           edge[which + "Handle"] = edge[which + "Handle"]?.split("-")[0]
       }
   }
-  const { svg } = await ApollonEditor.exportModelAsSvg(
-    importDiagram(reference),
-    { svgMode: "compat", embedFonts: false }
-  )
+  // fitView may run before or after React Flow rounds the initial
+  // measurements. On fractional imports that changes half-pixel handle
+  // coordinates. Center the 4000px export surface at unit zoom on a
+  // whole pixel, leaving every model coordinate and output untouched.
+  const style = document.createElement("style")
+  if (
+    migrated &&
+    reference.nodes.some((n) =>
+      [n.width, n.height, n.position.x, n.position.y].some(
+        (v) => !Number.isInteger(v)
+      )
+    )
+  ) {
+    const nodes = new Map(reference.nodes.map((n) => [n.id, n]))
+    const offset = (axis, dimension) => {
+      const positions = reference.nodes.map((n) => {
+        let v = n.position[axis]
+        const seen = new Set([n.id])
+        for (
+          let parent = nodes.get(n.parentId);
+          parent;
+          parent = nodes.get(parent.parentId)
+        ) {
+          if (seen.has(parent.id)) throw Error("Circular node hierarchy")
+          seen.add(parent.id)
+          v += parent.position[axis]
+        }
+        return v
+      })
+      const lo = Math.min(...positions)
+      const hi = Math.max(
+        ...positions.map(
+          (p, i) => p + Math.round(reference.nodes[i][dimension])
+        )
+      )
+      return Math.round(2000 - (lo + hi) / 2)
+    }
+    style.textContent =
+      ".react-flow__viewport{transform:translate(" +
+      offset("x", "width") +
+      "px," +
+      offset("y", "height") +
+      "px) scale(1)!important}"
+    document.head.append(style)
+  }
+  let svg
+  try {
+    const result = await ApollonEditor.exportModelAsSvg(
+      importDiagram(reference),
+      { svgMode: "compat", embedFonts: false }
+    )
+    svg = result.svg
+  } finally {
+    style.remove()
+  }
   const docs = [svg, actual].map((s) =>
     new DOMParser().parseFromString(s, "image/svg+xml")
   )
@@ -438,30 +552,80 @@ try {
   await page.addStyleTag({
     content: 'body { font-family: "Apollon Inter", Inter, sans-serif }',
   })
-  const cases = corpus()
-  let errors = 0,
-    edges = 0
-  const input = join(dir, "model.json")
-  for (const [name, model] of cases) {
-    writeFileSync(input, JSON.stringify(model))
-    const actual = execFileSync(binary, [...args, input], { encoding: "utf8" })
-    const mismatch = await page.evaluate(compare, { model, actual })
-    edges += model.edges.length
-    if (mismatch) {
-      errors++
-      console.error(name, mismatch)
-    }
+  const {
+    values: { suite, artemis, pdf },
+  } = parseArgs({
+    options: {
+      suite: { type: "string", default: "all" },
+      artemis: { type: "string" },
+      pdf: { type: "boolean" },
+    },
+  })
+  assert(["regression", "structures", "artemis", "all"].includes(suite))
+  if (suite === "artemis")
+    assert(artemis, "--suite artemis requires --artemis <checkout>")
+  const groups = new Map()
+  if (suite === "all" || suite === "regression") {
+    const original = corpus()
+    groups.set("fixtures", original)
+    groups.set("regression", regressionCases(original))
   }
-  console.log(
-    browser.version(),
-    cases.size - errors,
-    "of",
-    cases.size,
-    "exact,",
-    edges,
-    "connectors"
-  )
-  if (errors) process.exitCode = 1
+  if (artemis && suite !== "structures")
+    groups.set("artemis", await artemisCases(page, artemis))
+  if (suite === "all" || suite === "structures")
+    groups.set("structures", generatedCases())
+  const input = join(dir, "model.json")
+  const file = join(dir, "diagram.pdf")
+  console.log("Chromium", browser.version())
+  for (const [group, cases] of groups) {
+    let errors = 0,
+      edges = 0,
+      pdfs = 0
+    assert(cases.size > 0)
+    for (const [name, model] of cases) {
+      writeFileSync(input, JSON.stringify(model))
+      try {
+        const actual = execFileSync(binary, [...args, input], {
+          encoding: "utf8",
+          timeout: 20000,
+        })
+        const mismatch = await page.evaluate(compare, {
+          model,
+          actual,
+          migrated: group === "artemis",
+        })
+        // Original fixtures have dedicated Go PDF tests including custom
+        // fallback fonts. Check every additional case with the embedded fonts.
+        if (pdf && group !== "fixtures") {
+          const document = execFileSync(
+            binary,
+            [...args, "-format", "pdf", input],
+            { timeout: 20000, maxBuffer: 16000000 }
+          )
+          writeFileSync(file, document)
+          execFileSync("qpdf", ["--check", file], { timeout: 10000 })
+          pdfs++
+        }
+        if (mismatch) throw Error(mismatch)
+      } catch (e) {
+        errors++
+        console.error(name, e.message)
+      }
+      edges += model.edges.length
+    }
+    console.log(
+      group,
+      cases.size - errors,
+      "of",
+      cases.size,
+      "exact,",
+      edges,
+      "connectors,",
+      pdfs,
+      "PDFs checked"
+    )
+    if (errors) process.exitCode = 1
+  }
 } finally {
   await browser?.close()
   rmSync(dir, { recursive: true, force: true })

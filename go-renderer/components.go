@@ -27,17 +27,24 @@ func resolveInterfaces(d diagram, boxes map[string]box, routes []route) {
 		return
 	}
 	occupied := map[string]map[side]bool{}
+	required := map[string][]side{}
+	radii := map[string]float64{}
 	for i, n := range d.Nodes {
 		if !strings.HasSuffix(n.Type, "Interface") {
 			continue
 		}
 		occupied[n.ID] = map[side]bool{}
+		radii[n.ID] = min(boxes[n.ID].w, boxes[n.ID].h) / 2
 		d.Nodes[i].labelSide = "bottom"
 	}
 	for i, e := range d.Edges {
 		path := routes[i]
 		if len(path) < 2 {
 			continue
+		}
+		if socket(e.Type) {
+			face, _ := boundary(boxes[e.Target], path[len(path)-1])
+			required[e.Target] = append(required[e.Target], face)
 		}
 		for _, end := range []struct {
 			id  string
@@ -48,13 +55,20 @@ func resolveInterfaces(d diagram, boxes map[string]box, routes []route) {
 				used[face] = true
 			}
 		}
-		if socket(e.Type) {
-			last := len(path) - 1
-			a, b := path[last-1], path[last]
-			if length := dist(a, b); length > 4 {
-				path[last] = point{b.X + 4*(a.X-b.X)/length, b.Y + 4*(a.Y-b.Y)/length}
-			}
+	}
+	// Adjacent sockets share a ball, so use the reduced arc unless
+	// the pair arrives on opposite sides (requiredInterfaceUtils.ts).
+	for i, e := range d.Edges {
+		if !socket(e.Type) {
+			continue
 		}
+		sides := required[e.Target]
+		d.Edges[i].reducedSocket = len(sides) > 2 || len(sides) == 2 && sides[0].opposite() != sides[1]
+		radius := radii[e.Target]
+		if radius == 0 {
+			radius = 15
+		}
+		d.Edges[i].socketRadius = radius
 	}
 	for i, n := range d.Nodes {
 		used := occupied[n.ID]
@@ -166,13 +180,22 @@ func socket(kind string) bool {
 	return strings.Contains(kind, "Required") && strings.HasSuffix(kind, "Interface")
 }
 
-func drawSocket(out *drawing, r segment, stroke string) {
-	// An open arc of 165 degrees spans the required interface.
-	a := math.Atan2(r.from.Y-r.to.Y, r.from.X-r.to.X)
-	at := func(t float64) point {
-		return point{r.to.X + 14*(math.Cos(t)-math.Cos(a)), r.to.Y + 14*(math.Sin(t)-math.Sin(a))}
+func drawSocket(out *drawing, r segment, e edge, stroke string) {
+	// Required-interface sockets follow the actual target ball radius.
+	radius := e.socketRadius + 4
+	a := math.Atan2(r.to.Y-r.from.Y, r.to.X-r.from.X)
+	sin, cos := math.Sincos(a)
+	delta := 82.5 * math.Pi / 180
+	if e.reducedSocket {
+		delta = 42.5 * math.Pi / 180
 	}
-	const delta = 82.5 * math.Pi / 180
-	u, v := at(a+delta), at(a-delta)
-	fmt.Fprintf(out, `<path d="M%g,%g A14,14 0 0,0 %g,%g" fill="none" stroke="%s" stroke-width="2"/>`, u.X, u.Y, v.X, v.Y, stroke)
+	dx, dy := radius*math.Cos(delta), radius*math.Sin(delta)
+	c := point{r.to.X + radius*cos, r.to.Y + radius*sin}
+	at := func(y float64) point { return point{c.X - dx*cos - y*sin, c.Y - dx*sin + y*cos} }
+	u, v := at(-dy), at(dy)
+	// exportUtils estimates arc bounds around the chord midpoint.
+	mid := at(0)
+	out.include(point{mid.X - radius - 1, mid.Y - radius - 1})
+	out.include(point{mid.X + radius + 1, mid.Y + radius + 1})
+	fmt.Fprintf(out, `<path d="M%g,%g A%g,%g 0 0,0 %g,%g" fill="none" stroke="%s" stroke-width="2"/>`, u.X, u.Y, radius, radius, v.X, v.Y, stroke)
 }

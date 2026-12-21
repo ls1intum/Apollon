@@ -140,6 +140,11 @@ func (p *seat) candidates() []terminal {
 
 func (j *edgeJob) ends() ([]terminal, []terminal) {
 	a, b := j.a.candidates(), j.b.candidates()
+	if socket(j.e.Type) {
+		for i := range b {
+			b[i].p = move(b[i].p, b[i].dir, 4)
+		}
+	}
 	if len(a) == 1 && len(b) == 1 && a[0].dir == b[0].dir.opposite() && along(a[0].dir, a[0].p, b[0].p) > 0 {
 		x := a[0].dir.alongX()
 		u, v := a[0].p.axis(x), b[0].p.axis(x)
