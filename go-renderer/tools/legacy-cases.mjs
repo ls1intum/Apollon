@@ -1,3 +1,30 @@
+import assert from "node:assert/strict"
+import { readFileSync, readdirSync } from "node:fs"
+import { join } from "node:path"
+import { historicalModels } from "../../library/tests/fixtures/historicalModels.ts"
+
+export const artemisHelpers =
+  "src/test/javascript/spec/helpers/sample/modeling/test-models"
+
+export function* artemisInputs(base) {
+  const compass =
+    "src/test/resources/de/tum/cit/aet/artemis/modeling/compass/umlmodel"
+  const paths = readdirSync(join(base, compass), { recursive: true })
+    .filter((n) => n.endsWith(".json"))
+    .sort()
+    .map((n) => join(compass, n))
+  paths.push(join(artemisHelpers, "class-diagram.json"))
+  assert.equal(
+    paths.length,
+    56,
+    "Use the Artemis revision pinned in go-renderer.yml"
+  )
+  for (const path of paths) {
+    const raw = JSON.parse(readFileSync(join(base, path), "utf8"))
+    yield [path, raw]
+  }
+}
+
 // Inputs outside the pinned Artemis set. Keep original wire shapes here:
 // both the editor and Go must import them independently.
 export function legacyCases() {
@@ -33,6 +60,7 @@ export function legacyCases() {
   const row = (id, y, name) =>
     element(id, "SfcActionTableRow", name, 260, y, 180, 30, { owner: "table" })
   return new Map([
+    ...Object.entries(historicalModels()),
     [
       "sfc",
       v3(

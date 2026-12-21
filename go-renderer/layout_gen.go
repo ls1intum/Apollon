@@ -231,6 +231,7 @@ var legacyNodes = map[string]string{
 	"Component":                  "component",
 	"ComponentInterface":         "componentInterface",
 	"Subsystem":                  "componentSubsystem",
+	"ComponentSubsystem":         "componentSubsystem",
 	"DeploymentNode":             "deploymentNode",
 	"DeploymentComponent":        "deploymentComponent",
 	"DeploymentArtifact":         "deploymentArtifact",

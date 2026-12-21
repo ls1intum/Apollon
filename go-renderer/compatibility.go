@@ -1,6 +1,7 @@
 package diagram
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -10,14 +11,17 @@ import (
 // normalize handles historical v4 representations and the editor's v2/v3
 // import output. Layout and drawing consume only the resulting v4 model.
 func (d *diagram) normalize(spec notation) error {
+	if err := d.recoverChildNodes(); err != nil {
+		return err
+	}
 	if d.Type == diagramBPMN {
-		if err := d.removePoolMetadata(); err != nil {
-			return err
-		}
 		d.repairDataAssociations()
 	}
 	for i := range d.Nodes {
 		n := &d.Nodes[i]
+		if n.Type == "colorlegend" {
+			n.Type = nodeColorDescription
+		}
 		if d.Type == diagramCommunicationDiagram && n.Type == nodeObjectName {
 			n.Type = nodeCommunicationObjectName
 		}
@@ -32,8 +36,12 @@ func (d *diagram) normalize(spec notation) error {
 		if stalePoints {
 			e.Data.Points = nil
 		}
+		legacy := e.Type == "SfcTransition"
+		if legacy {
+			e.Type = legacyEdges[e.Type]
+		}
 		if edgeDefinitions[e.Type].annotation == sfcCondition {
-			e.condition = parseCondition(e.Data.Label)
+			e.condition = parseCondition(e.Data.Label, legacy)
 		}
 	}
 	return nil
@@ -79,28 +87,92 @@ func (n *node) normalizeStereotype() error {
 	return nil
 }
 
-// The v2/v3 importer can leave legacy lane records inside a BPMN pool.
-// The editor paints only the pool. Remove only pool-owned metadata before
-// layout so a lane can't become an invisible obstacle or edge endpoint.
-func (d *diagram) removePoolMetadata() error {
-	const lane = "bpmnswimlane"
-	if !slices.ContainsFunc(d.Nodes, func(n node) bool { return n.Type == lane }) {
+const (
+	legacyLane = "bpmnswimlane"
+	legacyRow  = "sfcactiontablerow"
+)
+
+// Older editor imports could retain v3 children with lowercased type names.
+// Validate IDs before removing records, regardless of parent/child order.
+func (d *diagram) recoverChildNodes() error {
+	var childType, parentType string
+	switch d.Type {
+	case diagramBPMN:
+		childType, parentType = legacyLane, nodeBpmnPool
+	case diagramSfc:
+		childType, parentType = legacyRow, nodeSfcActionTable
+	default:
 		return nil
 	}
-	kinds := make(map[string]string, len(d.Nodes))
-	for _, n := range d.Nodes {
-		if _, ok := kinds[n.ID]; ok || n.ID == "" {
-			return fmt.Errorf("invalid BPMN node ID %q", n.ID)
-		}
-		kinds[n.ID] = n.Type
-	}
-	for _, n := range d.Nodes {
-		if n.Type == lane && kinds[n.ParentID] != nodeBpmnPool {
-			return fmt.Errorf("invalid swimlane parent %q", n.ParentID)
+	var children []*node
+	for i := range d.Nodes {
+		if d.Nodes[i].Type == childType {
+			children = append(children, &d.Nodes[i])
 		}
 	}
-	d.Nodes = slices.DeleteFunc(d.Nodes, func(n node) bool { return n.Type == lane })
+	if len(children) == 0 {
+		return nil
+	}
+	index := make(map[string]*node, len(d.Nodes))
+	for i := range d.Nodes {
+		n := &d.Nodes[i]
+		if n.ID == "" || index[n.ID] != nil {
+			return fmt.Errorf("invalid or duplicate node ID %q", n.ID)
+		}
+		index[n.ID] = n
+	}
+	for _, n := range children {
+		if parent := index[n.ParentID]; parent == nil || parent.Type != parentType {
+			return fmt.Errorf("invalid %s parent %q", childType, n.ParentID)
+		}
+	}
+	if childType == legacyLane {
+		d.flattenLanes(index)
+	} else {
+		foldActionRows(children, index)
+	}
+	// Any connector to a removed record will fail normal endpoint validation.
+	d.Nodes = slices.DeleteFunc(d.Nodes, func(n node) bool { return n.Type == childType })
 	return nil
+}
+
+// Legacy bounds are already parent-relative here. Compose both offsets
+// once so a task keeps its canvas position when reparented to its pool.
+func (d *diagram) flattenLanes(index map[string]*node) {
+	for i := range d.Nodes {
+		n := &d.Nodes[i]
+		if lane := index[n.ParentID]; lane != nil && lane.Type == legacyLane {
+			n.Position.X += lane.Position.X
+			n.Position.Y += lane.Position.Y
+			n.ParentID = lane.ParentID
+		}
+	}
+}
+
+func foldActionRows(rows []*node, index map[string]*node) {
+	slices.SortStableFunc(rows, func(a, b *node) int { return cmp.Compare(a.Position.Y, b.Position.Y) })
+	// Preserve newer edits to embedded rows in partially converted tables.
+	seen := make(map[string]map[metadataString]bool)
+	for _, n := range rows {
+		table := index[n.ParentID]
+		ids := seen[table.ID]
+		if ids == nil {
+			ids = make(map[metadataString]bool)
+			for _, row := range table.Data.ActionRows {
+				ids[row.ID] = true
+			}
+			seen[table.ID] = ids
+		}
+		if ids[metadataString(n.ID)] {
+			continue
+		}
+		data := &n.Data
+		row := actionRow{
+			ID: metadataString(n.ID), Name: data.Name, FillColor: data.FillColor,
+			StrokeColor: data.StrokeColor, TextColor: data.TextColor,
+		}
+		table.Data.ActionRows = append(table.Data.ActionRows, decodeActionRow(row))
+	}
 }
 
 // The editor's importer emits the flag for both manual and generated
@@ -117,7 +189,7 @@ type transitionCondition struct {
 	IsNegated   bool
 }
 
-func parseCondition(label string) transitionCondition {
+func parseCondition(label string, legacy bool) transitionCondition {
 	if label == "" {
 		return transitionCondition{}
 	}
@@ -145,6 +217,10 @@ func parseCondition(label string) transitionCondition {
 		if !ok {
 			return literal
 		}
+	}
+	// The v3 editor suppressed the bar after clearing the display name.
+	if _, explicit := fields["showBar"]; legacy && !explicit && fields["displayName"] == "" {
+		c.ShowBar = false
 	}
 	return c
 }

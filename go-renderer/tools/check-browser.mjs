@@ -11,7 +11,8 @@ import {
 } from "node:fs"
 import { join, resolve, basename } from "node:path"
 import { labelCases, migratedLabels, unicodeVariants } from "./label-cases.mjs"
-import { legacyCases } from "./legacy-cases.mjs"
+import { artemisHelpers, artemisInputs, legacyCases } from "./legacy-cases.mjs"
+import { validator } from "./model-schema.mjs"
 import { layoutCases } from "./layout-cases.mjs"
 import { routeCases } from "./route-cases.mjs"
 import { reviewCases } from "./review-cases.mjs"
@@ -344,25 +345,11 @@ async function artemisCases(page, base, legacyInputs) {
   // Only the browser reference goes through TypeScript. Feed the original
   // v2/v3 JSON independently to Go and compare both native output formats.
   const cases = new Map()
-  const compass =
-    "src/test/resources/de/tum/cit/aet/artemis/modeling/compass/umlmodel"
-  const helpers = "src/test/javascript/spec/helpers/sample/modeling/test-models"
-  const paths = readdirSync(join(base, compass), { recursive: true })
-    .filter((n) => n.endsWith(".json"))
-    .sort()
-    .map((n) => join(compass, n))
-  paths.push(join(helpers, "class-diagram.json"))
-  assert.equal(
-    paths.length,
-    56,
-    "Use the Artemis revision pinned in go-renderer.yml"
-  )
-  for (const path of paths) {
-    const raw = JSON.parse(readFileSync(join(base, path), "utf8"))
+  for (const [path, raw] of artemisInputs(base)) {
     cases.set(path, await importLegacyCase(page, legacyInputs, path, raw))
   }
   for (const path of [
-    join(helpers, "class-diagram-v4.json"),
+    join(artemisHelpers, "class-diagram-v4.json"),
     ...["complete", "without-cart", "without-order-items"].map(
       (name) => "src/main/resources/demo/modeling/online-shop-" + name + ".json"
     ),
@@ -384,16 +371,6 @@ function regressionCases(original) {
   ])
     cases.set(path, JSON.parse(readFileSync(resolve(root, "..", path), "utf8")))
   return cases
-}
-
-function validator() {
-  const req = createRequire(join(lib, "package.json"))
-  const Ajv = req("ajv")
-  const schema = req("./schema/uml-model-4.schema.json")
-  return {
-    types: schema.definitions.UMLDiagramType.enum,
-    validate: new Ajv({ strict: false }).compile(schema),
-  }
 }
 
 // Exercise both the explicit missing-glyph error and the actual PDF.
@@ -628,10 +605,7 @@ try {
   if (["all", "regression", "labels"].includes(suite)) {
     groups.set("labels", labelCases(fixtures(), validate, fallbacks))
     if (artemis) {
-      const fixture = join(
-        artemis,
-        "src/test/javascript/spec/helpers/sample/modeling/test-models/class-diagram.json"
-      )
+      const fixture = join(artemis, artemisHelpers, "class-diagram.json")
       groups.set(
         "migrated-labels",
         await migratedLabels(

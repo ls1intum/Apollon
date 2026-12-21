@@ -17,6 +17,11 @@ type legacyRelationship struct {
 
 func (r *legacyRelationship) toEdge(straight bool) (edge, error) {
 	kind := orDefault(legacyEdges[r.Type], r.Type)
+	// Keep the v3 type until normalization so saved and raw transitions
+	// get the same default for a cleared label.
+	if r.Type == "SfcTransition" {
+		kind = r.Type
+	}
 	if r.Type == "BPMNFlow" && r.FlowType != "" {
 		kind = orDefault(legacyFlows[r.FlowType], edgeBPMNSequenceFlow)
 	}
@@ -62,7 +67,8 @@ func (list *messageList) UnmarshalJSON(raw []byte) error {
 }
 
 func legacyMessages(raw json.RawMessage) ([]message, error) {
-	if len(raw) == 0 || string(raw) == "null" || string(raw) == "[]" || string(raw) == "{}" {
+	// The editor treats a non-collection as an empty message list.
+	if len(raw) == 0 || (raw[0] != '[' && raw[0] != '{') || string(raw) == "[]" || string(raw) == "{}" {
 		return nil, nil
 	}
 	items, err := legacyValues[json.RawMessage](raw, raw[0], 10000)

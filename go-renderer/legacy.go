@@ -192,7 +192,10 @@ func importNodes(elements []legacyElement) ([]node, error) {
 		sort.SliceStable(children, func(i, j int) bool { return children[i].Bounds.Y < children[j].Bounds.Y })
 		for _, c := range children {
 			if c.Type == "SfcActionTableRow" {
-				n.Data.ActionRows = append(n.Data.ActionRows, c.actionRow())
+				row := actionRow{
+					Name: c.Name, FillColor: c.FillColor, StrokeColor: c.StrokeColor, TextColor: c.TextColor,
+				}
+				n.Data.ActionRows = append(n.Data.ActionRows, decodeActionRow(row))
 				continue
 			}
 			m := member{ID: c.ID, Name: c.Name, FillColor: c.FillColor, TextColor: c.TextColor}
@@ -219,10 +222,9 @@ func (v legacyElement) belongsTo(owner string) bool {
 
 // A v3 SFC row stores [identifier, name] as a JSON string. Preserve
 // plain labels if the two cells cannot be decoded.
-func (v *legacyElement) actionRow() actionRow {
-	row := actionRow{Name: v.Name, FillColor: v.FillColor, StrokeColor: v.StrokeColor, TextColor: v.TextColor}
+func decodeActionRow(row actionRow) actionRow {
 	var cells []*string
-	if json.Unmarshal([]byte(v.Name), &cells) == nil && len(cells) == 2 && cells[0] != nil && cells[1] != nil {
+	if json.Unmarshal([]byte(row.Name), &cells) == nil && len(cells) == 2 && cells[0] != nil && cells[1] != nil {
 		row.Identifier, row.Name = *cells[0], *cells[1]
 	}
 	return row
@@ -232,7 +234,7 @@ func (v *legacyElement) toNode(parent *legacyElement) node {
 	b := v.Bounds
 	n := node{ID: v.ID, ParentID: v.Owner, Type: legacyNodes[v.Type], Width: b.Width, Height: b.Height, Position: point{b.X, b.Y}}
 	if v.Type == "BPMNSwimlane" {
-		n.Type = "bpmnswimlane"
+		n.Type = legacyLane
 	}
 	if parent != nil {
 		n.Position.X -= parent.Bounds.X
@@ -256,7 +258,7 @@ func (v *legacyElement) toNode(parent *legacyElement) node {
 		data.IsComponentHeaderShown = showHeader
 	case "DeploymentComponent", "Component":
 		data.IsComponentHeaderShown = showHeader
-	case "ComponentSubsystem":
+	case "Subsystem", "ComponentSubsystem":
 		data.IsComponentSubsystemHeaderShown = showHeader
 	case "PetriNetPlace":
 		data.Tokens = v.AmountOfTokens

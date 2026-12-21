@@ -22,7 +22,23 @@ type lane struct {
 	ID, Name string
 	Size     float64
 }
-type actionRow struct{ Identifier, Name, FillColor, StrokeColor, TextColor string }
+
+// These extension fields are hints for recovering old imports. Other clients
+// can use the same keys for unrelated metadata, including numeric revisions.
+type metadataString string
+
+func (s *metadataString) UnmarshalJSON(raw []byte) error {
+	*s = ""
+	if raw[0] != '"' {
+		return nil
+	}
+	return json.Unmarshal(raw, (*string)(s))
+}
+
+type actionRow struct {
+	ID                                                  metadataString
+	Identifier, Name, FillColor, StrokeColor, TextColor string
+}
 type message struct{ Text, Direction string }
 type node struct {
 	labelSide          string
@@ -55,19 +71,19 @@ type edge struct {
 	reducedSocket                                        bool
 	ID, Type, Source, Target, SourceHandle, TargetHandle string
 	Data                                                 struct {
-		IsManuallyLayouted *bool       `json:"isManuallyLayouted"`
-		FlowType           string      `json:"flowType,omitempty"`
-		Messages           messageList `json:"messages"`
-		Points             []point     `json:"points"`
-		Label              string      `json:"label"`
-		StrokeColor        string      `json:"strokeColor"`
-		TextColor          string      `json:"textColor"`
-		SourceAnchor       *anchor     `json:"sourceAnchor"`
-		TargetAnchor       *anchor     `json:"targetAnchor"`
-		SourceRole         string      `json:"sourceRole"`
-		TargetRole         string      `json:"targetRole"`
-		SourceMultiplicity string      `json:"sourceMultiplicity"`
-		TargetMultiplicity string      `json:"targetMultiplicity"`
+		IsManuallyLayouted *bool          `json:"isManuallyLayouted"`
+		FlowType           metadataString `json:"flowType,omitempty"`
+		Messages           messageList    `json:"messages"`
+		Points             []point        `json:"points"`
+		Label              string         `json:"label"`
+		StrokeColor        string         `json:"strokeColor"`
+		TextColor          string         `json:"textColor"`
+		SourceAnchor       *anchor        `json:"sourceAnchor"`
+		TargetAnchor       *anchor        `json:"targetAnchor"`
+		SourceRole         string         `json:"sourceRole"`
+		TargetRole         string         `json:"targetRole"`
+		SourceMultiplicity string         `json:"sourceMultiplicity"`
+		TargetMultiplicity string         `json:"targetMultiplicity"`
 	} `json:"data"`
 }
 type diagram struct {
@@ -96,14 +112,16 @@ func decodeModel(raw []byte) (diagram, error) {
 	for depth := 0; depth <= 2; depth++ {
 		var envelope struct {
 			Model   json.RawMessage
-			Version string
+			Version metadataString
 		}
 		if err := json.Unmarshal(raw, &envelope); err != nil {
 			return d, err
 		}
 		if len(envelope.Model) == 0 {
-			if legacyVersion.MatchString(envelope.Version) {
-				return importLegacy(raw, envelope.Version)
+			// Only the inner version selects an importer. The v4 decoder below
+			// still requires a string for the model's actual version.
+			if version := string(envelope.Version); legacyVersion.MatchString(version) {
+				return importLegacy(raw, version)
 			}
 			if err := json.Unmarshal(raw, &d); err != nil {
 				return d, err
