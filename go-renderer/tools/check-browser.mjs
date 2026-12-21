@@ -10,6 +10,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { join, resolve, basename } from "node:path"
+import { reviewCases } from "./review-cases.mjs"
 import { probes, structures } from "./diagrams.mjs"
 import { parseArgs } from "node:util"
 import assert from "node:assert/strict"
@@ -22,7 +23,7 @@ const { build } = createRequire(join(lib, "package.json"))("esbuild")
 const { chromium } = createRequire(join(web, "package.json"))(
   "@playwright/test"
 )
-function corpus() {
+function fixtures() {
   const inputs = new Map()
   for (const dir of [
     join(web, "tests/fixtures"),
@@ -32,11 +33,22 @@ function corpus() {
       .filter((n) => n.endsWith(".json"))
       .sort()) {
       const m = JSON.parse(readFileSync(join(dir, file), "utf8"))
-      inputs.set(basename(file, ".json"), m)
+      const key = basename(file, ".json")
+      assert(!inputs.has(key), "Duplicate fixture " + key)
+      inputs.set(key, m)
     }
   }
+  return inputs
+}
+
+function variants(original) {
+  const inputs = new Map()
   const variant = (name, base) => {
-    const model = structuredClone(inputs.get(base))
+    assert(
+      !original.has(name) && !inputs.has(name),
+      "Duplicate variant " + name
+    )
+    const model = structuredClone(original.get(base))
     inputs.set(name, model)
     return model
   }
@@ -393,14 +405,38 @@ function regressionCases(original) {
   return cases
 }
 
-function generatedCases() {
+function validator() {
   const req = createRequire(join(lib, "package.json"))
   const Ajv = req("ajv")
   const schema = req("./schema/uml-model-4.schema.json")
-  return structures(
-    schema.definitions.UMLDiagramType.enum,
-    new Ajv({ strict: false }).compile(schema)
+  return {
+    types: schema.definitions.UMLDiagramType.enum,
+    validate: new Ajv({ strict: false }).compile(schema),
+  }
+}
+
+// Run every case through the PDF path. Without fallback fonts these
+// particular Unicode fixtures must identify the unsupported code point.
+const missingGlyphs = new Set(
+  [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 19].map((i) => "unicode-" + i)
+)
+function checkPDF(binary, args, input, file, name, fonts) {
+  const render = (extra = []) =>
+    execFileSync(binary, [...args, "-format", "pdf", ...extra, input], {
+      timeout: 20000,
+      maxBuffer: 16000000,
+      stdio: "pipe",
+    })
+  if (missingGlyphs.has(name)) {
+    assert.throws(() => render(), /no PDF glyph for U\+[0-9A-F]+/)
+    if (!fonts.length) return false
+  }
+  const document = render(
+    missingGlyphs.has(name) ? fonts.flatMap((f) => ["-font", f]) : []
   )
+  writeFileSync(file, document)
+  execFileSync("qpdf", ["--check", file], { timeout: 10000 })
+  return true
 }
 
 async function compare({ model, actual, migrated }) {
@@ -553,34 +589,46 @@ try {
     content: 'body { font-family: "Apollon Inter", Inter, sans-serif }',
   })
   const {
-    values: { suite, artemis, pdf },
+    values: { suite, artemis, pdf, font },
   } = parseArgs({
     options: {
       suite: { type: "string", default: "all" },
       artemis: { type: "string" },
       pdf: { type: "boolean" },
+      font: { type: "string", multiple: true, default: [] },
     },
   })
-  assert(["regression", "structures", "artemis", "all"].includes(suite))
+  assert(
+    ["regression", "structures", "artemis", "review", "all"].includes(suite)
+  )
   if (suite === "artemis")
     assert(artemis, "--suite artemis requires --artemis <checkout>")
   const groups = new Map()
-  if (suite === "all" || suite === "regression") {
-    const original = corpus()
-    groups.set("fixtures", original)
-    groups.set("regression", regressionCases(original))
+  const { types, validate } = validator()
+  if (["all", "regression", "review"].includes(suite)) {
+    const original = fixtures()
+    groups.set("review", reviewCases(original, validate))
+    if (suite !== "review") {
+      const derived = variants(original)
+      assert.equal(derived.size, 335)
+      for (const name of missingGlyphs) assert(derived.has(name), name)
+      groups.set("fixtures", original)
+      groups.set("variants", derived)
+      groups.set("regression", regressionCases(original))
+    }
   }
-  if (artemis && suite !== "structures")
+  if (artemis && ["regression", "artemis", "all"].includes(suite))
     groups.set("artemis", await artemisCases(page, artemis))
   if (suite === "all" || suite === "structures")
-    groups.set("structures", generatedCases())
+    groups.set("structures", structures(types, validate))
   const input = join(dir, "model.json")
   const file = join(dir, "diagram.pdf")
   console.log("Chromium", browser.version())
   for (const [group, cases] of groups) {
     let errors = 0,
       edges = 0,
-      pdfs = 0
+      pdfs = 0,
+      expectedErrors = 0
     assert(cases.size > 0)
     for (const [name, model] of cases) {
       writeFileSync(input, JSON.stringify(model))
@@ -594,17 +642,9 @@ try {
           actual,
           migrated: group === "artemis",
         })
-        // Original fixtures have dedicated Go PDF tests including custom
-        // fallback fonts. Check every additional case with the embedded fonts.
-        if (pdf && group !== "fixtures") {
-          const document = execFileSync(
-            binary,
-            [...args, "-format", "pdf", input],
-            { timeout: 20000, maxBuffer: 16000000 }
-          )
-          writeFileSync(file, document)
-          execFileSync("qpdf", ["--check", file], { timeout: 10000 })
-          pdfs++
+        if (pdf) {
+          if (checkPDF(binary, args, input, file, name, font)) pdfs++
+          else expectedErrors++
         }
         if (mismatch) throw Error(mismatch)
       } catch (e) {
@@ -622,9 +662,18 @@ try {
       edges,
       "connectors,",
       pdfs,
-      "PDFs checked"
+      "PDFs checked",
+      expectedErrors,
+      "expected missing glyph errors"
     )
     if (errors) process.exitCode = 1
+    else if (pdf) {
+      assert.equal(
+        expectedErrors,
+        group === "variants" && !font.length ? missingGlyphs.size : 0
+      )
+      assert.equal(pdfs + expectedErrors, cases.size)
+    }
   }
 } finally {
   await browser?.close()

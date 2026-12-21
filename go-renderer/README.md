@@ -2,6 +2,8 @@
 
 This experimental module converts all 13 Apollon v4 diagram types to SVG and searchable vector PDF. It runs in pure Go without a browser, JavaScript, C bindings or a result cache. Production exports still use the TypeScript server.
 
+See the [maintainer guide](ARCHITECTURE.md) for the rendering pipeline, routing rules and steps to add a diagram type.
+
 ## Render a diagram
 
 Use the Go version in [go.mod](go.mod). From this directory, run
@@ -41,7 +43,7 @@ The process shares immutable font data. Each PDF embeds only the glyphs it uses.
 
 ## SVG text and fonts
 
-Latin-1 measurements use generated Inter advances and kerning. For mixed scripts the renderer normalizes text for measurement, resolves bidirectional runs and shapes glyphs with go-text's HarfBuzz implementation. Wrapping and truncation use Unicode line and grapheme boundaries. The SVG retains text so it remains selectable.
+SVG and PDF share a fast path for simple ASCII identifiers and member declarations. For other labels, including accented pairs such as `ÄV`, the renderer normalizes text for measurement, resolves bidirectional runs and shapes glyphs with go-text's HarfBuzz implementation. Wrapping and truncation use Unicode line and grapheme boundaries. The SVG retains text so it remains selectable.
 
 Use `diagram.LoadFonts` or repeat `-font` for Inter and each required script fallback in preference order. TTF, OTF and TTC files are supported. For example, to check a model with Greek or Cyrillic labels, run
 
@@ -58,7 +60,7 @@ Chromium on Linux can round the painted edges of glyphs outwards, affecting unde
 
 ## Routing and validation
 
-The router handles distributed slots, pinned anchors, obstacle avoidance, manually placed bends, line jumps and self-loops. It follows the editor's choice of paths even when an opposite-side self-loop crosses its own node. When moved pins invalidate a saved bend, Go shifts the affected lane or inserts a detour to keep both terminal legs pointing outwards. Paths can differ from the editor when it doubles back over the same line, for example after a target moves behind its source or when aligned pins face the same direction. [notation.go](notation.go) lists the supported node and edge types.
+The router handles distributed slots, pinned anchors, obstacle avoidance, manually placed bends, line jumps and self-loops. It follows the editor's choice of paths even when an opposite-side self-loop crosses its own node. When moved pins invalidate a saved bend, Go shifts the affected lane or inserts a detour to keep both terminal legs pointing outwards. Paths can differ from the editor when it doubles back over the same line, for example after a target moves behind its source or when aligned pins face the same direction. A blocked preferred turn triggers a search for a detour with the same pins. For an enclosed endpoint with no route, the editor's last resort can cross a wall between aligned, facing ports. Reaching a search limit returns an error. [notation.go](notation.go) lists the supported node and edge types.
 
 Artemis can pass the result of the editor’s `importDiagram` to the renderer. The native API still requires v4. Migrated connectors retain their old endpoints even with `isManuallyLayouted: false`. Go projects those bends onto the current handles, accepts `objectName` in communication diagrams and resolves component children relative to their parent.
 
@@ -82,9 +84,9 @@ APOLLON_DEVANAGARI_FONT=/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regula
 go test -count=1 -race ./...
 ```
 
-The registry test requires fixtures for every diagram, node and connector in the TypeScript records. PDF tests check font identity, text extraction, page size, rounded geometry, rasterization, unsupported glyphs and concurrent rendering. Benchmarks include layout, conversion, subsetting and PDF serialization for each request. They exclude process startup and network overhead.
+The registry tests compare TypeScript records with the v4 schema and require fixtures for each diagram, node and connector. PDF tests check font identity, text extraction, page size, rounded geometry, rasterization, unsupported glyphs and concurrent rendering. Benchmarks include layout, conversion, subsetting and PDF serialization for each request. They exclude process startup and network overhead.
 
-After an intentional change to the editor's constants, [parent node types](../library/lib/utils/geometry/nodeGeometry.ts), handle definitions or Inter fonts, run `go generate .` and review [layout_gen.go](layout_gen.go). The generator reads the TypeScript sources and font files directly. The routing and drawing algorithms are maintained in Go.
+After an intentional change to the editor's model identifiers, palette, geometry, routing constants, [parent node types](../library/lib/utils/geometry/nodeGeometry.ts), handle definitions or Inter fonts, run `go generate .` and review [layout_gen.go](layout_gen.go). The generator reads the TypeScript sources and font files directly. The routing and drawing algorithms are maintained in Go.
 
 The browser comparison in CI uses the monorepo's JavaScript development dependencies. From the repository root, run
 
@@ -95,12 +97,12 @@ pnpm --filter @tumaet/webapp exec node node_modules/@playwright/test/cli.js inst
 node go-renderer/tools/check-browser.mjs --pdf --artemis ../Artemis
 ```
 
-Use the [Artemis revision pinned by CI](../.github/workflows/go-renderer.yml) for the 60 cross-repository examples. The runner reads JSON from that checkout and executes the migration in Apollon. Omit `--artemis` to run the local corpus alone. Omit `--pdf` to skip the additional qpdf checks.
+Use the [Artemis revision pinned by CI](../.github/workflows/go-renderer.yml) for the 60 cross-repository examples. The runner reads JSON from that checkout and executes the migration in Apollon. Omit `--artemis` to run the local corpus alone. Omit `--pdf` to skip PDF checks. With `--pdf`, CI runs qpdf on 1,959 exports and checks that 13 Unicode cases report the missing glyph. To also convert those 13 cases, repeat `--font <path>` with suitable fallback fonts. Use `--suite review` for just the 14 regressions covering pinned routes, enclosures, member colors and kerning.
 
-| CI suite             | SVG comparisons | Inputs                                                                                                                                     |
-| -------------------- | --------------: | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--suite regression` |             658 | 125 fixtures, 335 variants, 130 position and label probes, eight Apollon examples, four v4 Artemis examples and 56 migrated Artemis inputs |
-| `--suite structures` |           1,300 | 100 distinct trees per diagram type, with five to fourteen nodes each                                                                      |
+| CI suite             | SVG comparisons | Inputs                                                                                                                                                      |
+| -------------------- | --------------: | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--suite regression` |             672 | 14 review cases, 125 fixtures, 335 variants, 130 position and label probes, eight Apollon examples, four v4 Artemis examples and 56 migrated Artemis inputs |
+| `--suite structures` |           1,300 | 100 distinct trees per diagram type, with five to fourteen nodes each                                                                                       |
 
 The [generator](tools/diagrams.mjs) validates the new trees against the v4 schema. It reconstructs adjacency from the emitted diagram, sorts child signatures recursively and chooses the least signature across all possible roots. Changing IDs, orientation, labels, node types, geometry or style cannot inflate the count. The generator focuses on trees. The regression suite also exercises loops, crossings, containers and manual bends.
 
