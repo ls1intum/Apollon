@@ -2,7 +2,6 @@ package diagram
 
 import (
 	"encoding/json"
-	"fmt"
 	"strings"
 )
 
@@ -50,36 +49,45 @@ func legacyHandle(direction string) string {
 	return strings.ToLower(direction)
 }
 
+// A v4 document previously saved by the old importer can still contain
+// legacy messages. Decode both representations identically on every path.
+type messageList []message
+
+func (list *messageList) UnmarshalJSON(raw []byte) error {
+	messages, err := legacyMessages(raw)
+	if err == nil {
+		*list = messages
+	}
+	return err
+}
+
 func legacyMessages(raw json.RawMessage) ([]message, error) {
-	if len(raw) == 0 || string(raw) == "null" {
+	if len(raw) == 0 || string(raw) == "null" || string(raw) == "[]" || string(raw) == "{}" {
 		return nil, nil
 	}
-	type entry struct {
-		Name, Text *string
-		Direction  string
-	}
-	items, err := legacyValues[entry](raw, raw[0], 10000)
+	items, err := legacyValues[json.RawMessage](raw, raw[0], 10000)
 	if err != nil {
 		return nil, err
 	}
-	result := make([]message, len(items))
-	for i, m := range items {
-		if m.Direction != "source" && m.Direction != "target" {
-			return nil, fmt.Errorf("invalid direction for message %d", i)
+	result := make([]message, 0, len(items))
+	for _, item := range items {
+		var m struct {
+			Name, Text any
+			Direction  string
 		}
-		// Old messages name the sender. A message with text is already in v4
-		// and names the receiver, including in mixed arrays.
-		switch {
-		case m.Text != nil:
-			result[i] = message{Text: *m.Text, Direction: m.Direction}
-		case m.Name != nil:
+		// Match editor recovery. A broken entry must not hide valid siblings.
+		if json.Unmarshal(item, &m) != nil || (m.Direction != "source" && m.Direction != "target") {
+			continue
+		}
+		if text, ok := m.Text.(string); ok {
+			result = append(result, message{Text: text, Direction: m.Direction})
+		} else if name, ok := m.Name.(string); ok {
+			// Legacy directions identify the sender. v4 names the receiver.
 			direction := "source"
 			if m.Direction == "source" {
 				direction = "target"
 			}
-			result[i] = message{Text: *m.Name, Direction: direction}
-		default:
-			return nil, fmt.Errorf("missing text for message %d", i)
+			result = append(result, message{Text: name, Direction: direction})
 		}
 	}
 	return result, nil

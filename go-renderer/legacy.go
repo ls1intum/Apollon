@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 var legacyVersion = regexp.MustCompile(`^[23]\.\d+\.\d+$`)
@@ -52,6 +53,20 @@ func importLegacy(raw []byte, version string) (diagram, error) {
 	links, err := legacyValues[legacyRelationship](source.Relationships, shape, 2000)
 	if err != nil {
 		return diagram{}, fmt.Errorf("legacy relationships: %w", err)
+	}
+	// The editor reindexes v2 nodes and links by ID before enumerating
+	// them. Message arrays keep their authored order.
+	if shape == '[' {
+		keys := make([]string, len(elements))
+		for i := range elements {
+			keys[i] = elements[i].ID
+		}
+		elements = objectValues(keys, elements)
+		keys = make([]string, len(links))
+		for i := range links {
+			keys[i] = links[i].ID
+		}
+		links = objectValues(keys, links)
 	}
 	nodes, err := importNodes(elements)
 	if err != nil {
@@ -140,7 +155,7 @@ func objectValues[T any](keys []string, values []T) []T {
 
 func (v legacyElement) isMember() bool {
 	switch v.Type {
-	case "ClassAttribute", "ClassMethod", "ObjectAttribute", "ObjectMethod":
+	case "ClassAttribute", "ClassMethod", "ObjectAttribute", "ObjectMethod", "SfcActionTableRow":
 		return true
 	}
 	return false
@@ -176,6 +191,10 @@ func importNodes(elements []legacyElement) ([]node, error) {
 		children := members[v.ID]
 		sort.SliceStable(children, func(i, j int) bool { return children[i].Bounds.Y < children[j].Bounds.Y })
 		for _, c := range children {
+			if c.Type == "SfcActionTableRow" {
+				n.Data.ActionRows = append(n.Data.ActionRows, c.actionRow())
+				continue
+			}
 			m := member{ID: c.ID, Name: c.Name, FillColor: c.FillColor, TextColor: c.TextColor}
 			if strings.HasSuffix(c.Type, "Attribute") {
 				n.Data.Attributes = append(n.Data.Attributes, m)
@@ -189,10 +208,24 @@ func importNodes(elements []legacyElement) ([]node, error) {
 }
 
 func (v legacyElement) belongsTo(owner string) bool {
+	if v.Type == "SfcActionTableRow" {
+		return owner == "SfcActionTable"
+	}
 	if strings.HasPrefix(v.Type, "Class") {
 		return legacyNodes[owner] == nodeClass
 	}
 	return owner == "ObjectName" || owner == "CommunicationObject"
+}
+
+// A v3 SFC row stores [identifier, name] as a JSON string. Preserve
+// plain labels if the two cells cannot be decoded.
+func (v *legacyElement) actionRow() actionRow {
+	row := actionRow{Name: v.Name, FillColor: v.FillColor, StrokeColor: v.StrokeColor, TextColor: v.TextColor}
+	var cells []*string
+	if json.Unmarshal([]byte(v.Name), &cells) == nil && len(cells) == 2 && cells[0] != nil && cells[1] != nil {
+		row.Identifier, row.Name = *cells[0], *cells[1]
+	}
+	return row
 }
 
 func (v *legacyElement) toNode(parent *legacyElement) node {
@@ -248,18 +281,33 @@ func orDefault(s, fallback string) string {
 	return s
 }
 
+// JavaScript parseFloat consumes the longest decimal prefix, including
+// an exponent only if it is complete. Go also accepts hex and underscores.
+var decimalPrefix = regexp.MustCompile(`^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?`)
+
+// ECMAScript whitespace includes the BOM and excludes the next-line control.
+func jsWhitespace(r rune) bool {
+	return r == '\uFEFF' || (r != '\u0085' && unicode.IsSpace(r))
+}
+
 func legacyCapacity(raw json.RawMessage) json.RawMessage {
-	if len(raw) == 0 || raw[0] != '"' {
-		return raw
-	}
-	var text string
-	if json.Unmarshal(raw, &text) != nil {
+	if len(raw) == 0 {
 		return nil
 	}
-	capacity, err := strconv.ParseFloat(strings.TrimSpace(text), 64)
+	text := string(raw)
+	if raw[0] == '"' {
+		if json.Unmarshal(raw, &text) != nil {
+			return nil
+		}
+		text = decimalPrefix.FindString(strings.TrimLeftFunc(text, jsWhitespace))
+	}
+	capacity, err := strconv.ParseFloat(text, 64)
 	if err != nil {
 		return nil
 	}
-	value, _ := json.Marshal(capacity) // Infinity is unbounded and has no capacity label.
+	if capacity == 0 {
+		return json.RawMessage("0")
+	}
+	value, _ := json.Marshal(capacity)
 	return value
 }

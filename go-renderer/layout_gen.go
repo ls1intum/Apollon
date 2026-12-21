@@ -267,6 +267,7 @@ var legacyNodes = map[string]string{
 	"SfcTransitionBranch":        "sfcTransitionBranch",
 	"SfcJump":                    "sfcJump",
 	"SfcPreviewSpacer":           "sfcPreviewSpacer",
+	"ColorLegend":                "colorDescription",
 	"ColorDescription":           "colorDescription",
 	"TitleAndDescription":        "titleAndDesctiption",
 }
@@ -301,6 +302,7 @@ var legacyEdges = map[string]string{
 	"ReachabilityGraphArc":                    "ReachabilityGraphArc",
 	"SyntaxTreeLink":                          "SyntaxTreeLink",
 	"FlowchartFlowline":                       "FlowChartFlowline",
+	"SfcTransition":                           "SfcDiagramEdge",
 }
 
 var legacyFlows = map[string]string{

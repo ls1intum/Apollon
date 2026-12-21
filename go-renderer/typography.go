@@ -436,8 +436,9 @@ func (m *typography) width(s, style string) float64 {
 
 // Some strings, such as control-flow labels and Petri net captions, don't
 // affect layout. Check all emitted text when the caller requests coverage.
-func (m *typography) checkCoverage(svg []byte) error {
-	dec := xml.NewDecoder(bytes.NewReader(svg))
+func (m *typography) checkCoverage(svg io.Reader) error {
+	dec := xml.NewDecoder(svg)
+	inText := false
 	for {
 		token, err := dec.Token()
 		if err == io.EOF {
@@ -446,8 +447,20 @@ func (m *typography) checkCoverage(svg []byte) error {
 		if err != nil {
 			return err
 		}
-		if chars, ok := token.(xml.CharData); ok {
-			m.width(string(chars), "normal")
+		switch t := token.(type) {
+		case xml.StartElement:
+			if t.Name.Local == "text" {
+				inText = true
+			}
+		case xml.EndElement:
+			if t.Name.Local == "text" {
+				inText = false
+			}
+		case xml.CharData:
+			if !inText {
+				continue
+			}
+			m.width(string(t), "normal")
 			if m.missing != 0 {
 				return fmt.Errorf("no font for %U", m.missing)
 			}

@@ -55,18 +55,19 @@ type edge struct {
 	reducedSocket                                        bool
 	ID, Type, Source, Target, SourceHandle, TargetHandle string
 	Data                                                 struct {
-		IsManuallyLayouted *bool     `json:"isManuallyLayouted"`
-		Messages           []message `json:"messages"`
-		Points             []point   `json:"points"`
-		Label              string    `json:"label"`
-		StrokeColor        string    `json:"strokeColor"`
-		TextColor          string    `json:"textColor"`
-		SourceAnchor       *anchor   `json:"sourceAnchor"`
-		TargetAnchor       *anchor   `json:"targetAnchor"`
-		SourceRole         string    `json:"sourceRole"`
-		TargetRole         string    `json:"targetRole"`
-		SourceMultiplicity string    `json:"sourceMultiplicity"`
-		TargetMultiplicity string    `json:"targetMultiplicity"`
+		IsManuallyLayouted *bool       `json:"isManuallyLayouted"`
+		FlowType           string      `json:"flowType,omitempty"`
+		Messages           messageList `json:"messages"`
+		Points             []point     `json:"points"`
+		Label              string      `json:"label"`
+		StrokeColor        string      `json:"strokeColor"`
+		TextColor          string      `json:"textColor"`
+		SourceAnchor       *anchor     `json:"sourceAnchor"`
+		TargetAnchor       *anchor     `json:"targetAnchor"`
+		SourceRole         string      `json:"sourceRole"`
+		TargetRole         string      `json:"targetRole"`
+		SourceMultiplicity string      `json:"sourceMultiplicity"`
+		TargetMultiplicity string      `json:"targetMultiplicity"`
 	} `json:"data"`
 }
 type diagram struct {

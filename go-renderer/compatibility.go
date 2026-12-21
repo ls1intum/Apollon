@@ -14,6 +14,7 @@ func (d *diagram) normalize(spec notation) error {
 		if err := d.removePoolMetadata(); err != nil {
 			return err
 		}
+		d.repairDataAssociations()
 	}
 	for i := range d.Nodes {
 		n := &d.Nodes[i]
@@ -36,6 +37,26 @@ func (d *diagram) normalize(spec notation) error {
 		}
 	}
 	return nil
+}
+
+// Match the editor's repair of previously imported v4 BPMN edges. Use the
+// old import marker and a data endpoint to distinguish stale sequence flows
+// from explicit connector choices. Later edits use the canonical spelling.
+func (d *diagram) repairDataAssociations() {
+	dataNodes := make(map[string]bool)
+	for i := range d.Nodes {
+		n := &d.Nodes[i]
+		if n.Type == nodeBpmnDataObject || n.Type == nodeBpmnDataStore {
+			dataNodes[n.ID] = true
+		}
+	}
+	for i := range d.Edges {
+		e := &d.Edges[i]
+		if e.Type == edgeBPMNSequenceFlow && e.Data.FlowType == "data association" &&
+			e.Data.IsManuallyLayouted != nil && (dataNodes[e.Source] || dataNodes[e.Target]) {
+			e.Type = edgeBPMNDataAssociationFlow
+		}
+	}
 }
 
 // Early v4 exports represented abstract classes as a stereotype.

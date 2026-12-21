@@ -11,6 +11,7 @@ import {
 } from "node:fs"
 import { join, resolve, basename } from "node:path"
 import { labelCases, migratedLabels, unicodeVariants } from "./label-cases.mjs"
+import { legacyCases } from "./legacy-cases.mjs"
 import { layoutCases } from "./layout-cases.mjs"
 import { routeCases } from "./route-cases.mjs"
 import { reviewCases } from "./review-cases.mjs"
@@ -332,6 +333,13 @@ function variants(original, fonts) {
   return inputs
 }
 
+async function importLegacyCase(page, inputs, name, raw) {
+  const model = await page.evaluate((m) => window.Editor.importDiagram(m), raw)
+  assert.match(model.version, /^4\./)
+  inputs.set(name, raw)
+  return model
+}
+
 async function artemisCases(page, base, legacyInputs) {
   // Only the browser reference goes through TypeScript. Feed the original
   // v2/v3 JSON independently to Go and compare both native output formats.
@@ -351,13 +359,7 @@ async function artemisCases(page, base, legacyInputs) {
   )
   for (const path of paths) {
     const raw = JSON.parse(readFileSync(join(base, path), "utf8"))
-    const model = await page.evaluate(
-      (m) => window.Editor.importDiagram(m),
-      raw
-    )
-    assert.match(model.version, /^4\./)
-    legacyInputs.set(path, raw)
-    cases.set(path, model)
+    cases.set(path, await importLegacyCase(page, legacyInputs, path, raw))
   }
   for (const path of [
     join(helpers, "class-diagram-v4.json"),
@@ -651,6 +653,13 @@ try {
       groups.set("regression", regressionCases(original))
     }
   }
+  if (["regression", "all", "review"].includes(suite)) {
+    const imported = new Map()
+    for (const [name, raw] of legacyCases()) {
+      imported.set(name, await importLegacyCase(page, legacyInputs, name, raw))
+    }
+    groups.set("legacy", imported)
+  }
   if (artemis && ["regression", "artemis", "all"].includes(suite))
     groups.set("artemis", await artemisCases(page, artemis, legacyInputs))
   if (suite === "all" || suite === "layout")
@@ -669,7 +678,8 @@ try {
       expectedErrors = 0
     assert(cases.size > 0)
     for (const [name, model] of cases) {
-      const legacy = group === "artemis" && legacyInputs.get(name)
+      const legacy =
+        (group === "artemis" || group === "legacy") && legacyInputs.get(name)
       writeFileSync(input, JSON.stringify(legacy || model))
       try {
         const family = fallbacks.get(name)

@@ -8,6 +8,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"strings"
 )
@@ -51,7 +52,7 @@ type Options struct {
 	PixelAlignedInk bool
 }
 
-// Render converts a v4 model using the selected fonts and measurement options.
+// Render converts an Apollon model using the selected fonts and measurement options.
 func (options Options) Render(raw []byte) ([]byte, error) {
 	d, err := parse(raw)
 	if err != nil {
@@ -104,17 +105,20 @@ func (options Options) svg(body *drawing) ([]byte, error) {
 	var out bytes.Buffer
 	out.Grow(body.Len() + 180)
 	fmt.Fprintf(&out, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="%g %g %g %g" width="%g" height="%g" shape-rendering="geometricPrecision"><g>`, minX-margin, minY-margin, w, h, w, h)
+	// The body already contains all labels and closing tags. Check it before
+	// embedding megabytes of font CSS or inserting geometry-only underlines.
+	if options.StrictGlyphs {
+		svg := io.MultiReader(bytes.NewReader(out.Bytes()), bytes.NewReader(body.Bytes()))
+		if err := body.metrics.checkCoverage(svg); err != nil {
+			return nil, err
+		}
+	}
 	if options.EmbedInter {
 		if err := writeInterCSS(&out); err != nil {
 			return nil, err
 		}
 	}
 	body.writeBody(&out, w, h)
-	if options.StrictGlyphs {
-		if err := body.metrics.checkCoverage(out.Bytes()); err != nil {
-			return nil, err
-		}
-	}
 	if options.Fonts != nil && len(options.Fonts.families) > 0 {
 		stack := primaryFonts + strings.Join(options.Fonts.families, ", ") + ", "
 		return bytes.ReplaceAll(out.Bytes(), []byte(primaryFonts), []byte(stack)), nil
