@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 )
 
 func number(s, key string) (int, error) {
@@ -56,6 +57,11 @@ func main() {
 		}
 	}
 	out.WriteString(")\n\n")
+	parents := must(parentTypes(read("library/lib/utils/geometry/nodeGeometry.ts")))
+	out.WriteString("// Containers allow nested nodes and act as soft routing obstacles.\n")
+	out.WriteString("func frame(kind string) bool {\nswitch kind {\ncase ")
+	out.WriteString(strings.Join(parents, ", "))
+	out.WriteString(":\nreturn true\n}\nreturn false\n}\n\n")
 	emitHandles(&out, read("library/lib/nodes/wrappers/DefaultNodeWrapper.tsx"))
 	for _, style := range []string{"Regular", "Italic", "Bold"} {
 		f := must(sfnt.Parse(read("standalone/server/assets/fonts/Inter-" + style + ".ttf")))
@@ -122,6 +128,24 @@ func emitPairs(out *bytes.Buffer, style, path string, widths [256]int) {
 		}
 	}
 	out.WriteString("\n}\n")
+}
+
+// Only copy literal names. If the editor changes the representation, fail
+// the drift check instead of silently omitting a supported parent.
+func parentTypes(source []byte) ([]string, error) {
+	set := regexp.MustCompile(`ROUTING_PARENT_NODE_TYPES\s*=\s*new Set\(\[([^\]]*)\]\)`).FindSubmatch(source)
+	if set == nil {
+		return nil, fmt.Errorf("missing ROUTING_PARENT_NODE_TYPES")
+	}
+	literal := regexp.MustCompile(`^"[a-zA-Z0-9_]+"$`)
+	names := strings.Split(strings.TrimSuffix(strings.TrimSpace(string(set[1])), ","), ",")
+	for i, name := range names {
+		names[i] = strings.TrimSpace(name)
+		if !literal.MatchString(names[i]) {
+			return nil, fmt.Errorf("expected a literal parent node type, got %q", name)
+		}
+	}
+	return names, nil
 }
 
 // The editor declares its rectangular handle IDs clockwise, nine per side.

@@ -28,6 +28,15 @@ const (
 	portDisplacement = 3
 )
 
+// Containers allow nested nodes and act as soft routing obstacles.
+func frame(kind string) bool {
+	switch kind {
+	case "package", "activity", "activitySwimlane", "useCaseSystem", "componentSubsystem", "deploymentNode", "deploymentComponent", "bpmnPool", "bpmnGroup", "bpmnSubprocess", "bpmnTransaction", "bpmnCallActivity":
+		return true
+	}
+	return false
+}
+
 // Clockwise slots within each side.
 var handleSlots = map[string]int{
 	"top-left":                        0,

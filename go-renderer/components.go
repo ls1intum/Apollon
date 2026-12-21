@@ -110,7 +110,7 @@ func drawComponent(out *drawing, c node, b box, stroke, fill, ink string) {
 		if c.Type == "deploymentArtifact" {
 			fmt.Fprintf(out, `<g transform="translate(%g,7)" stroke="%s" stroke-width="1.5" stroke-miterlimit="10"><path d="M 0 0 L 13 0 L 19.2 7.25 L 19.2 24 L 0 24 L 0 0 Z" fill="%s"/><path d="M 13 0 L 13 7.25 L 19.2 7.25" fill="none"/></g>`, w-25, stroke, fill)
 			show = false
-			reserve = 50
+			reserve = 60
 		} else {
 			iconFill := "none"
 			if c.Type == "deploymentComponent" {
@@ -133,7 +133,11 @@ func drawComponent(out *drawing, c node, b box, stroke, fill, ink string) {
 	}
 	lines := c.metrics.linesFor(name, max(1, w-reserve), max(1, int(budget/19)))
 	y := h/2 - float64(len(lines)-1)*9.5
-	if topAligned {
+	if c.Type == "deploymentArtifact" {
+		// DeploymentArtifactSVG anchors the first line beside the icon
+		// even when the artifact has been resized.
+		y = 25
+	} else if topAligned {
 		y = 30
 	}
 	if show {

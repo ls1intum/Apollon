@@ -33,6 +33,36 @@ func TestParentPaintOrder(t *testing.T) {
 	}
 }
 
+func TestNestedExports(t *testing.T) {
+	for _, tc := range []struct{ model, child string }{
+		{"bpmn-transaction-nested", "Check order"},
+		{"bpmn-call-activity-nested", "Process order"},
+		{"deployment-component-nested", "config.xml"},
+	} {
+		t.Run(tc.model, func(t *testing.T) {
+			raw := fixture(t, tc.model)
+			svg, err := Render(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Child (80, 155) is relative to the parent at (80, 40).
+			_, child, ok := strings.Cut(string(svg), "translate(160, 195)")
+			if !ok || !strings.Contains(child, ">"+tc.child+"<") {
+				t.Fatalf("missing child %q at absolute position", tc.child)
+			}
+			doc, err := RenderPDF(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if file := verifyPDF(t, doc); file != "" {
+				if !strings.Contains(pdfTool(t, "pdftotext", "-layout", file, "-"), tc.child) {
+					t.Errorf("missing PDF label %q", tc.child)
+				}
+			}
+		})
+	}
+}
+
 func TestLabelBounds(t *testing.T) {
 	for _, name := range []string{"caption", "rotated", "role", "flow"} {
 		t.Run(name, func(t *testing.T) {

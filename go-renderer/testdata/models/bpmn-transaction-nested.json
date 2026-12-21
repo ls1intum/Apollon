@@ -1,0 +1,47 @@
+{
+  "id": "bpmn-transaction-nested",
+  "version": "4.2.0",
+  "title": "bpmn-transaction-nested",
+  "type": "BPMN",
+  "nodes": [
+    {
+      "id": "container",
+      "type": "bpmnTransaction",
+      "position": {
+        "x": 80,
+        "y": 40
+      },
+      "width": 360,
+      "height": 240,
+      "measured": {
+        "width": 360,
+        "height": 240
+      },
+      "data": {
+        "name": "Transaction"
+      }
+    },
+    {
+      "id": "child",
+      "type": "bpmnTask",
+      "position": {
+        "x": 80,
+        "y": 155
+      },
+      "width": 200,
+      "height": 60,
+      "measured": {
+        "width": 200,
+        "height": 60
+      },
+      "data": {
+        "name": "Check order",
+        "taskType": "default",
+        "marker": "none"
+      },
+      "parentId": "container"
+    }
+  ],
+  "edges": [],
+  "assessments": {}
+}

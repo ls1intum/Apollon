@@ -80,7 +80,7 @@ go test -count=1 -race ./...
 
 The registry test requires fixtures for every diagram, node and connector in the TypeScript records. PDF tests check font identity, text extraction, page size, rounded geometry, rasterization, unsupported glyphs and concurrent rendering. Benchmarks include layout, conversion, subsetting and PDF serialization for each request. They exclude process startup and network overhead.
 
-After an intentional change to the editor's constants, handle definitions or Inter fonts, run `go generate .` and review [layout_gen.go](layout_gen.go). The generator reads the TypeScript sources and font files directly. The routing and drawing algorithms are maintained in Go.
+After an intentional change to the editor's constants, [parent node types](../library/lib/utils/geometry/nodeGeometry.ts), handle definitions or Inter fonts, run `go generate .` and review [layout_gen.go](layout_gen.go). The generator reads the TypeScript sources and font files directly. The routing and drawing algorithms are maintained in Go.
 
 The optional browser comparison uses the monorepo's JavaScript development dependencies. From the repository root, run
 

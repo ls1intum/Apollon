@@ -132,7 +132,7 @@ func layout(nodes []node) (map[string]box, error) {
 		if c.ParentID != "" {
 			j, ok := index[c.ParentID]
 			if !ok || !frame(nodes[j].Type) {
-				return box{}, errors.New("invalid parent package")
+				return box{}, errors.New("missing or unsupported parent node")
 			}
 			parent, err := place(j)
 			if err != nil {
