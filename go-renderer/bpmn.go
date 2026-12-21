@@ -63,7 +63,7 @@ func drawBPMN(out *drawing, c node, b box, stroke, fill, ink string) {
 		out.include(point{b.x - 5, b.y - 5})
 		out.include(point{b.x - 5, b.y + h + 5})
 		fmt.Fprintf(out, `<path d="M20,0 L10,0 A10 10 280 0 0 0 10 L0,%g A10 10 180 0 0 10 %g L20,%g" fill="%s" stroke-width="2" stroke="%s"/><rect x="19" width="%g" height="%g" fill="%s"/>`, h-10, h, h, fill, stroke, w-20, h, fill)
-		label(out, c.metrics.linesFor(d.Name, w-28, max(1, int((h-16)/nameLineHeight))), (w+20)/2, h/2, "bold", ink, false)
+		c.metrics.rectLabel(d.Name, w-28, h-16, "bold").draw(out, (w+20)/2, h/2, ink, middleLabel)
 	case nodeBpmnDataObject:
 		fmt.Fprintf(out, `<path d="M0,0 L0,%g L%g,%g L%g,15 L%g,0 L%g,15 L%g,15 L%g,0 L0,0" stroke="%s" stroke-width="2" fill="%s"/>`, h, w, h, w, w-15, w-15, w, w-15, stroke, fill)
 		caption()
@@ -104,7 +104,7 @@ func drawBPMN(out *drawing, c node, b box, stroke, fill, ink string) {
 		case nodeBpmnTask:
 			icon(c.Type+"/"+d.TaskType, 10, 10)
 		}
-		label(out, c.metrics.linesFor(d.Name, w-16, max(1, int((h-space)/nameLineHeight))), w/2, h/2, "bold", ink, false)
+		c.metrics.rectLabel(d.Name, w-16, h-space, "bold").draw(out, w/2, h/2, ink, middleLabel)
 		if c.Type == nodeBpmnTask {
 			icon("marker/"+d.Marker, w/2-7, h-16)
 		}

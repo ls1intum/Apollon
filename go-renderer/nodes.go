@@ -45,17 +45,20 @@ func (c node) bounds() (box, error) {
 func measureClass(c node, b box) (box, error) {
 	d := c.Data
 	b.h = c.header() + attributeHeight*float64(len(d.Attributes)) + methodHeight*float64(len(d.Methods))
-	style := face(d.IsAbstract)
+	style := face(c.Type == nodeClass && d.IsAbstract)
 	widest := c.metrics.width(d.Name, style)
 	if d.Stereotype != "" {
 		widest = max(widest, c.metrics.width("«"+d.Stereotype+"»", "normal"))
 	}
-	for _, rows := range [][]member{d.Attributes, d.Methods} {
+	for section, rows := range [][]member{d.Attributes, d.Methods} {
 		for _, m := range rows {
 			if paint(m.FillColor, "#ffffff") == "" || paint(m.TextColor, "#000000") == "" {
 				return box{}, fmt.Errorf("invalid color on member %q", m.ID)
 			}
-			widest = max(widest, c.metrics.width(m.Name, face(m.IsAbstract)))
+			// The editor sizes attributes using regular advances, even
+			// when their SVG rows are italic. Only class methods opt in.
+			italic := c.Type == nodeClass && section == 1 && m.IsAbstract
+			widest = max(widest, c.metrics.width(m.Name, face(italic)))
 		}
 	}
 	b.w = max(b.w, extension*math.Ceil((widest+2*padding)/extension))
@@ -200,26 +203,17 @@ func drawNode(out *drawing, c node, b box) {
 
 func drawPackage(out *drawing, c node, b box, stroke, fill, ink string) {
 	fmt.Fprintf(out, `<rect x="0" y="0" width="40" height="%d" stroke-width="%d" stroke="%s" fill="%s"/><rect x="0" y="%d" width="%g" height="%g" stroke-width="%d" stroke="%s" fill="%s"/>`, packageTabHeight, nodeStroke, stroke, fill, packageTabHeight, b.w, b.h-packageTabHeight, nodeStroke, stroke, fill)
-	centered(out, b.w/2, 22, []string{c.Data.Name}, ink)
+	c.metrics.rectLabel(c.Data.Name, b.w-24, b.h-packageTabHeight-5-16, "600").draw(out, b.w/2, packageTabHeight+12, ink, topLabel)
 }
 
 func drawColorKey(out *drawing, c node, b box, stroke, fill, ink string) {
 	fmt.Fprintf(out, `<path d="M 0 0 H %g V 15 H %g V %g H 0 Z" stroke-width="2" stroke="%s" fill="%s"/><path d="M %g 0 v 15 h 15 Z" stroke-width="2" stroke="%s" fill="%s"/>`, b.w-15, b.w, b.h, stroke, fill, b.w-15, stroke, fill)
-	centered(out, b.w/2, b.h/2, []string{c.Data.Name}, ink)
+	c.metrics.rectLabel(c.Data.Name, b.w-24, b.h-16, "600").draw(out, b.w/2, b.h/2, ink, middleLabel)
 }
 
 func drawUseCase(out *drawing, c node, b box, stroke, fill, ink string) {
 	fmt.Fprintf(out, `<ellipse cx="%g" cy="%g" rx="%g" ry="%g" stroke="%s" fill="%s" stroke-width="2"/>`, b.w/2, b.h/2, b.w/2, b.h/2, stroke, fill)
-	centered(out, b.w/2, b.h/2, c.metrics.ellipseLines(c.Data.Name, b), ink)
-}
-
-func centered(out *drawing, x, y float64, lines []string, ink string) {
-	fmt.Fprintf(out, `<text x="%g" y="%g" text-anchor="middle" font-size="%dpx" font-weight="600" %s fill="%s">`, x, y, fontSize, font, ink)
-	for i, l := range lines {
-		out.textBounds(strings.TrimSpace(l), x, y+float64(2*i+1-len(lines))*nameLineHeight/2, fontSize, "middle", "bold", 0)
-		fmt.Fprintf(out, `<tspan x="%g" y="%g">%s</tspan>`, x, y+5.6+float64(2*i+1-len(lines))*nameLineHeight/2, esc(l))
-	}
-	out.WriteString("</text>")
+	c.metrics.measureLabel(c.metrics.ellipseLines(c.Data.Name, b), "600").draw(out, b.w/2, b.h/2, ink, middleLabel)
 }
 
 func drawClass(out *drawing, c node, b box, stroke, fill, ink string) {

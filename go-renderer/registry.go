@@ -38,7 +38,7 @@ var nodeDefinitions = map[string]nodeDefinition{
 	nodeActivityMergeNode:          {measure: measureBlock, draw: drawSymbol, ports: fourPorts},
 	nodeActivityForkNode:           {measure: measureSymbol, draw: drawSymbol},
 	nodeActivityForkNodeHorizontal: {measure: measureSymbol, draw: drawSymbol},
-	nodeActivitySwimlane:           {measure: measureBlock, draw: drawSymbol, extent: swimlaneExtent},
+	nodeActivitySwimlane:           {measure: measureBlock, draw: drawSymbol},
 	nodeUseCase:                    {measure: measureBlock, draw: drawUseCase, ports: ellipse},
 	nodeUseCaseActor:               {measure: measureBlock, draw: drawSymbol, extent: actorExtent},
 	nodeUseCaseSystem:              {measure: measureBlock, draw: drawSymbol},

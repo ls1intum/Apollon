@@ -64,12 +64,11 @@ func drawBlock(out *drawing, c node, b box, stroke, fill, ink string) {
 	if strings.HasPrefix(c.Type, "syntaxTree") {
 		weight = "bold"
 	}
-	limit := max(1, int((h-16)/nameLineHeight))
 	width := w - 16
 	switch c.Type {
 	case nodeFlowchartDecision:
 		fmt.Fprintf(out, `<polygon points="%g,0 %g,%g %g,%g 0,%g" fill="%s" stroke="%s" stroke-width="2"/>`, w/2, w, h/2, w/2, h, h/2, fill, stroke)
-		label(out, c.metrics.diamondLines(c.Data.Name, b), w/2, h/2, weight, ink, false)
+		c.metrics.measureLabel(c.metrics.diamondLines(c.Data.Name, b), weight).draw(out, w/2, h/2, ink, middleLabel)
 		return
 	case nodeFlowchartInputOutput:
 		fmt.Fprintf(out, `<path d="M20,0 L%g,0 L%g,%g L0,%g Z" stroke="%s" fill="%s" stroke-width="2"/>`, w, w-20, h, h, stroke, fill)
@@ -90,7 +89,7 @@ func drawBlock(out *drawing, c node, b box, stroke, fill, ink string) {
 			}
 		}
 	}
-	label(out, c.metrics.linesFor(c.Data.Name, width, limit), w/2, h/2, weight, ink, false)
+	c.metrics.rectLabel(c.Data.Name, width, h-16, weight).draw(out, w/2, h/2, ink, middleLabel)
 	if c.Type == nodeReachabilityGraphMarking && c.Data.IsInitialMarking {
 		tip := 10 - 10/math.Sqrt2
 		fmt.Fprintf(out, `<line x1="-50" y1="-50" x2="%g" y2="%g" stroke="%s" stroke-width="2"/>`, tip, tip, stroke)

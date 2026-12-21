@@ -41,6 +41,10 @@ func (out *drawing) textBounds(value string, x, y, size float64, align, style st
 		left += shift
 		right += shift
 	}
+	out.includeTextBox(x, y, left, right, size, angle)
+}
+
+func (out *drawing) includeTextBox(x, y, left, right, size, angle float64) {
 	scale := size / fontSize
 	sine, cosine := math.Sincos(angle * math.Pi / 180)
 	ascent, descent := 10*scale, 10*scale
@@ -119,19 +123,10 @@ func petriExtent(n node, b box) box {
 
 func titleExtent(_ node, b box) box { return box{b.x + 5, b.y + 5, b.w - 10, b.h - 10} }
 
-func actorExtent(n node, b box) box { return n.metrics.actorBounds(b, n.Data.Name) }
-
-func swimlaneExtent(n node, b box) box {
-	if n.Data.Orientation == "horizontal" {
-		x := b.x
-		for _, l := range n.Data.Lanes {
-			left, _ := n.metrics.centeredBounds(l.Name, "normal")
-			x = min(x, b.x+15+left)
-		}
-		b.w += b.x - x
-		b.x = x
-	}
-	return b
+// The actor's fixed stick figure and its fitted caption contribute
+// separately. The caption adds its painted rows during label drawing.
+func actorExtent(_ node, b box) box {
+	return box{b.x + max(0, (b.w-90)/2) + 15, b.y + 10, 60, 100}
 }
 
 func (out *drawing) includeRoutes(edges []edge, routes []route) error {

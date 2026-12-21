@@ -145,8 +145,8 @@ func drawComponent(out *drawing, c node, b box, stroke, fill, ink string) {
 	if topAligned {
 		budget = h - 30 - nameLineHeight
 	}
-	lines := c.metrics.linesFor(name, max(1, w-reserve), max(1, int(budget/nameLineHeight)))
-	y := h/2 - float64(len(lines)-1)*nameLineHeight/2
+	label := c.metrics.rectLabel(name, w-reserve, budget, "bold")
+	y := h/2 - float64(len(label.lines)-1)*nameLineHeight/2
 	if c.Type == nodeDeploymentArtifact {
 		// DeploymentArtifactSVG anchors the first line beside the icon
 		// even when the artifact has been resized.
@@ -166,12 +166,11 @@ func drawComponent(out *drawing, c node, b box, stroke, fill, ink string) {
 		}
 		out.text("«"+stereotype+"»", w/2, sy, 12.8, "bold", "middle", ink)
 	}
-	label(out, lines, w/2, y, "bold", ink, true)
+	label.draw(out, w/2, y, ink, topLabel)
 	if c.Type == nodeDeploymentNode {
-		for i, s := range lines {
-			a, z := c.metrics.centeredBounds(strings.TrimSpace(s), "bold")
+		for i, row := range label.lines {
 			ly := y + 9.6 + float64(i*nameLineHeight)
-			fmt.Fprintf(out, `<line x1="%g" x2="%g" y1="%g" y2="%g" stroke="%s" stroke-width="1.2"/>`, w/2+a, w/2+z, ly, ly, ink)
+			fmt.Fprintf(out, `<line x1="%g" x2="%g" y1="%g" y2="%g" stroke="%s" stroke-width="1.2"/>`, w/2+row.left, w/2+row.right, ly, ly, ink)
 		}
 	}
 }

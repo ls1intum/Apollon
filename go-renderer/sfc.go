@@ -11,7 +11,7 @@ func drawSFC(out *drawing, c node, b box, stroke, fill, ink string) {
 		if c.Type == nodeSfcStart {
 			fmt.Fprintf(out, `<rect x="5" y="5" width="%g" height="%g" stroke="%s" fill="none" stroke-width="2"/>`, w-10, h-10, stroke)
 		}
-		label(out, c.metrics.linesFor(d.Name, w-16, max(1, int((h-16)/nameLineHeight))), w/2, h/2, "600", ink, false)
+		c.metrics.rectLabel(d.Name, w-16, h-16, "600").draw(out, w/2, h/2, ink, middleLabel)
 	case nodeSfcActionTable:
 		fmt.Fprintf(out, `<rect width="%g" height="%g" stroke="%s" stroke-width="2" fill="none"/>`, w, h, stroke)
 		for i, row := range d.ActionRows {

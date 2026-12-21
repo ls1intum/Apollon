@@ -3,45 +3,14 @@ package diagram
 
 import (
 	"fmt"
-	"strings"
 )
 
-func label(out *drawing, lines []string, x, y float64, weight, ink string, first bool) {
-	rotatedLabel(out, lines, x, y, weight, ink, first, 0)
-}
-func rotatedLabel(out *drawing, lines []string, x, y float64, weight, ink string, first bool, angle float64) {
-	fmt.Fprintf(out, `<text x="%g" y="%g" text-anchor="middle" font-size="%dpx" font-weight="%s" %s fill="%s">`, x, y, fontSize, weight, font, ink)
-	if !first {
-		y -= float64(len(lines)-1) * nameLineHeight / 2
-	}
-	style := "bold"
-	if weight == "400" {
-		style = "normal"
-	}
-	for i, s := range lines {
-		out.textBounds(strings.TrimSpace(s), x, y+float64(i*nameLineHeight), fontSize, "middle", style, angle)
-		fmt.Fprintf(out, `<tspan x="%g" y="%g">%s</tspan>`, x, y+5.6+float64(i*nameLineHeight), esc(s))
-	}
-	out.WriteString("</text>")
-}
-func (m *typography) actorLines(b box, name string) []string {
-	return m.linesFor(name, b.w, max(2, int((b.h-118)/nameLineHeight)))
-}
-func (m *typography) actorBounds(b box, name string) box {
-	lines := m.actorLines(b, name)
-	left, right := -30., 30.
-	for _, line := range lines {
-		l, r := m.centeredBounds(strings.TrimSpace(line), "bold")
-		left, right = min(left, l), max(right, r)
-	}
-	return box{b.x + b.w/2 + left, b.y + 10, right - left, 127.5 + float64(len(lines)-1)*nameLineHeight}
-}
 func drawSymbol(out *drawing, c node, b box, stroke, fill, ink string) {
 	w, h, name := b.w, b.h, c.Data.Name
 	switch c.Type {
 	case nodeUseCaseActor:
 		fmt.Fprintf(out, `<g transform="translate(%g, 0)" stroke-width="2" stroke="%s"><circle cx="45" cy="25" r="15" fill="%s"/><line x1="45" y1="40" x2="45" y2="80"/><line x1="15" y1="55" x2="75" y2="55"/><line x1="45" y1="80" x2="15" y2="110"/><line x1="45" y1="80" x2="75" y2="110"/></g>`, max(0, (w-90)/2), stroke, fill)
-		label(out, c.metrics.actorLines(b, name), w/2, 127.5, "bold", ink, true)
+		c.metrics.rectLabel(name, w, max(2*nameLineHeight, h-118), "bold").draw(out, w/2, 127.5, ink, topLabel)
 	case nodeActivityInitialNode, nodeActivityFinalNode:
 		fmt.Fprintf(out, `<circle cx="%g" cy="%g" r="%g" fill="#000000"/>`, w/2, h/2, w/2)
 		if c.Type == nodeActivityFinalNode {
@@ -51,7 +20,7 @@ func drawSymbol(out *drawing, c node, b box, stroke, fill, ink string) {
 		fmt.Fprintf(out, `<rect x="0" y="0" width="%g" height="%g" fill="%s"/>`, w, h, paint(c.Data.FillColor, "#000000"))
 	case nodeActivityMergeNode:
 		fmt.Fprintf(out, `<polyline points="%g,0 %g,%g %g,%g 0,%g %g,0" fill="%s" stroke="%s" stroke-width="2"/>`, w/2, w, h/2, w/2, h, h/2, w/2, fill, stroke)
-		label(out, c.metrics.diamondLines(name, b), w/2, h/2, "bold", ink, false)
+		c.metrics.measureLabel(c.metrics.diamondLines(name, b), "bold").draw(out, w/2, h/2, ink, middleLabel)
 	default:
 		curve := ""
 		if c.Type == nodeActivity || c.Type == nodeActivityActionNode {
@@ -60,11 +29,11 @@ func drawSymbol(out *drawing, c node, b box, stroke, fill, ink string) {
 		fmt.Fprintf(out, `<rect stroke="%s" fill="%s" stroke-width="2" x="0" y="0" width="%g" height="%g"%s/>`, stroke, fill, w, h, curve)
 		switch c.Type {
 		case nodeActivity, nodeUseCaseSystem:
-			label(out, c.metrics.linesFor(name, w-24, max(1, int((h-28)/nameLineHeight))), w/2, 22, "600", ink, true)
+			c.metrics.rectLabel(name, w-24, h-28, "600").draw(out, w/2, 22, ink, topLabel)
 		case nodeActivitySwimlane:
 			drawLanes(out, c, b, stroke, ink)
 		default:
-			label(out, c.metrics.linesFor(name, w-16, max(1, int((h-16)/nameLineHeight))), w/2, h/2, "bold", ink, false)
+			c.metrics.rectLabel(name, w-16, h-16, "bold").draw(out, w/2, h/2, ink, middleLabel)
 		}
 	}
 }
@@ -118,16 +87,11 @@ func drawLanes(out *drawing, c node, b box, stroke, ink string) {
 		}
 		center := offset + extents[i]/2
 		offset += extents[i]
-		x, y := center, 15.
-		angle := 0.
-		if !vertical {
-			x, y = y, x
-			angle = -90
-			fmt.Fprintf(out, `<g transform="rotate(-90, %g, %g)">`, x, y)
-		}
-		rotatedLabel(out, c.metrics.linesFor(l.Name, extents[i]-8, 1), x, y, "400", ink, false, angle)
-		if !vertical {
-			out.WriteString("</g>")
+		label := c.metrics.rectLabel(l.Name, extents[i]-8, nameLineHeight, "400")
+		if vertical {
+			label.draw(out, center, 15, ink, middleLabel)
+		} else {
+			label.draw(out, 15, center, ink, rotatedLabel)
 		}
 	}
 }
