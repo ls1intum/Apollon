@@ -78,58 +78,44 @@ func (p *pdfPage) convert(svg []byte) error {
 }
 
 func (e *svgElement) attribute(key, value string) error {
-	var number *float64
-	switch key {
-	case "transform":
-		e.transform = value
-	case "viewBox":
-		e.viewBox = value
-	case "fill":
-		e.fill = value
-	case "stroke":
-		e.stroke = value
-	case "stroke-width":
-		number = &e.weight
-	case "stroke-miterlimit":
-		number = &e.miter
-	case "stroke-linecap":
-		e.cap = map[string]float64{"round": 1, "square": 2}[value]
-	case "stroke-linejoin":
-		e.join = map[string]float64{"round": 1, "bevel": 2}[value]
-	case "stroke-dasharray":
-		e.dashed = value == "10"
-	case "font-weight":
-		e.bold = value == "bold" || value == "600" || value == "700"
-	case "font-style":
-		e.italic = value == "italic"
-	case "font-size":
-		number = &e.size
-		value = strings.TrimSuffix(value, "px")
-	case "alignment-baseline":
-		e.hanging = value == "hanging"
-	case "text-anchor":
-		e.anchor = value
-	case "x", "x1", "cx":
-		number = &e.x
-	case "y", "y1", "cy":
-		number = &e.y
-	case "x2":
-		number = &e.x2
-	case "y2":
-		number = &e.y2
-	case "width":
-		number = &e.w
-	case "height":
-		number = &e.h
-	case "rx", "r":
-		number = &e.rx
-	case "ry":
-		number = &e.ry
-	case "points", "d":
-		e.path = value
-	case "id", "xmlns", "data-apollon-element-id", "shape-rendering", "font-family", "overflow":
-	default:
-		return fmt.Errorf("unsupported SVG attribute %q", key)
+	number := e.coordinate(key)
+	if number == nil {
+		switch key {
+		case "transform":
+			e.transform = value
+		case "viewBox":
+			e.viewBox = value
+		case "fill":
+			e.fill = value
+		case "stroke":
+			e.stroke = value
+		case "stroke-width":
+			number = &e.weight
+		case "stroke-miterlimit":
+			number = &e.miter
+		case "stroke-linecap":
+			e.cap = map[string]float64{"round": 1, "square": 2}[value]
+		case "stroke-linejoin":
+			e.join = map[string]float64{"round": 1, "bevel": 2}[value]
+		case "stroke-dasharray":
+			e.dashed = value == "10"
+		case "font-weight":
+			e.bold = value == "bold" || value == "600" || value == "700"
+		case "font-style":
+			e.italic = value == "italic"
+		case "font-size":
+			number = &e.size
+			value = strings.TrimSuffix(value, "px")
+		case "alignment-baseline":
+			e.hanging = value == "hanging"
+		case "text-anchor":
+			e.anchor = value
+		case "points", "d":
+			e.path = value
+		case "id", "xmlns", "data-apollon-element-id", "shape-rendering", "font-family", "overflow":
+		default:
+			return fmt.Errorf("unsupported SVG attribute %q", key)
+		}
 	}
 	if number != nil {
 		v, err := strconv.ParseFloat(value, 64)
@@ -137,6 +123,29 @@ func (e *svgElement) attribute(key, value string) error {
 			return fmt.Errorf("invalid SVG number %q", value)
 		}
 		*number = v
+	}
+	return nil
+}
+
+// Coordinate aliases are valid only in the SVG vocabulary emitted by this renderer.
+func (e *svgElement) coordinate(key string) *float64 {
+	switch key {
+	case "x", "x1", "cx":
+		return &e.x
+	case "y", "y1", "cy":
+		return &e.y
+	case "x2":
+		return &e.x2
+	case "y2":
+		return &e.y2
+	case "width":
+		return &e.w
+	case "height":
+		return &e.h
+	case "rx", "r":
+		return &e.rx
+	case "ry":
+		return &e.ry
 	}
 	return nil
 }
@@ -203,6 +212,21 @@ func (p *pdfPage) draw(e svgElement) error {
 			p.WriteString("[] 0 d\n")
 		}
 	}
+	if err := p.shapePath(e); err != nil {
+		return err
+	}
+	switch {
+	case fill && stroke:
+		p.WriteString("B\n")
+	case stroke:
+		p.WriteString("S\n")
+	default:
+		p.WriteString("f\n")
+	}
+	return nil
+}
+
+func (p *pdfPage) shapePath(e svgElement) error {
 	switch e.tag {
 	case "rect":
 		p.rectangle(e)
@@ -229,14 +253,6 @@ func (p *pdfPage) draw(e svgElement) error {
 		}
 	default:
 		return fmt.Errorf("unknown PDF shape %q", e.tag)
-	}
-	switch {
-	case fill && stroke:
-		p.WriteString("B\n")
-	case stroke:
-		p.WriteString("S\n")
-	default:
-		p.WriteString("f\n")
 	}
 	return nil
 }

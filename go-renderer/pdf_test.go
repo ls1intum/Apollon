@@ -2,9 +2,11 @@ package diagram
 
 import (
 	"bytes"
+	"compress/zlib"
 	"encoding/json"
 	"fmt"
 	"image/png"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -104,17 +106,39 @@ func TestPDFStylesAndText(t *testing.T) {
 	}
 }
 
+// The subsetter writes the current time into each font's head table.
+// Compare the uncompressed page operators, which include glyph positions,
+// independently of those timestamps and the resulting xref offsets.
+func pageOperators(t *testing.T, doc []byte) []byte {
+	t.Helper()
+	_, stream, ok := bytes.Cut(doc, []byte("\nstream\n"))
+	if !ok {
+		t.Fatal("missing PDF page contents")
+	}
+	z, err := zlib.NewReader(bytes.NewReader(stream))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer z.Close()
+	ops, err := io.ReadAll(z)
+	if err != nil || !bytes.Contains(ops, []byte("] TJ")) {
+		t.Fatalf("missing PDF text operators: %v", err)
+	}
+	return ops
+}
+
 func TestPDFConcurrent(t *testing.T) {
 	raw := fixture(t, "bpmn")
 	doc, err := RenderPDF(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
+	want := pageOperators(t, doc)
 	for i := range 8 {
 		t.Run(fmt.Sprint(i), func(t *testing.T) {
 			t.Parallel()
 			got, err := RenderPDF(raw)
-			if err != nil || !bytes.Equal(got, doc) {
+			if err != nil || !bytes.Equal(pageOperators(t, got), want) {
 				t.Fatalf("concurrent render: %v", err)
 			}
 		})
