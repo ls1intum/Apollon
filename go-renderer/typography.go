@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/go-text/typesetting/bidi"
 	"github.com/go-text/typesetting/di"
 	ot "github.com/go-text/typesetting/font"
 	"github.com/go-text/typesetting/segmenter"
@@ -244,7 +245,9 @@ func (m *typography) shapeRuns(text []rune, start, end int, ink bool) iter.Seq[s
 			shape = m.shaper.Shape
 		}
 		space := m.ResolveFace(' ')
-		for _, run := range m.split.Split(input, m) {
+		runs := m.split.Split(input, m)
+		visualOrder(runs)
+		for _, run := range runs {
 			if run.Face == space {
 				if !yield(shape(run)) {
 					return
@@ -257,6 +260,35 @@ func (m *typography) shapeRuns(text []rune, start, end int, ink bool) iter.Seq[s
 				}
 			}
 		}
+	}
+}
+
+// visualOrder applies Unicode bidi rule L2 to the segmenter's scratch slice.
+// Reverse whole runs, leaving their logical text ranges intact for HarfBuzz
+// and PDF selection. Each run has one level, so any later space splits only
+// need the direction of their own run.
+func visualOrder(runs []shaping.Input) {
+	if len(runs) < 2 {
+		return
+	}
+	highest, lowestOdd := bidi.Level(0), bidi.Level(math.MaxInt8)
+	for i := range runs {
+		level := runs[i].Level
+		highest = max(highest, level)
+		if level%2 != 0 {
+			lowestOdd = min(lowestOdd, level)
+		}
+	}
+	// Include intermediate levels, even if no run has that exact level.
+	for level := highest; level >= lowestOdd; level-- {
+		start := 0
+		for i := range runs {
+			if runs[i].Level < level {
+				slices.Reverse(runs[start:i])
+				start = i + 1
+			}
+		}
+		slices.Reverse(runs[start:])
 	}
 }
 
