@@ -173,93 +173,28 @@ type intent struct {
 
 // Preserve authored bends while both ends can still leave their pins outwards.
 func manual(t intent) (route, error) {
-	if len(t.e.Data.Points) < 2 || len(t.e.Data.Points) > 512 {
-		return nil, errors.New("invalid manual point count")
-	}
 	// The converter emits this flag on both manual and generated
 	// legacy routes. In either case the old endpoints are stale.
 	legacy := t.e.Data.IsManuallyLayouted != nil
-	path := slices.Clone(t.e.Data.Points)
-	for i, p := range path {
-		if math.Abs(p.X) > 1e6 || math.Abs(p.Y) > 1e6 {
-			return nil, errors.New("manual point outside bounds")
-		}
-		if !legacy && i > 0 && path[i-1].X != p.X && path[i-1].Y != p.Y {
-			return nil, errors.New("manual segment is diagonal")
-		}
+	path, err := manualPoints(t.e.Data.Points, legacy)
+	if err != nil {
+		return nil, err
 	}
-	var start, end side
-	for _, source := range []bool{true, false} {
-		endpoint, h, ends, i, j := t.src, t.e.SourceHandle, t.starts, 0, 1
-		if !source {
-			endpoint, h, ends, i, j = t.dst, t.e.TargetHandle, t.ends, len(path)-1, len(path)-2
-		}
-		b := endpoint.b
-		s, err := named(h)
-		p := b.port(s, .5)
-		if len(ends) == 1 {
-			s, p = ends[0].side, ends[0].p
-		} else {
-			if err != nil {
-				return nil, err
-			}
-			if legacy {
-				p, err = handlePoint(b, s, h, false)
-				if err != nil {
-					return nil, err
-				}
-				if endpoint.slanted && s.alongX() {
-					// The I/O parallelogram is inset 10px at mid-height.
-					p = move(b.port(s, .5), s, 1-10)
-				}
-				p = p.round()
-			} else {
-				p = move(p, s, 1)
-				if s.alongX() {
-					p.Y = path[i].Y
-				} else {
-					p.X = path[i].X
-				}
-			}
-		}
-		lo, hi := b.span(!s.alongX())
-		if at := p.axis(!s.alongX()); at < lo || at > hi {
-			return nil, errors.New("manual endpoint outside node side")
-		}
-		if !legacy && len(ends) != 1 {
-			p = endpoint.outline(s, p)
-		}
-		if !source && socket(t.e.Type) {
-			p = move(p, s, 4)
-		}
-		if len(ends) != 1 && len(path) > 3 && dist(path[i], path[j]) <= loopStub {
-			delta := point{p.X - path[i].X, p.Y - path[i].Y}
-			if s.alongX() {
-				path[j].X += delta.X
-				path[2*j-i].X += delta.X
-			} else {
-				path[j].Y += delta.Y
-				path[2*j-i].Y += delta.Y
-			}
-		}
-		path[i] = p
-		if source {
-			start = s
-		} else {
-			end = s
-		}
-		// A straight segment or a single elbow has no independently
-		// movable lane. Resolve both pins before rebuilding its bends.
-		if len(path) <= 3 {
-			continue
-		}
-		if s.alongX() {
-			path[j].Y = p.Y
-		} else {
-			path[j].X = p.X
-		}
+	last := len(path) - 1
+	src, err := manualPort(t.src, t.starts, t.e.SourceHandle, path[0], legacy)
+	if err != nil {
+		return nil, err
 	}
-	p, q := path[0], path[len(path)-1]
+	dst, err := manualPort(t.dst, t.ends, t.e.TargetHandle, path[last], legacy)
+	if err != nil {
+		return nil, err
+	}
+	if socket(t.e.Type) {
+		dst.p = move(dst.p, dst.side, 4)
+	}
+	moveManualLeg(path, 0, 1, src)
+	moveManualLeg(path, last, -1, dst)
+	p, q, start, end := src.p, dst.p, src.side, dst.side
 	if legacy {
 		if len(path) == 4 || len(path) == 2 {
 			if r := migratedLane(t.e.Data.Points, p, q, start, end); validManual(r, start, end) {
@@ -267,20 +202,7 @@ func manual(t intent) (route, error) {
 			}
 		}
 		if len(path) > 4 && start.alongX() != end.alongX() && socket(t.e.Type) {
-			last := len(path) - 1
-			axis := end.alongX()
-			// A lane within a pixel of the router's 30px stub follows
-			// the grid. A separately dragged lane stays absolute.
-			lane := path[last-1].axis(axis)
-			safe := grid(move(q, end, loopStub).axis(axis))
-			if math.Abs(rounded(lane)-safe) <= 1 {
-				lane = safe
-			}
-			if axis {
-				path[last-1].X, path[last-2].X = lane, lane
-			} else {
-				path[last-1].Y, path[last-2].Y = lane, lane
-			}
+			alignSocketLane(path, dst)
 		}
 	}
 	if len(path) > 3 {
@@ -303,6 +225,107 @@ func manual(t intent) (route, error) {
 		return nil, errors.New("incompatible manual endpoints")
 	}
 	return path, nil
+}
+
+func manualPoints(points []point, legacy bool) (route, error) {
+	if len(points) < 2 || len(points) > 512 {
+		return nil, errors.New("invalid manual point count")
+	}
+	for i, p := range points {
+		if math.Abs(p.X) > 1e6 || math.Abs(p.Y) > 1e6 {
+			return nil, errors.New("manual point outside bounds")
+		}
+		if !legacy && i > 0 && points[i-1].X != p.X && points[i-1].Y != p.Y {
+			return nil, errors.New("manual segment is diagonal")
+		}
+	}
+	return slices.Clone(points), nil
+}
+
+func manualPort(endpoint *seat, ends []port, handle string, old point, legacy bool) (port, error) {
+	b := endpoint.b
+	fixed := len(ends) == 1
+	var s side
+	var p point
+	if fixed {
+		s, p = ends[0].side, ends[0].p
+	} else {
+		var err error
+		s, err = named(handle)
+		if err != nil {
+			return port{}, err
+		}
+		if legacy {
+			p, err = handlePoint(b, s, handle, false)
+			if err != nil {
+				return port{}, err
+			}
+			if endpoint.slanted && s.alongX() {
+				// The I/O parallelogram is inset 10px at mid-height.
+				p = move(b.port(s, .5), s, 1-10)
+			}
+			p = p.round()
+		} else {
+			p = move(b.port(s, .5), s, 1)
+			if s.alongX() {
+				p.Y = old.Y
+			} else {
+				p.X = old.X
+			}
+		}
+	}
+	lo, hi := b.span(!s.alongX())
+	if at := p.axis(!s.alongX()); at < lo || at > hi {
+		return port{}, errors.New("manual endpoint outside node side")
+	}
+	if !legacy && !fixed {
+		p = endpoint.outline(s, p)
+	}
+	return port{p, s, fixed}, nil
+}
+
+// Move the first lane with its handle when the old stub was short.
+// A straight segment or a single elbow has no independently movable lane.
+func moveManualLeg(path route, i, step int, end port) {
+	old := path[i]
+	path[i] = end.p
+	if len(path) <= 3 {
+		return
+	}
+	j := i + step
+	if !end.fixed && dist(old, path[j]) <= loopStub {
+		if end.side.alongX() {
+			dx := end.p.X - old.X
+			path[j].X += dx
+			path[j+step].X += dx
+		} else {
+			dy := end.p.Y - old.Y
+			path[j].Y += dy
+			path[j+step].Y += dy
+		}
+	}
+	if end.side.alongX() {
+		path[j].Y = end.p.Y
+	} else {
+		path[j].X = end.p.X
+	}
+}
+
+// A lane within a pixel of the router's 30px stub follows the grid.
+// A separately dragged lane stays absolute.
+func alignSocketLane(path route, dst port) {
+	last := len(path) - 1
+	axis := dst.side.alongX()
+	lane := path[last-1].axis(axis)
+	safe := grid(move(dst.p, dst.side, loopStub).axis(axis))
+	if math.Abs(rounded(lane)-safe) <= 1 {
+		lane = safe
+	}
+	if axis {
+		path[last-1].X, path[last-2].X = lane, lane
+	} else {
+		path[last-1].Y, path[last-2].Y = lane, lane
+	}
 }
 
 func repairManualLeg(path route, i, step int, dir side) {

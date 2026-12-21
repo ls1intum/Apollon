@@ -90,17 +90,41 @@ type stateRecord struct {
 	closed   bool
 }
 
+// Inputs are canonical candidate slices, or a single pair for a retry or
+// self-loop. The search never edits them. A nil path means no route exists
+// on this lattice. A non-nil error means the search could not finish.
 func joint(s, t []terminal, walls []body, neighbors []route) (route, error) {
 	if len(s) == 0 || len(t) == 0 {
 		return nil, nil
 	}
 	if len(s) == 1 && len(t) == 1 && compareEnds(s[0], t[0]) > 0 {
-		r, c := joint(t, s, walls, neighbors)
+		r, err := joint(t, s, walls, neighbors)
 		slices.Reverse(r)
-		return r, c
+		return r, err
 	}
-	ends := append(slices.Clone(s), t...)
-	b := box{s[0].p.X, s[0].p.Y, 0, 0}
+	ends := slices.Concat(s, t)
+	f, links := searchField(ends, walls, neighbors)
+	if r := f.direct(s, t); r != nil {
+		return r, nil
+	}
+
+	xs, ys := lanes(true, ends, walls, links), lanes(false, ends, walls, links)
+	size := len(xs) * len(ys)
+	if size > maxCells {
+		return nil, errors.New("routing grid too large")
+	}
+	g := jointSearch{
+		sources: s, targets: t, field: f,
+		xs: xs, ys: ys, mask: make([]byte, size),
+		state: make([]stateRecord, size*4), queue: &openList{},
+	}
+	g.markTargets()
+	g.seedSources()
+	return g.search()
+}
+
+func searchField(ends []terminal, walls []body, neighbors []route) (field, []link) {
+	b := box{ends[0].p.X, ends[0].p.Y, 0, 0}
 	for _, e := range ends {
 		b = b.expand(box{e.p.X, e.p.Y, 0, 0})
 	}
@@ -123,7 +147,11 @@ func joint(s, t []terminal, walls []body, neighbors []route) (route, error) {
 	if hasEscape && len(neighbors) > 0 {
 		f.nearby = clipRoutes(neighbors, b.pad(corridor))
 	}
-	// A completely clear aligned pair at the Manhattan lower bound is optimal.
+	return f, ls
+}
+
+// A completely clear aligned pair at the Manhattan lower bound is optimal.
+func (f field) direct(s, t []terminal) route {
 	lower := math.Inf(1)
 	for _, a := range s {
 		for _, b := range t {
@@ -133,96 +161,133 @@ func joint(s, t []terminal, walls []body, neighbors []route) (route, error) {
 	for _, a := range s {
 		for _, b := range t {
 			d := dist(a.p, b.p)
-			if a.force || b.force || d == 0 || a.cost+b.cost+d != lower || a.dir != b.dir.opposite() || along(a.dir, a.p, b.p) != d {
+			if a.force || b.force || a.cost+b.cost+d != lower || !a.faces(b) {
 				continue
 			}
 			clear := f
 			clear.walls = nil
-			for _, w := range walls {
+			for _, w := range f.walls {
 				if !(w.contains(a.p) || w.contains(b.p)) {
 					clear.walls = append(clear.walls, w)
 				}
 			}
 			if clear.price(a.p, b.p) == d {
-				return route{a.p, b.p}, nil
+				return route{a.p, b.p}
 			}
 		}
 	}
-	xs, ys := lanes(true, ends, walls, ls), lanes(false, ends, walls, ls)
-	stride := len(ys)
-	size := len(xs) * stride
-	if size > maxCells {
-		return nil, errors.New("routing grid too large")
-	}
-	state := make([]stateRecord, size*4)
-	mask := make([]byte, size)
-	cell := func(p point) int {
-		x, _ := slices.BinarySearch(xs, p.X)
-		y, _ := slices.BinarySearch(ys, p.Y)
-		return x*stride + y
-	}
-	coord := func(i int) point { return point{xs[i/stride], ys[i%stride]} }
-	next := func(i int, h side) int {
-		switch h {
-		case left:
-			return i - stride
-		case right:
-			return i + stride
-		case bottom:
-			if i%stride == stride-1 {
-				return -1
-			}
-			return i + 1
-		default:
-			if i%stride == 0 {
-				return -1
-			}
-			return i - 1
+	return nil
+}
+
+// Four arrival headings share each cell's coordinates and terminal mask.
+// Scores and predecessors belong to the heading, not just the cell.
+type jointSearch struct {
+	sources, targets []terminal
+	field            field
+	xs, ys           []float64
+	mask             []byte
+	state            []stateRecord
+	queue            *openList
+	seq              int
+}
+
+const (
+	sourceCell byte = 1 << iota
+	targetCell
+)
+
+func (g *jointSearch) cell(p point) int {
+	x, _ := slices.BinarySearch(g.xs, p.X)
+	y, _ := slices.BinarySearch(g.ys, p.Y)
+	return x*len(g.ys) + y
+}
+
+func (g *jointSearch) coord(i int) point {
+	return point{g.xs[i/len(g.ys)], g.ys[i%len(g.ys)]}
+}
+
+func (g *jointSearch) next(i int, h side) int {
+	stride := len(g.ys)
+	switch h {
+	case left:
+		return i - stride
+	case right:
+		return i + stride
+	case bottom:
+		if i%stride == stride-1 {
+			return -1
 		}
-	}
-	for k, v := range t {
-		i := cell(v.p)
-		mask[i] |= 2
-		ref := &state[4*i+int(v.dir.opposite())]
-		if ref.dst == 0 || v.cost < t[ref.dst-1].cost || v.cost == t[ref.dst-1].cost && t[ref.dst-1].force && !v.force {
-			ref.dst = uint8(k + 1)
+		return i + 1
+	default:
+		if i%stride == 0 {
+			return -1
 		}
+		return i - 1
 	}
-	var q openList
-	seq := 0
-	push := func(i int, priority float64) { heap.Push(&q, visit{i, seq, priority}); seq++ }
-	for k, v := range s {
-		i := cell(v.p)
-		mask[i] |= 1
+}
+
+func (g *jointSearch) push(id int, priority float64) {
+	heap.Push(g.queue, visit{id, g.seq, priority})
+	g.seq++
+}
+
+// The final heading must be opposite the target's outward normal. If
+// candidates coincide, prefer the cheaper, then the less constrained.
+func (g *jointSearch) markTargets() {
+	for k, v := range g.targets {
+		i := g.cell(v.p)
+		g.mask[i] |= targetCell
+		ref := &g.state[4*i+int(v.dir.opposite())]
+		if ref.dst != 0 {
+			current := g.targets[ref.dst-1]
+			if current.cost < v.cost || current.cost == v.cost && (!current.force || v.force) {
+				continue
+			}
+		}
+		ref.dst = uint8(k + 1)
+	}
+}
+
+// A non-coincident source must take its first step along the normal.
+// Include the price of this mandatory step in its queue priority.
+func (g *jointSearch) seedSources() {
+	for k, v := range g.sources {
+		i := g.cell(v.p)
+		g.mask[i] |= sourceCell
 		id := 4*i + int(v.dir)
-		a := &state[id]
+		a := &g.state[id]
 		if a.src != 0 && a.cost <= v.cost {
 			continue
 		}
 		a.cost = v.cost
 		a.src = uint8(k + 1)
 		a.prev = -1
-		h := estimate(v.p, v.dir, t)
-		if a.dst == 0 {
-			j := next(i, v.dir)
-			if j < 0 || j >= size {
-				continue
-			}
-			p := coord(j)
-			step := f.price(v.p, p)
-			if step < 0 {
-				continue
-			}
-			h = step + estimate(p, v.dir, t)
+		if a.dst != 0 {
+			g.push(id, v.cost+estimate(v.p, v.dir, g.targets))
+			continue
 		}
-		push(id, v.cost+h)
+		j := g.next(i, v.dir)
+		if j < 0 || j >= len(g.mask) {
+			continue
+		}
+		p := g.coord(j)
+		step := g.field.price(v.p, p)
+		if step < 0 {
+			continue
+		}
+		h := step + estimate(p, v.dir, g.targets)
+		g.push(id, v.cost+h)
 	}
+}
+
+// Equal scores still compete by canonical source rank, then target rank.
+func (g *jointSearch) search() (route, error) {
 	best := -1
 	score := math.Inf(1)
 	expanded := 0
-	for len(q) > 0 && q[0].score <= score {
-		id := heap.Pop(&q).(visit).state
-		a := &state[id]
+	for len(*g.queue) > 0 && (*g.queue)[0].score <= score {
+		id := heap.Pop(g.queue).(visit).state
+		a := &g.state[id]
 		if a.closed {
 			continue
 		}
@@ -231,63 +296,77 @@ func joint(s, t []terminal, walls []body, neighbors []route) (route, error) {
 		if expanded > maxExpanded {
 			return nil, errors.New("routing search limit exceeded")
 		}
-		if a.dst != 0 {
-			cost := a.cost + t[a.dst-1].cost
-			if cost < score || cost == score && (best < 0 || a.src < state[best].src || a.src == state[best].src && a.dst < state[best].dst) {
-				best = id
-				score = cost
-			}
+		if a.dst == 0 {
+			g.expand(id)
 			continue
 		}
-		i := id / 4
-		h := side(id % 4)
-		p := coord(i)
-		origin := s[a.src-1]
-		turn := origin.force && p == origin.exit()
-		for _, nh := range directions {
-			if nh == h.opposite() || nh != h && a.prev < 0 || turn && nh == h {
-				continue
-			}
-			j := next(i, nh)
-			if j < 0 || j >= size || mask[j]&1 != 0 {
-				continue
-			}
-			key := 4*j + int(nh)
-			c := &state[key]
-			if c.closed || mask[j]&2 != 0 && c.dst == 0 {
-				continue
-			}
-			if c.dst != 0 && t[c.dst-1].force && (t[c.dst-1].exit() != p || nh == h) {
-				continue
-			}
-			v := coord(j)
-			step := f.price(p, v)
-			if step < 0 {
-				continue
-			}
-			cost := a.cost + step
-			if nh != h {
-				cost += bendPrice
-				if f.crowded(p) {
-					cost += cornerCost
-				}
-			}
-			if c.src != 0 && (cost > c.cost || cost == c.cost && a.src >= c.src) {
-				continue
-			}
-			c.cost = cost
-			c.prev = int32(id)
-			c.src = a.src
-			push(key, cost+estimate(v, nh, t))
+		cost := a.cost + g.targets[a.dst-1].cost
+		if best < 0 || cost < score || cost == score && a.precedes(g.state[best]) {
+			best, score = id, cost
 		}
 	}
-	if best < 0 {
-		return nil, nil
-	}
 	var path route
-	for id := best; id >= 0; id = int(state[id].prev) {
-		path = append(path, coord(id/4))
+	for id := best; id >= 0; id = int(g.state[id].prev) {
+		path = append(path, g.coord(id/4))
 	}
 	slices.Reverse(path)
 	return simplify(path), nil
+}
+
+func (a stateRecord) precedes(b stateRecord) bool {
+	return a.src < b.src || a.src == b.src && a.dst < b.dst
+}
+
+func (g *jointSearch) expand(id int) {
+	i, h := id/4, side(id%4)
+	a := &g.state[id]
+	p := g.coord(i)
+	origin := g.sources[a.src-1]
+	turn := origin.force && p == origin.exit()
+	for _, nh := range directions {
+		if nh == h.opposite() || nh != h && a.prev < 0 || turn && nh == h {
+			continue
+		}
+		j := g.next(i, nh)
+		if j < 0 || j >= len(g.mask) || g.mask[j]&sourceCell != 0 {
+			continue
+		}
+		key := 4*j + int(nh)
+		c := &g.state[key]
+		if !g.canEnter(j, c, p, nh != h) {
+			continue
+		}
+		v := g.coord(j)
+		step := g.field.price(p, v)
+		if step < 0 {
+			continue
+		}
+		cost := a.cost + step
+		if nh != h {
+			cost += bendPrice
+			if g.field.crowded(p) {
+				cost += cornerCost
+			}
+		}
+		if c.src != 0 && (cost > c.cost || cost == c.cost && a.src >= c.src) {
+			continue
+		}
+		c.cost = cost
+		c.prev = int32(id)
+		c.src = a.src
+		g.push(key, cost+estimate(v, nh, g.targets))
+	}
+}
+
+// A target cell permits only the required arrival heading. A forced
+// terminal must also turn at its precise exit point.
+func (g *jointSearch) canEnter(cell int, state *stateRecord, from point, turning bool) bool {
+	if state.closed {
+		return false
+	}
+	if state.dst == 0 {
+		return g.mask[cell]&targetCell == 0
+	}
+	dest := g.targets[state.dst-1]
+	return !dest.force || turning && dest.exit() == from
 }

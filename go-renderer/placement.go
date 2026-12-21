@@ -177,93 +177,127 @@ type edgeJob struct {
 func jobOrder(a, b *edgeJob) int {
 	return cmp.Or(cmp.Compare(btoi(b.straight), btoi(a.straight)), compareBox(a.a.b, b.a.b), compareBox(a.b.b, b.b.b), cmp.Compare(a.e.Source, b.e.Source), cmp.Compare(a.e.Target, b.e.Target), cmp.Compare(a.e.ID, b.e.ID))
 }
+
+// Each side is occupied once per partner, even for parallel connectors.
+// The first fixedCount paths are committed. Later ones are estimates.
+type facePlan struct {
+	degrees    map[string]int
+	used       map[faceKey]map[string]bool
+	placed     []route
+	fixedCount int
+}
+
 func assignFaces(jobs []*edgeJob, boxes map[string]box, fixed []route, override map[int][2]side) {
-	degrees := map[string]int{}
-	used := map[faceKey]map[string]bool{}
-	add := func(p *seat, s side) {
-		p.dir = s
-		p.assigned = true
-		k := faceKey{p.node, s}
-		if used[k] == nil {
-			used[k] = map[string]bool{}
-		}
-		used[k][p.partner] = true
-	}
-	occ := func(p *seat, s side) float64 {
-		m := used[faceKey{p.node, s}]
-		return float64(len(m) - btoi(m[p.partner]))
+	plan := facePlan{
+		degrees:    map[string]int{},
+		used:       map[faceKey]map[string]bool{},
+		placed:     slices.Clone(fixed),
+		fixedCount: len(fixed),
 	}
 	list := slices.Clone(jobs)
 	for _, j := range list {
 		for _, p := range []*seat{&j.a, &j.b} {
 			p.assigned = false
 			if p.node != p.partner {
-				degrees[p.node]++
+				plan.degrees[p.node]++
 			}
 			if p.pin != nil {
 				dir, _ := named(p.pin.Side)
-				add(p, dir)
+				plan.reserve(p, dir)
 				p.ratio = p.pin.Ratio
 			}
 		}
 	}
 	slices.SortStableFunc(list, jobOrder)
-	placed := slices.Clone(fixed)
-	free := func(p *seat) bool { return p.pin == nil && degrees[p.node] > 1 }
 	for _, j := range list {
-		a, b := &j.a, &j.b
-		if a.node == b.node || !free(a) && !free(b) {
-			continue
-		}
-		var walls []box
-		for k, o := range boxes {
-			if k != a.node && k != b.node {
-				walls = append(walls, o)
-			}
-		}
-		var best []float64
-		var leftSide, rightSide side
-		var chosen route
-		for _, u := range directions {
-			for _, v := range directions {
-				if a.pin != nil && u != a.dir || b.pin != nil && v != b.dir {
-					continue
-				}
-				r := approx(a.b, b.b, u, v, walls)
-				cost := float64(bends(a.b, b.b, u, v))
-				for k, other := range placed {
-					c, o, d := conflict(r, other)
-					cost += crossingCost * c / bendPrice
-					if k < len(fixed) {
-						cost += (o*overlapRate + d*crowdRate) / bendPrice
-					}
-				}
-				aim := math.Abs(along(u, a.b.center(), b.b.center()))
-				aimB := math.Abs(along(v, b.b.center(), a.b.center()))
-				oa, ob := occ(a, u), occ(b, v)
-				fa, fb := oa*float64(btoi(a.four)), ob*float64(btoi(b.four))
-				key := []float64{float64(hits(r, walls)), fa + fb, cost, -aim - aimB, oa + ob, -aim, float64(u.rank() + v.rank()), float64(u.rank())}
-				if !free(b) {
-					key = []float64{fa, cost, -aim, oa, float64(u.rank())}
-				}
-				if !free(a) {
-					key = []float64{fb, cost, -aimB, ob, float64(v.rank())}
-				}
-				if best == nil || slices.Compare(key, best) < 0 {
-					best, leftSide, rightSide, chosen = key, u, v, r
-				}
-			}
-		}
-		if free(a) {
-			add(a, leftSide)
-		}
-		if free(b) {
-			add(b, rightSide)
-		}
-		if free(a) && free(b) {
-			placed = append(placed, chosen)
+		plan.place(&j.a, &j.b, boxes)
+	}
+	plan.distributeFaces(jobs, override)
+}
+
+func (f *facePlan) reserve(p *seat, s side) {
+	p.dir = s
+	p.assigned = true
+	k := faceKey{p.node, s}
+	if f.used[k] == nil {
+		f.used[k] = map[string]bool{}
+	}
+	f.used[k][p.partner] = true
+}
+
+func (f *facePlan) occupancy(p *seat, s side) float64 {
+	m := f.used[faceKey{p.node, s}]
+	return float64(len(m) - btoi(m[p.partner]))
+}
+
+func (f *facePlan) free(p *seat) bool {
+	return p.pin == nil && f.degrees[p.node] > 1
+}
+
+func (f *facePlan) place(a, b *seat, boxes map[string]box) {
+	if a.node == b.node || !f.free(a) && !f.free(b) {
+		return
+	}
+	var walls []box
+	for k, o := range boxes {
+		if k != a.node && k != b.node {
+			walls = append(walls, o)
 		}
 	}
+	var best [8]float64
+	var src, dst side
+	var chosen route
+	for _, u := range directions {
+		for _, v := range directions {
+			if a.pin != nil && u != a.dir || b.pin != nil && v != b.dir {
+				continue
+			}
+			r := approx(a.b, b.b, u, v, walls)
+			key := f.rank(a, b, u, v, r, walls)
+			if chosen == nil || slices.Compare(key[:], best[:]) < 0 {
+				best, src, dst, chosen = key, u, v, r
+			}
+		}
+	}
+	if f.free(a) {
+		f.reserve(a, src)
+	}
+	if f.free(b) {
+		f.reserve(b, dst)
+	}
+	if f.free(a) && f.free(b) {
+		f.placed = append(f.placed, chosen)
+	}
+}
+
+// Minimize hits and competition for four-way ports before comparing bends,
+// crossings and alignment. With just one free end only its side is ranked.
+func (f *facePlan) rank(a, b *seat, u, v side, r route, walls []box) [8]float64 {
+	cost := float64(bends(a.b, b.b, u, v))
+	for k, other := range f.placed {
+		c, o, d := conflict(r, other)
+		cost += crossingCost * c / bendPrice
+		if k < f.fixedCount {
+			cost += (o*overlapRate + d*crowdRate) / bendPrice
+		}
+	}
+	aimA := math.Abs(along(u, a.b.center(), b.b.center()))
+	aimB := math.Abs(along(v, b.b.center(), a.b.center()))
+	oa, ob := f.occupancy(a, u), f.occupancy(b, v)
+	fa, fb := oa*float64(btoi(a.four)), ob*float64(btoi(b.four))
+	if !f.free(b) {
+		return [8]float64{fa, cost, -aimA, oa, float64(u.rank())}
+	}
+	if !f.free(a) {
+		return [8]float64{fb, cost, -aimB, ob, float64(v.rank())}
+	}
+	return [8]float64{
+		float64(hits(r, walls)), fa + fb, cost, -aimA - aimB,
+		oa + ob, -aimA, float64(u.rank() + v.rank()), float64(u.rank()),
+	}
+}
+
+func (f *facePlan) distributeFaces(jobs []*edgeJob, override map[int][2]side) {
 	groups := map[faceKey][]*seat{}
 	for _, j := range jobs {
 		if j.a.node == j.b.node {
@@ -274,7 +308,7 @@ func assignFaces(jobs []*edgeJob, boxes map[string]box, fixed []route, override 
 				p.dir = v[p.end]
 				p.assigned = true
 			}
-			if !p.assigned || degrees[p.node] < 2 {
+			if !p.assigned || f.degrees[p.node] < 2 {
 				p.assigned = false
 				continue
 			}

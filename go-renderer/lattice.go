@@ -164,8 +164,7 @@ func lanes(x bool, ends []terminal, walls []body, links []link) []float64 {
 	return slices.Compact(v)
 }
 
-// A step is priced only when reached. Crossings are charged on arrival
-// so splitting a straight run at a grid intersection never double counts.
+// A step is priced only when reached. Negative prices mark blocked steps.
 func (f field) price(a, b point) float64 {
 	x := a.Y == b.Y
 	start, end := a.axis(x), b.axis(x)
@@ -204,6 +203,16 @@ func (f field) price(a, b point) float64 {
 	if low == 0 && high == 0 {
 		return -1
 	}
+	proximity := clearanceCost(low, high, length)
+	if touch {
+		proximity += hugRate * length
+	}
+	return length + extra + proximity + f.neighborPenalty(x, start, end, at)
+}
+
+// In a narrow channel the best possible clearance is half the available
+// width. A small tie-break favors the middle of otherwise equal lanes.
+func clearanceCost(low, high, length float64) float64 {
 	nearest := min(low, high)
 	proximity := 0.
 	if !math.IsInf(nearest, 1) {
@@ -219,9 +228,13 @@ func (f field) price(a, b point) float64 {
 			proximity += 1e-6 * (math.Abs(low-high) / (low + high)) * length
 		}
 	}
-	if touch {
-		proximity += hugRate * length
-	}
+	return proximity
+}
+
+// Charge crossings on arrival so splitting a straight run at a grid
+// intersection never counts the same crossing twice.
+func (f field) neighborPenalty(x bool, start, end, at float64) float64 {
+	lo, hi := min(start, end), max(start, end)
 	penalty := 0.
 	for _, s := range f.nearby {
 		c, d := s.span()
@@ -246,7 +259,7 @@ func (f field) price(a, b point) float64 {
 			}
 		}
 	}
-	return length + extra + proximity + penalty
+	return penalty
 }
 
 func (f field) crowded(p point) bool {

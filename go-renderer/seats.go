@@ -45,37 +45,59 @@ func seatOrder(a, b *seat) int {
 // reserve their exact coordinate throughout gap relaxation.
 func distribute(group []*seat) {
 	face := group[0]
-	s := face.dir
-	b := face.b
-	l, h := b.span(!s.alongX())
-	length := h - l
-	margin := min(minClear, .3*length)
-	lo, hi := l+margin, h-margin
-	sets := map[string][]*seat{}
-	for _, p := range group {
-		if face.four {
+	if face.four {
+		for _, p := range group {
 			if p.pin == nil {
 				p.ratio = .5
 			}
-			continue
 		}
+		return
+	}
+	l, h := face.b.span(!face.dir.alongX())
+	length := h - l
+	margin := min(minClear, .3*length)
+	lo, hi := l+margin, h-margin
+	sets := orderPartners(group, length)
+	seats := initialSeats(sets, face, l, h, margin)
+	rebalance := len(sets) > 1 && !slices.ContainsFunc(seats, func(p *seat) bool { return !p.fixed })
+	if rebalance {
+		balanceBands(seats, lo, hi)
+	}
+	gap := availableGap(seats, lo, hi, rebalance)
+	relaxSeats(seats, lo, hi, gap)
+	for _, p := range seats {
+		if p.pin == nil {
+			p.ratio = (clamp(p.coord, lo, hi) - l) / length
+		}
+	}
+}
+
+func orderPartners(group []*seat, length float64) map[string][]*seat {
+	s, b := group[0].dir, group[0].b
+	half := max(1, length/2)
+	sets := map[string][]*seat{}
+	for _, p := range group {
 		sets[p.partner] = append(sets[p.partner], p)
 		x := math.Abs(along(s, b.center(), p.other.center()))
 		y := p.other.center().axis(!s.alongX()) - b.center().axis(!s.alongX())
-		half := max(1, length/2)
 		p.order = y / half
 		if math.Abs(y) >= half {
 			p.order = math.Copysign(2-x/(x+300), y)
 		}
 	}
-	if face.four {
-		return
-	}
+	return sets
+}
+
+// Straight pairs start in the overlap of their two sides. Flexible seats
+// start in partner order across the full side, excluding corner margins.
+func initialSeats(sets map[string][]*seat, face *seat, l, h, margin float64) []*seat {
+	b, s := face.b, face.dir
+	lo, hi := l+margin, h-margin
 	var seats, flex []*seat
 	set := func(p *seat, coord, minPos, maxPos float64, straight bool) {
 		p.lo, p.hi, p.coord, p.fixed = minPos, maxPos, coord, straight
 		if p.pin != nil {
-			p.coord = l + p.pin.Ratio*length
+			p.coord = l + p.pin.Ratio*(h-l)
 			p.lo = p.coord
 			p.hi = p.coord
 			p.fixed = true
@@ -111,34 +133,38 @@ func distribute(group []*seat) {
 	slices.SortStableFunc(seats, func(a, b *seat) int {
 		return cmp.Or(cmp.Compare(a.order, b.order), cmp.Compare(a.coord, b.coord), seatOrder(a, b))
 	})
+	return seats
+}
+
+// With multiple partners confined to bands, equalize spacing only as far
+// as every seat's individual band allows.
+func balanceBands(seats []*seat, lo, hi float64) {
 	n := len(seats)
-	rebalance := len(sets) > 1 && n > 1
-	for _, p := range seats {
-		if !p.fixed {
-			rebalance = false
+	v := coords(lo, hi, n)
+	gap := v[1] - v[0]
+	for i, p := range seats {
+		p.coord = clamp(v[i], p.lo, p.hi)
+		for j, q := range seats[:i] {
+			gap = min(gap, (p.hi-q.lo)/float64(i-j))
 		}
 	}
-	if rebalance {
-		v := coords(lo, hi, n)
-		gap := v[1] - v[0]
-		for i, p := range seats {
-			p.coord = clamp(v[i], p.lo, p.hi)
-			for j, q := range seats[:i] {
-				gap = min(gap, (p.hi-q.lo)/float64(i-j))
-			}
+	gap = max(gap, 0)
+	for range n {
+		for i := 1; i < n; i++ {
+			p := seats[i]
+			p.coord = clamp(max(p.coord, seats[i-1].coord+gap), p.lo, p.hi)
 		}
-		gap = max(gap, 0)
-		for range n {
-			for i := 1; i < n; i++ {
-				p := seats[i]
-				p.coord = clamp(max(p.coord, seats[i-1].coord+gap), p.lo, p.hi)
-			}
-			for i := n - 2; i >= 0; i-- {
-				p := seats[i]
-				p.coord = clamp(min(p.coord, seats[i+1].coord-gap), p.lo, p.hi)
-			}
+		for i := n - 2; i >= 0; i-- {
+			p := seats[i]
+			p.coord = clamp(min(p.coord, seats[i+1].coord-gap), p.lo, p.hi)
 		}
 	}
+}
+
+// Pins may be closer than the normal pitch. Limit the gap by the space
+// between each pair of pins and between each pin and the two margins.
+func availableGap(seats []*seat, lo, hi float64, rebalance bool) float64 {
+	n := len(seats)
 	gap := min(pitch, (hi-lo)/float64(max(n-1, 1)))
 	for i, p := range seats {
 		if rebalance && i > 0 {
@@ -160,7 +186,11 @@ func distribute(group []*seat) {
 			}
 		}
 	}
-	gap = max(0, gap)
+	return max(0, gap)
+}
+
+func relaxSeats(seats []*seat, lo, hi, gap float64) {
+	n := len(seats)
 	for i := 1; i < n; i++ {
 		p := seats[i]
 		if !p.fixed {
@@ -191,11 +221,6 @@ func distribute(group []*seat) {
 		}
 		if !changed {
 			break
-		}
-	}
-	for _, p := range seats {
-		if p.pin == nil {
-			p.ratio = (clamp(p.coord, lo, hi) - l) / length
 		}
 	}
 }
