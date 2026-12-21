@@ -84,3 +84,74 @@ func (out *drawing) writeBody(dst *bytes.Buffer, w, h float64) {
 	}
 	dst.Write(out.Bytes()[from:])
 }
+
+// Use the visible bounds for clipping and the actual shape for label collisions.
+func (out *drawing) includeNodes(nodes []node, boxes map[string]box) {
+	out.obstacles = make([]box, 0, len(nodes))
+	for _, n := range nodes {
+		b := boxes[n.ID]
+		if !frame(n.Type) {
+			out.obstacles = append(out.obstacles, b)
+		}
+		if extent := nodeDefinitions[n.Type].extent; extent != nil {
+			b = extent(n, b)
+		}
+		out.include(point{b.x, b.y})
+		out.include(point{b.x + b.w, b.y + b.h})
+	}
+}
+
+func markingExtent(n node, b box) box {
+	if n.Data.IsInitialMarking {
+		return box{b.x - 50, b.y - 50, b.w + 50, b.h + 50}
+	}
+	return b
+}
+
+func petriExtent(n node, b box) box {
+	b.h += 25
+	if capacity := n.capacity(); capacity != "" {
+		_, right := n.metrics.centeredBounds(capacity, "normal")
+		b = box{b.x, b.y - 18, b.w + 8 + right, b.h + 18}
+	}
+	return b
+}
+
+func titleExtent(_ node, b box) box { return box{b.x + 5, b.y + 5, b.w - 10, b.h - 10} }
+
+func actorExtent(n node, b box) box { return n.metrics.actorBounds(b, n.Data.Name) }
+
+func swimlaneExtent(n node, b box) box {
+	if n.Data.Orientation == "horizontal" {
+		x := b.x
+		for _, l := range n.Data.Lanes {
+			left, _ := n.metrics.centeredBounds(l.Name, "normal")
+			x = min(x, b.x+15+left)
+		}
+		b.w += b.x - x
+		b.x = x
+	}
+	return b
+}
+
+func (out *drawing) includeRoutes(edges []edge, routes []route) error {
+	for i, r := range routes {
+		if len(r) < 2 {
+			return fmt.Errorf("collapsed route %q", edges[i].ID)
+		}
+		// A short final leg can leave its arrowhead outside the node and
+		// bend extents. Include the same painted points as the editor.
+		expand := func(p point) {
+			out.include(point{p.X - 1, p.Y - 1})
+			out.include(point{p.X + 1, p.Y + 1})
+		}
+		for _, p := range r[1 : len(r)-1] {
+			expand(p)
+		}
+		last := len(r) - 1
+		for _, p := range markerPoints(edges[i].Type, segment{r[last-1], r[last]}) {
+			expand(p)
+		}
+	}
+	return nil
+}

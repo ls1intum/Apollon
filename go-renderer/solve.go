@@ -38,8 +38,8 @@ func prepare(d diagram, boxes map[string]box) (*scene, error) {
 		u, v := sc.nodes[e.Source].Type, sc.nodes[e.Target].Type
 		src, dst := a.surface(u), b.surface(v)
 		j := &edgeJob{index: i, e: e, straight: a.eligible(b), tier: 3}
-		j.a = seat{node: e.Source, partner: e.Target, id: e.ID, end: 0, b: src, other: dst, peer: &j.b, pin: e.Data.SourceAnchor, four: cardinal(u), slanted: u == "flowchartInputOutput"}
-		j.b = seat{node: e.Target, partner: e.Source, id: e.ID, end: 1, b: dst, other: src, peer: &j.a, pin: e.Data.TargetAnchor, four: cardinal(v), slanted: v == "flowchartInputOutput"}
+		j.a = seat{node: e.Source, partner: e.Target, id: e.ID, end: 0, b: src, other: dst, peer: &j.b, pin: e.Data.SourceAnchor, four: cardinal(u), slanted: nodeDefinitions[u].ports == slanted}
+		j.b = seat{node: e.Target, partner: e.Source, id: e.ID, end: 1, b: dst, other: src, peer: &j.a, pin: e.Data.TargetAnchor, four: cardinal(v), slanted: nodeDefinitions[v].ports == slanted}
 		if j.a.pin != nil || j.b.pin != nil {
 			j.tier = 2
 		}

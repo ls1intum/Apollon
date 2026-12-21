@@ -8,10 +8,11 @@ import (
 )
 
 func linkEnd(b box, kind, h string, ps []port) (point, error) {
+	shape := nodeDefinitions[kind].ports
 	if len(ps) == 1 {
 		v := ps[0]
 		p := v.p
-		if kind != "useCase" && kind != "petriNetPlace" {
+		if shape != ellipse && shape != circle {
 			return p.round(), nil
 		}
 		c := b.center()
@@ -36,7 +37,7 @@ func linkEnd(b box, kind, h string, ps []port) (point, error) {
 	if err != nil {
 		return point{}, err
 	}
-	p, err := handlePoint(b, d, h, kind == "useCase")
+	p, err := handlePoint(b, d, h, shape == ellipse)
 	return p.round(), err
 }
 

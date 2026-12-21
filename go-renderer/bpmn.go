@@ -4,33 +4,8 @@ package diagram
 import (
 	"fmt"
 	"math"
-	"slices"
 	"strings"
 )
-
-// The v2/v3 importer can leave legacy lane records inside a BPMN pool.
-// The editor paints only the pool. Remove only pool-owned metadata before
-// layout so a lane can't become an invisible obstacle or edge endpoint.
-func (d *diagram) removePoolMetadata() error {
-	const lane = "bpmnswimlane"
-	if !slices.ContainsFunc(d.Nodes, func(n node) bool { return n.Type == lane }) {
-		return nil
-	}
-	kinds := make(map[string]string, len(d.Nodes))
-	for _, n := range d.Nodes {
-		if _, ok := kinds[n.ID]; ok || n.ID == "" {
-			return fmt.Errorf("invalid BPMN node ID %q", n.ID)
-		}
-		kinds[n.ID] = n.Type
-	}
-	for _, n := range d.Nodes {
-		if n.Type == lane && kinds[n.ParentID] != "bpmnPool" {
-			return fmt.Errorf("invalid swimlane parent %q", n.ParentID)
-		}
-	}
-	d.Nodes = slices.DeleteFunc(d.Nodes, func(n node) bool { return n.Type == lane })
-	return nil
-}
 
 func drawBPMN(out *drawing, c node, b box, stroke, fill, ink string) {
 	w, h, d := b.w, b.h, c.Data

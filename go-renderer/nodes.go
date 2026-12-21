@@ -63,52 +63,71 @@ func (c node) bounds() (box, error) {
 	if c.ID == "" || b.w < 2 || b.h <= 0 || b.w > 20000 || b.h > 20000 || math.Abs(b.x) > 1e6 || math.Abs(b.y) > 1e6 {
 		return box{}, errors.New("invalid node geometry")
 	}
+
+	if paint(c.Data.StrokeColor, "#000") == "" || paint(c.Data.FillColor, "#fff") == "" || paint(c.Data.TextColor, "#000") == "" {
+		return box{}, errors.New("invalid node color")
+	}
+	def, ok := nodeDefinitions[c.Type]
+	if !ok {
+		return box{}, fmt.Errorf("unsupported node %q", c.Type)
+	}
+	return def.measure(c, b)
+}
+
+func measureClass(c node, b box) (box, error) {
 	d := c.Data
-	for _, s := range []string{d.StrokeColor, d.FillColor, d.TextColor} {
-		if paint(s, "#000") == "" {
-			return box{}, errors.New("invalid node color")
+	b.h = c.header() + attributeHeight*float64(len(d.Attributes)) + methodHeight*float64(len(d.Methods))
+	style := face(d.IsAbstract)
+	widest := c.metrics.width(d.Name, style)
+	if d.Stereotype != "" {
+		widest = max(widest, c.metrics.width("«"+d.Stereotype+"»", "normal"))
+	}
+	for _, rows := range [][]member{d.Attributes, d.Methods} {
+		for _, m := range rows {
+			if paint(m.FillColor, "#ffffff") == "" || paint(m.TextColor, "#000000") == "" {
+				return box{}, fmt.Errorf("invalid color on member %q", m.ID)
+			}
+			widest = max(widest, c.metrics.width(m.Name, face(m.IsAbstract)))
 		}
 	}
-	switch c.Type {
-	case "class", "objectName", "communicationObjectName":
-		b.h = c.header() + attributeHeight*float64(len(d.Attributes)) + methodHeight*float64(len(d.Methods))
-		style := face(d.IsAbstract)
-		widest := c.metrics.width(d.Name, style)
-		if d.Stereotype != "" {
-			widest = max(widest, c.metrics.width("«"+d.Stereotype+"»", "normal"))
+	b.w = max(b.w, extension*math.Ceil((widest+2*padding)/extension))
+
+	return b, nil
+}
+
+func measureTable(c node, b box) (box, error) {
+	d := c.Data
+	for _, row := range d.ActionRows {
+		if paint(row.FillColor, "#fff") == "" || paint(row.StrokeColor, "#000") == "" || paint(row.TextColor, "#000") == "" {
+			return box{}, errors.New("invalid action row color")
 		}
-		for _, rows := range [][]member{d.Attributes, d.Methods} {
-			for _, m := range rows {
-				if paint(m.FillColor, "#ffffff") == "" || paint(m.TextColor, "#000000") == "" {
-					return box{}, fmt.Errorf("invalid color on member %q", m.ID)
-				}
-				widest = max(widest, c.metrics.width(m.Name, face(m.IsAbstract)))
-			}
-		}
-		b.w = max(b.w, extension*math.Ceil((widest+2*padding)/extension))
-	case "sfcActionTable":
-		for _, row := range d.ActionRows {
-			if paint(row.FillColor, "#fff") == "" || paint(row.StrokeColor, "#000") == "" || paint(row.TextColor, "#000") == "" {
-				return box{}, errors.New("invalid action row color")
-			}
-		}
-		b.h = 30 * float64(max(1, len(d.ActionRows)))
-	case "sfcJump":
-		b.h = 32
-		b.w = 10*math.Ceil((c.metrics.width(d.Name, "normal")+8+2*padding)/10) + 12
-	case "componentInterface", "deploymentInterface", "sfcTransitionBranch", "bpmnStartEvent", "bpmnIntermediateEvent", "bpmnEndEvent", "bpmnGateway", "petriNetPlace", "petriNetTransition", "activityForkNode", "activityForkNodeHorizontal", "activityInitialNode", "activityFinalNode":
-		if d.Tokens < 0 {
-			return box{}, errors.New("negative token count")
-		}
-		if b.w < 4 || b.h < 4 {
-			return box{}, errors.New("symbol too small")
-		}
-	case "component", "componentSubsystem", "deploymentNode", "deploymentComponent", "deploymentArtifact", "sfcStart", "sfcStep", "bpmnDataObject", "bpmnDataStore", "bpmnPool", "bpmnTask", "bpmnAnnotation", "bpmnSubprocess", "bpmnCallActivity", "bpmnTransaction", "bpmnGroup", "titleAndDesctiption", "flowchartProcess", "flowchartTerminal", "flowchartFunctionCall", "flowchartDecision", "flowchartInputOutput", "syntaxTreeTerminal", "syntaxTreeNonterminal", "reachabilityGraphMarking", "package", "colorDescription", "useCase", "useCaseActor", "useCaseSystem", "activity", "activityActionNode", "activityObjectNode", "activityMergeNode", "activitySwimlane":
-		if b.h < 20 || b.w < 40 {
-			return box{}, errors.New("shape too small")
-		}
-	default:
-		return box{}, fmt.Errorf("unsupported node %q", c.Type)
+	}
+	b.h = 30 * float64(max(1, len(d.ActionRows)))
+
+	return b, nil
+}
+
+func measureJump(c node, b box) (box, error) {
+	d := c.Data
+	b.h = 32
+	b.w = 10*math.Ceil((c.metrics.width(d.Name, "normal")+8+2*padding)/10) + 12
+
+	return b, nil
+}
+
+func measureSymbol(c node, b box) (box, error) {
+	if c.Data.Tokens < 0 {
+		return box{}, errors.New("negative token count")
+	}
+	if b.w < 4 || b.h < 4 {
+		return box{}, errors.New("symbol too small")
+	}
+	return b, nil
+}
+
+func measureBlock(_ node, b box) (box, error) {
+	if b.h < 20 || b.w < 40 {
+		return box{}, errors.New("shape too small")
 	}
 	return b, nil
 }
@@ -137,7 +156,7 @@ func layout(nodes []node) (map[string]box, error) {
 		active[i] = true
 		b, err := c.bounds()
 		if err != nil {
-			return box{}, err
+			return box{}, fmt.Errorf("node %q: %w", c.ID, err)
 		}
 		if c.ParentID != "" {
 			j, ok := index[c.ParentID]
@@ -201,42 +220,29 @@ func cssPosition(x float64) float64 {
 func drawNode(out *drawing, c node, b box) {
 	out.origin = point{b.x, b.y}
 	height := b.h
-	if c.Type == "sfcTransitionBranch" || c.Type == "petriNetPlace" || c.Type == "petriNetTransition" {
+	def := nodeDefinitions[c.Type]
+	if def.labelBelow {
 		height += attributeHeight
 	}
-
 	fmt.Fprintf(out, `<g transform="translate(%g, %g)"><svg width="%g" height="%g" viewBox="0 0 %g %g" overflow="visible">`, b.x, b.y, b.w, height, b.w, height)
 	stroke, fill, ink := paint(c.Data.StrokeColor, "#000000"), paint(c.Data.FillColor, "#ffffff"), paint(c.Data.TextColor, "#000000")
-	switch c.Type {
-	case "class", "objectName", "communicationObjectName":
-		drawClass(out, c, b, stroke, fill, ink)
-	case "petriNetPlace", "petriNetTransition":
-		drawPetri(out, c, b, stroke, fill, ink)
-	case "flowchartProcess", "flowchartTerminal", "flowchartFunctionCall", "flowchartDecision", "flowchartInputOutput", "syntaxTreeTerminal", "syntaxTreeNonterminal", "reachabilityGraphMarking":
-		drawBlock(out, c, b, stroke, fill, ink)
-	case "package":
-		fmt.Fprintf(out, `<rect x="0" y="0" width="40" height="10" stroke-width="2" stroke="%s" fill="%s"/><rect x="0" y="10" width="%g" height="%g" stroke-width="2" stroke="%s" fill="%s"/>`, stroke, fill, b.w, b.h-10, stroke, fill)
-		centered(out, b.w/2, 22, []string{c.Data.Name}, ink)
-	case "colorDescription":
-		fmt.Fprintf(out, `<path d="M 0 0 H %g V 15 H %g V %g H 0 Z" stroke-width="2" stroke="%s" fill="%s"/><path d="M %g 0 v 15 h 15 Z" stroke-width="2" stroke="%s" fill="%s"/>`, b.w-15, b.w, b.h, stroke, fill, b.w-15, stroke, fill)
-		centered(out, b.w/2, b.h/2, []string{c.Data.Name}, ink)
-	case "useCase":
-		fmt.Fprintf(out, `<ellipse cx="%g" cy="%g" rx="%g" ry="%g" stroke="%s" fill="%s" stroke-width="2"/>`, b.w/2, b.h/2, b.w/2, b.h/2, stroke, fill)
-		centered(out, b.w/2, b.h/2, c.metrics.ellipseLines(c.Data.Name, b), ink)
-	case "component", "componentSubsystem", "componentInterface", "deploymentNode", "deploymentComponent", "deploymentInterface", "deploymentArtifact":
-		drawComponent(out, c, b, stroke, fill, ink)
-	case "sfcStep", "sfcJump", "sfcTransitionBranch", "sfcStart", "sfcActionTable":
-		drawSFC(out, c, b, stroke, fill, ink)
-	case "titleAndDesctiption":
-		drawTitle(out, c, b)
-	default:
-		if strings.HasPrefix(c.Type, "bpmn") {
-			drawBPMN(out, c, b, stroke, fill, ink)
-		} else {
-			drawSymbol(out, c, b, stroke, fill, ink)
-		}
-	}
+	def.draw(out, c, b, stroke, fill, ink)
 	out.WriteString("</svg></g>")
+}
+
+func drawPackage(out *drawing, c node, b box, stroke, fill, ink string) {
+	fmt.Fprintf(out, `<rect x="0" y="0" width="40" height="10" stroke-width="2" stroke="%s" fill="%s"/><rect x="0" y="10" width="%g" height="%g" stroke-width="2" stroke="%s" fill="%s"/>`, stroke, fill, b.w, b.h-10, stroke, fill)
+	centered(out, b.w/2, 22, []string{c.Data.Name}, ink)
+}
+
+func drawColorKey(out *drawing, c node, b box, stroke, fill, ink string) {
+	fmt.Fprintf(out, `<path d="M 0 0 H %g V 15 H %g V %g H 0 Z" stroke-width="2" stroke="%s" fill="%s"/><path d="M %g 0 v 15 h 15 Z" stroke-width="2" stroke="%s" fill="%s"/>`, b.w-15, b.w, b.h, stroke, fill, b.w-15, stroke, fill)
+	centered(out, b.w/2, b.h/2, []string{c.Data.Name}, ink)
+}
+
+func drawUseCase(out *drawing, c node, b box, stroke, fill, ink string) {
+	fmt.Fprintf(out, `<ellipse cx="%g" cy="%g" rx="%g" ry="%g" stroke="%s" fill="%s" stroke-width="2"/>`, b.w/2, b.h/2, b.w/2, b.h/2, stroke, fill)
+	centered(out, b.w/2, b.h/2, c.metrics.ellipseLines(c.Data.Name, b), ink)
 }
 
 const lineHeight = 19
@@ -249,6 +255,7 @@ func centered(out *drawing, x, y float64, lines []string, ink string) {
 	}
 	out.WriteString("</text>")
 }
+
 func drawClass(out *drawing, c node, b box, stroke, fill, ink string) {
 	head := c.header()
 	fmt.Fprintf(out, `<g data-apollon-element-id="%s"><rect stroke="%s" fill="#ffffff" stroke-width="2" x="0" y="0" width="%g" height="%g"/><rect x="1" y="1" width="%g" height="%g" fill="%s"/>`, esc(c.ID), stroke, b.w, b.h, b.w-2, head-1, fill)
@@ -281,7 +288,7 @@ func drawClass(out *drawing, c node, b box, stroke, fill, ink string) {
 	}
 }
 
-func drawTitle(out *drawing, c node, b box) {
+func drawTitle(out *drawing, c node, b box, _, _, _ string) {
 	fmt.Fprintf(out, `<rect x="5" y="5" width="%g" height="%g" stroke="#000000" stroke-width="2" fill="#ffffff"/><line x1="5" x2="%g" y1="40" y2="40" stroke="#000000" stroke-width="2"/>`, b.w-10, b.h-10, b.w-5)
 	out.text(c.Data.Title, b.w/2, 25, 16, "bold", "middle", "#000000")
 	for i, line := range c.metrics.wrap(c.Data.Description, (b.w-20)*16/14, max(1, int((b.h-62)/18)), "normal") {

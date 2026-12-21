@@ -4,15 +4,18 @@ package diagram
 import "math"
 
 func (b box) surface(kind string) box {
-	if kind == "package" {
+	if nodeDefinitions[kind].ports == tabbed {
 		b.y += 10
 		b.h -= 10
 	}
 	return b
 }
+
 func cardinal(kind string) bool {
-	return kind == "componentInterface" || kind == "deploymentInterface" || kind == "bpmnGateway" || kind == "bpmnStartEvent" || kind == "bpmnIntermediateEvent" || kind == "bpmnEndEvent" || kind == "sfcTransitionBranch" || kind == "petriNetPlace" || kind == "petriNetTransition" || kind == "flowchartDecision" || kind == "activityInitialNode" || kind == "activityFinalNode" || kind == "activityMergeNode"
+	shape := nodeDefinitions[kind].ports
+	return shape == fourPorts || shape == circle
 }
+
 func aimPoint(b box, s side, ratio float64) point {
 	p := b.port(s, ratio)
 	if s.alongX() {
@@ -24,6 +27,7 @@ func aimPoint(b box, s side, ratio float64) point {
 	}
 	return p
 }
+
 func (p *seat) preferred() (side, float64, bool) {
 	if p.pin != nil {
 		d, _ := named(p.pin.Side)
@@ -44,6 +48,7 @@ func (p *seat) outline(d side, q point) point {
 	}
 	return q
 }
+
 func (p *seat) namedPoint(d side, handle string) (point, error) {
 	q, err := handlePoint(p.b, d, handle, false)
 	if err != nil {
@@ -72,6 +77,7 @@ func (p *seat) attach(d side, ratio float64) point {
 	}
 	return q
 }
+
 func (p *seat) candidates() []terminal {
 	b, c := p.b, p.other
 	if p.pin != nil {
