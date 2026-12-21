@@ -57,6 +57,12 @@ func (p *pdfPage) label(s svgStyle, x, y float64, text string) error {
 		x -= advance * scale
 	}
 	p.color(s.fill, "rg")
+	// Use a filled rule in the text colour. Its width follows the shaped
+	// advance and is independent of the preceding path's dash and cap.
+	if s.overline {
+		p.numbers("re", x, y-s.size, advance*scale, s.size/14)
+		p.WriteString("f\n")
+	}
 	// One cluster can paint several glyphs, or different source strings
 	// can select the same glyph. Preserve the logical label for copying.
 	if p.actualText {

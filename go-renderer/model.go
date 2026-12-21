@@ -48,6 +48,7 @@ type anchor struct {
 	Ratio float64
 }
 type edge struct {
+	condition                                            transitionCondition
 	socketRadius                                         float64
 	reducedSocket                                        bool
 	ID, Type, Source, Target, SourceHandle, TargetHandle string
@@ -106,7 +107,7 @@ func parse(raw []byte) (diagram, error) {
 		}
 	}
 	for _, e := range d.Edges {
-		if !slices.Contains(spec.edges, e.Type) {
+		if edgeDefinitions[e.Type].diagram != d.Type {
 			return d, fmt.Errorf("unsupported %s edge %q", d.Type, e.Type)
 		}
 	}

@@ -36,6 +36,19 @@ func TestEditorRegistryCoverage(t *testing.T) {
 			seen["DiagramEdgeType"][e.Type] = true
 		}
 	}
+	edgeTypes := schema.Definitions["DiagramEdgeType"].Enum
+	if len(edgeDefinitions) != len(edgeTypes) {
+		t.Errorf("registered %d edges for %d schema types", len(edgeDefinitions), len(edgeTypes))
+	}
+	for _, kind := range edgeTypes {
+		def, ok := edgeDefinitions[kind]
+		if !ok || def.marker == 0 || def.annotation == 0 {
+			t.Errorf("incomplete edge policy for %s", kind)
+		}
+		if _, ok := notations[def.diagram]; !ok {
+			t.Errorf("unknown diagram %q for edge %s", def.diagram, kind)
+		}
+	}
 	for record, covered := range seen {
 		values := schema.Definitions[record].Enum
 		if len(values) == 0 {

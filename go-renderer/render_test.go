@@ -68,7 +68,7 @@ func TestEscaping(t *testing.T) {
 func TestRejectsUnrepresentableEdges(t *testing.T) {
 	raw := fixture(t, "20")
 	for _, attr := range []string{
-		`"label":"submits"`, `"sourceAnchor":{"side":"left","ratio":-0.2}`,
+		`"sourceAnchor":{"side":"left","ratio":-0.2}`,
 		`"targetAnchor":{"side":"bad","ratio":0.6}`, `"strokeColor":"url(test)"`, `"name":"generic"`,
 	} {
 		in := bytes.Replace(raw, []byte(`"points":[]`), []byte(attr+`,"points":[]`), 1)

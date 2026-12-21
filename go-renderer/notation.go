@@ -9,65 +9,52 @@ import (
 )
 
 type notation struct {
-	nodes, edges []string
-	straight     bool // Straight links store only interior waypoints.
+	nodes    []string
+	straight bool // Straight links store only interior waypoints.
 }
 
 var notations = map[string]notation{
 	diagramCommunicationDiagram: {
 		nodes: []string{nodeCommunicationObjectName},
-		edges: []string{edgeCommunicationLink},
 	},
 	diagramComponentDiagram: {
 		nodes: []string{nodeComponent, nodeComponentInterface, nodeComponentSubsystem},
-		edges: []string{edgeComponentDependency, edgeComponentProvidedInterface, edgeComponentRequiredInterface, edgeComponentRequiredQuarterInterface, edgeComponentRequiredThreeQuarterInterface},
 	},
 	diagramDeploymentDiagram: {
 		nodes: []string{nodeDeploymentNode, nodeDeploymentComponent, nodeDeploymentArtifact, nodeDeploymentInterface},
-		edges: []string{edgeDeploymentDependency, edgeDeploymentAssociation, edgeDeploymentProvidedInterface, edgeDeploymentRequiredInterface, edgeDeploymentRequiredQuarterInterface, edgeDeploymentRequiredThreeQuarterInterface},
 	},
 	diagramBPMN: {
 		nodes: []string{nodeBpmnPool, nodeBpmnTask, nodeBpmnStartEvent, nodeBpmnIntermediateEvent, nodeBpmnEndEvent, nodeBpmnGateway, nodeBpmnAnnotation, nodeBpmnGroup, nodeBpmnDataObject, nodeBpmnDataStore, nodeBpmnTransaction, nodeBpmnCallActivity, nodeBpmnSubprocess},
-		edges: []string{edgeBPMNSequenceFlow, edgeBPMNMessageFlow, edgeBPMNAssociationFlow, edgeBPMNDataAssociationFlow},
 	},
 	diagramSfc: {
 		nodes: []string{nodeSfcStart, nodeSfcStep, nodeSfcActionTable, nodeSfcTransitionBranch, nodeSfcJump},
-		edges: []string{edgeSfcDiagramEdge},
 	},
 	diagramClassDiagram: {
 		nodes: []string{nodeClass, nodePackage, nodeUseCase},
-		edges: []string{edgeClassAggregation, edgeClassInheritance, edgeClassRealization, edgeClassComposition, edgeClassBidirectional, edgeClassUnidirectional, edgeClassDependency},
 	},
 	diagramObjectDiagram: {
 		nodes: []string{nodeObjectName},
-		edges: []string{edgeObjectLink},
 	},
 	diagramActivityDiagram: {
 		nodes: []string{nodeActivity, nodeActivityActionNode, nodeActivityObjectNode, nodeActivityInitialNode, nodeActivityFinalNode, nodeActivityForkNode, nodeActivityForkNodeHorizontal, nodeActivityMergeNode, nodeActivitySwimlane},
-		edges: []string{edgeActivityControlFlow},
 	},
 	diagramUseCaseDiagram: {
 		nodes:    []string{nodeUseCase, nodeUseCaseActor, nodeUseCaseSystem},
-		edges:    []string{edgeUseCaseAssociation, edgeUseCaseGeneralization, edgeUseCaseExtend, edgeUseCaseInclude},
 		straight: true,
 	},
 	diagramSyntaxTree: {
 		nodes:    []string{nodeSyntaxTreeTerminal, nodeSyntaxTreeNonterminal},
-		edges:    []string{edgeSyntaxTreeLink},
 		straight: true,
 	},
 	diagramPetriNet: {
 		nodes:    []string{nodePetriNetPlace, nodePetriNetTransition},
-		edges:    []string{edgePetriNetArc},
 		straight: true,
 	},
 	diagramFlowchart: {
 		nodes: []string{nodeFlowchartProcess, nodeFlowchartDecision, nodeFlowchartFunctionCall, nodeFlowchartInputOutput, nodeFlowchartTerminal},
-		edges: []string{edgeFlowChartFlowline},
 	},
 	diagramReachabilityGraph: {
 		nodes: []string{nodeReachabilityGraphMarking},
-		edges: []string{edgeReachabilityGraphArc},
 	},
 }
 
@@ -108,7 +95,7 @@ func drawBlock(out *drawing, c node, b box, stroke, fill, ink string) {
 		tip := 10 - 10/math.Sqrt2
 		fmt.Fprintf(out, `<line x1="-50" y1="-50" x2="%g" y2="%g" stroke="%s" stroke-width="2"/>`, tip, tip, stroke)
 		// The initial marking uses the same open arrow as a reachability arc.
-		_ = drawMarker(out, edgeReachabilityGraphArc, segment{point{-50, -50}, point{tip, tip}}, stroke)
+		drawMarker(out, edgeDefinitions[edgeReachabilityGraphArc], segment{point{-50, -50}, point{tip, tip}}, stroke)
 	}
 }
 

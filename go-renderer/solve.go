@@ -32,7 +32,7 @@ func prepare(d diagram, boxes map[string]box) (*scene, error) {
 			return nil, fmt.Errorf("invalid relationship %q", e.ID)
 		}
 		seen[e.ID] = true
-		if e.Data.Name != "" || (e.Data.Label != "" && d.Type == diagramClassDiagram) || paint(e.Data.StrokeColor, "#000") == "" || paint(e.Data.TextColor, "#000") == "" {
+		if e.Data.Name != "" || paint(e.Data.StrokeColor, "#000") == "" || paint(e.Data.TextColor, "#000") == "" {
 			return nil, errors.New("unsupported edge data")
 		}
 		u, v := sc.nodes[e.Source].Type, sc.nodes[e.Target].Type
@@ -201,7 +201,7 @@ func (s *scene) routeEdge(j *edgeJob, occupied []route) (route, error) {
 	}
 	// A touching step and action table can share one port. Retain
 	// two endpoints for geometry, and emit the editor's move-only path.
-	if len(r) == 1 && j.e.Type == edgeSfcDiagramEdge {
+	if len(r) == 1 && edgeDefinitions[j.e.Type].allowTouching {
 		return route{r[0], r[0]}, nil
 	}
 	if len(r) < 2 {

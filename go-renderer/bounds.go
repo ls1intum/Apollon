@@ -149,7 +149,7 @@ func (out *drawing) includeRoutes(edges []edge, routes []route) error {
 			expand(p)
 		}
 		last := len(r) - 1
-		for _, p := range markerPoints(edges[i].Type, segment{r[last-1], r[last]}) {
+		for _, p := range markerPoints(edgeDefinitions[edges[i].Type], segment{r[last-1], r[last]}) {
 			expand(p)
 		}
 	}

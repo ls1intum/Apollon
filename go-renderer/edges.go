@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"strings"
 )
 
 func drawEdges(out *drawing, d diagram, paths []route) error {
@@ -17,7 +16,7 @@ func drawEdges(out *drawing, d diagram, paths []route) error {
 			path[j] = path[j].round()
 		}
 		for j := 1; j < len(path); j++ {
-			if path[j] == path[j-1] && !(len(path) == 2 && edges[i].Type == edgeSfcDiagramEdge) {
+			if path[j] == path[j-1] && !(len(path) == 2 && edgeDefinitions[edges[i].Type].allowTouching) {
 				return fmt.Errorf("edge collapses at pixel resolution")
 			}
 		}
@@ -26,10 +25,9 @@ func drawEdges(out *drawing, d diagram, paths []route) error {
 	for i, e := range edges {
 		path := paths[i]
 		stroke := paint(e.Data.StrokeColor, "#000000")
+		def := edgeDefinitions[e.Type]
 		if straight {
-			if err := drawStraightLink(out, e, path, stroke); err != nil {
-				return err
-			}
+			drawStraightLink(out, e, path, stroke, def)
 			continue
 		}
 		fmt.Fprintf(out, `<path id="%s" d="M %g %g`, esc(e.ID), path[0].X, path[0].Y)
@@ -38,36 +36,50 @@ func drawEdges(out *drawing, d diagram, paths []route) error {
 				drawLine(out, segment{path[j-1], path[j]}, all)
 			}
 		}
-		fmt.Fprintf(out, `" fill="none" stroke="%s" stroke-width="%d"`, stroke, edgeStroke)
-		if e.Type == edgeClassRealization || strings.HasSuffix(e.Type, "Dependency") || strings.HasPrefix(e.Type, "BPMN") && e.Type != edgeBPMNSequenceFlow {
-			out.WriteString(` stroke-dasharray="10"`)
-		}
-		out.WriteString("/>")
+		finishEdgePath(out, stroke, def)
 		last := len(path) - 1
 		tip := segment{path[last-1], path[last]}
-		if socket(e.Type) {
+		if def.marker == interfaceSocket {
 			drawSocket(out, tip, e, stroke)
-		} else if err := drawMarker(out, e.Type, tip, stroke); err != nil {
-			return err
+		} else {
+			drawMarker(out, def, tip, stroke)
 		}
-		ink := paint(e.Data.TextColor, "#000000")
-		drawMessages(out, path, e.Data.Messages, ink)
-		if e.Type == edgeBPMNMessageFlow {
+		if def.sourceCircle {
 			p, q := path[0], path[1]
 			f := 6 / dist(p, q)
 			fmt.Fprintf(out, `<circle cx="%g" cy="%g" r="5.5" fill="#ffffff" stroke="%s" stroke-width="1.3"/>`, p.X+f*(q.X-p.X), p.Y+f*(q.Y-p.Y), stroke)
 		}
-		if e.Data.Label != "" && e.Type == edgeSfcDiagramEdge {
-			_, p := midSegment(path)
-			out.text(e.Data.Label, p.X+30, p.Y-1.4, 14, "400", "start", ink)
-		} else if e.Data.Label != "" {
-			flowLabel(out, path, e.Data.Label, ink, all)
-		}
-		endLabels(out, path[0], path[1], e.Data.SourceRole, e.Data.SourceMultiplicity, ink)
-		endLabels(out, path[last], path[last-1], e.Data.TargetRole, e.Data.TargetMultiplicity, ink)
+		drawAnnotations(out, e, def, path, stroke, all)
 	}
 	return nil
 }
+
+func finishEdgePath(out *drawing, stroke string, def edgeDefinition) {
+	fmt.Fprintf(out, `" fill="none" stroke="%s" stroke-width="%d"`, stroke, edgeStroke)
+	if def.dashed {
+		out.WriteString(` stroke-dasharray="10"`)
+	}
+	out.WriteString("/>")
+}
+
+func drawAnnotations(out *drawing, e edge, def edgeDefinition, path route, stroke string, all []segment) {
+	ink := paint(e.Data.TextColor, "#000000")
+	switch def.annotation {
+	case messageLabels:
+		drawMessages(out, path, e.Data.Messages, ink)
+	case sfcCondition:
+		drawCondition(out, path, e.condition, stroke, ink)
+	case flowCaption:
+		if e.Data.Label != "" {
+			flowLabel(out, path, e.Data.Label, ink, all)
+		}
+	case endpointLabels:
+		last := len(path) - 1
+		endLabels(out, path[0], path[1], e.Data.SourceRole, e.Data.SourceMultiplicity, ink)
+		endLabels(out, path[last], path[last-1], e.Data.TargetRole, e.Data.TargetMultiplicity, ink)
+	}
+}
+
 func endLabels(out *drawing, p, next point, role, multiplicity, ink string) {
 	for k, s := range []string{role, multiplicity} {
 		if s == "" {
@@ -141,7 +153,10 @@ func drawLine(out *drawing, r segment, routes []segment) {
 }
 
 // Points are specified in marker-local coordinates, then rotated into the edge frame.
-func markerPoints(kind string, r segment) []point {
+func markerPoints(def edgeDefinition, r segment) []point {
+	if def.marker == noMarker || def.marker == interfaceSocket {
+		return nil
+	}
 	dx, dy := r.to.X-r.from.X, r.to.Y-r.from.Y
 	length := math.Hypot(dx, dy)
 	// A label gap can consume the entire final segment. The browser
@@ -153,49 +168,34 @@ func markerPoints(kind string, r segment) []point {
 	p := func(back, side float64) point {
 		return point{rounded(r.to.X - ux*back - uy*side), rounded(r.to.Y - uy*back + ux*side)}
 	}
-	const half = markerSize * .866 / 2
-	if strings.HasSuffix(kind, "Interface") || kind == edgeSfcDiagramEdge || kind == edgeCommunicationLink || kind == edgeDeploymentAssociation || kind == edgeBPMNAssociationFlow {
-		return nil
-	}
-	switch kind {
-	case edgeBPMNSequenceFlow, edgeBPMNMessageFlow, edgeBPMNDataAssociationFlow:
-		return []point{p(0, 0), p(bpmnMarkerSize, -rounded(bpmnMarkerSize*.866/2)), p(bpmnMarkerSize, rounded(bpmnMarkerSize*.866/2))}
-	case edgeObjectLink, edgeSyntaxTreeLink, edgeClassBidirectional, edgeUseCaseAssociation:
-		return nil
-	case edgeClassComposition, edgeClassAggregation:
+	if def.marker == hollowDiamond || def.marker == filledDiamond {
 		halfHeight := rounded(rhombusSize * rhombusHeightFactor / 2)
 		return []point{p(0, 0), p(rhombusSize/2.0, halfHeight), p(rhombusSize, 0), p(rhombusSize/2.0, -halfHeight)}
-	default:
-		return []point{p(0, 0), p(markerSize, -half), p(markerSize, half)}
 	}
+	size, half := float64(markerSize), markerSize*.866/2
+	if def.diagram == diagramBPMN {
+		size, half = bpmnMarkerSize, rounded(bpmnMarkerSize*.866/2)
+	}
+	return []point{p(0, 0), p(size, -half), p(size, half)}
 }
-func drawMarker(out *drawing, kind string, r segment, stroke string) error {
-	pts := markerPoints(kind, r)
+
+func drawMarker(out *drawing, def edgeDefinition, r segment, stroke string) {
+	pts := markerPoints(def, r)
 	if len(pts) == 0 {
-		return nil
+		return
 	}
 	p := func(i int) string { return fmt.Sprintf("%g,%g", pts[i].X, pts[i].Y) }
-	var path string
-	fill := "#ffffff"
-	switch kind {
-	case edgeObjectLink, edgeSyntaxTreeLink, edgeClassBidirectional, edgeUseCaseAssociation:
-		return nil
-	case edgeComponentDependency, edgeDeploymentDependency, edgeBPMNDataAssociationFlow, edgeFlowChartFlowline, edgeReachabilityGraphArc, edgeClassDependency, edgeClassUnidirectional, edgeActivityControlFlow, edgeUseCaseInclude, edgeUseCaseExtend:
+	if def.marker == openArrow {
 		fmt.Fprintf(out, `<path d="M%s L%s L%s" stroke="%s" fill="none" stroke-width="%g" stroke-linecap="round" stroke-linejoin="round"/>`, p(1), p(0), p(2), stroke, iconStroke)
-		return nil
-	case edgeBPMNSequenceFlow, edgeBPMNMessageFlow, edgePetriNetArc, edgeClassInheritance, edgeClassRealization, edgeUseCaseGeneralization:
-		if kind == edgePetriNetArc || kind == edgeBPMNSequenceFlow {
-			fill = stroke
-		}
-		path = fmt.Sprintf("M%s L%s L%s Z", p(0), p(1), p(2))
-	case edgeClassComposition, edgeClassAggregation:
-		path = fmt.Sprintf("M%s L%s L%s L%s Z", p(0), p(1), p(2), p(3))
-		if kind == edgeClassComposition {
-			fill = stroke
-		}
-	default:
-		return fmt.Errorf("unsupported relationship: %s", kind)
+		return
 	}
-	fmt.Fprintf(out, `<path d="%s" fill="%s" stroke="%s" stroke-width="1.3"/>`, path, fill, stroke)
-	return nil
+	fill := "#ffffff"
+	if def.marker == filledTriangle || def.marker == filledDiamond {
+		fill = stroke
+	}
+	fmt.Fprintf(out, `<path d="M%s`, p(0))
+	for i := 1; i < len(pts); i++ {
+		fmt.Fprintf(out, " L%s", p(i))
+	}
+	fmt.Fprintf(out, ` Z" fill="%s" stroke="%s" stroke-width="1.3"/>`, fill, stroke)
 }

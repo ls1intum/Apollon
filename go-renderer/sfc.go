@@ -32,3 +32,34 @@ func drawSFC(out *drawing, c node, b box, stroke, fill, ink string) {
 		out.text(d.Name, 36, h/2, 16, "600", "start", ink)
 	}
 }
+
+// SFC conditions sit beside the middle segment. The optional transition
+// bar is perpendicular to it, independently of the negation overline.
+func drawCondition(out *drawing, path route, c transitionCondition, stroke, ink string) {
+	if !c.ShowBar && c.DisplayName == "" {
+		return
+	}
+	const halfLength, strokeWidth, offset, size = 20., 10., 30., 14.
+	i, p := midSegment(path)
+	x, y, align := p.X+offset, p.Y, "start"
+	dx, dy := halfLength, 0.
+	if path[i-1].Y == path[i].Y {
+		x, y, align = p.X, p.Y+offset, "middle"
+		dx, dy = 0, halfLength
+	}
+	if c.ShowBar {
+		out.include(point{p.X - dx - strokeWidth/2, p.Y - dy - strokeWidth/2})
+		out.include(point{p.X + dx + strokeWidth/2, p.Y + dy + strokeWidth/2})
+		fmt.Fprintf(out, `<line x1="%g" y1="%g" x2="%g" y2="%g" stroke="%s" stroke-width="%g"/>`, p.X-dx, p.Y-dy, p.X+dx, p.Y+dy, stroke, strokeWidth)
+	}
+	if c.DisplayName == "" {
+		return
+	}
+	decoration := ""
+	if c.IsNegated {
+		decoration = ` text-decoration="overline"`
+	}
+	// The editor converts dominant-baseline="middle" to a 0.25em offset.
+	out.textBounds(c.DisplayName, x, y-.1*size, size, align, "normal", 0)
+	fmt.Fprintf(out, `<text x="%g" y="%g" font-size="%gpx" font-weight="400" text-anchor="%s" fill="%s"%s %s>%s</text>`, x, y+.25*size, size, align, ink, decoration, font, esc(c.DisplayName))
+}

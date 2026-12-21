@@ -80,18 +80,13 @@ func midSegment(r route) (int, point) {
 	}
 	return 1, r[0]
 }
-func drawStraightLink(out *drawing, e edge, r route, stroke string) error {
+func drawStraightLink(out *drawing, e edge, r route, stroke string, def edgeDefinition) {
 	i, p := midSegment(r)
 	dx, dy := r[i].X-r[i-1].X, r[i].Y-r[i-1].Y
 	length := math.Hypot(dx, dy)
 	ux, uy := dx/length, dy/length
 	marker := segment{r[len(r)-2], r[len(r)-1]}
-	tag := ""
-	if e.Type == edgeUseCaseInclude {
-		tag = "include"
-	} else if e.Type == edgeUseCaseExtend {
-		tag = "extend"
-	}
+	tag := def.stereotype
 	sep := ","
 	if len(r) > 2 {
 		sep = " "
@@ -110,14 +105,8 @@ func drawStraightLink(out *drawing, e edge, r route, stroke string) error {
 		}
 		write(" L", r[k])
 	}
-	fmt.Fprintf(out, `" fill="none" stroke="%s" stroke-width="%d"`, stroke, edgeStroke)
-	if tag != "" {
-		out.WriteString(` stroke-dasharray="10"`)
-	}
-	out.WriteString("/>")
-	if err := drawMarker(out, e.Type, marker, stroke); err != nil {
-		return err
-	}
+	finishEdgePath(out, stroke, def)
+	drawMarker(out, def, marker, stroke)
 	angle := math.Atan2(dy, dx) * (180 / math.Pi)
 	if math.Abs(angle) > 90 {
 		angle += 180
@@ -127,11 +116,11 @@ func drawStraightLink(out *drawing, e edge, r route, stroke string) error {
 		out.textBounds(value, x, y, 12, "middle", "bold", angle)
 		fmt.Fprintf(out, `<text x="%g" y="%g" text-anchor="middle" transform="rotate(%g %g %g)" font-size="12px" font-weight="700" font-style="%s" %s fill="%s">%s</text>`, x, y+4.2, angle, x, y, face, font, ink, esc(value))
 	}
-	if e.Data.Label != "" && e.Type != edgeUseCaseGeneralization && !(e.Type == edgePetriNetArc && e.Data.Label == "1") {
+	show := def.annotation == straightCaption || (def.annotation == petriWeight && e.Data.Label != "1")
+	if show && e.Data.Label != "" {
 		text(p.X-15*uy, p.Y+15*ux, e.Data.Label, "normal")
 	}
 	if tag != "" {
 		text(p.X, p.Y, "<<"+tag+">>", "italic")
 	}
-	return nil
 }

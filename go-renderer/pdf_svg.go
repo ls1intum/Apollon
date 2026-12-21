@@ -14,7 +14,7 @@ import (
 )
 
 type svgStyle struct {
-	hanging              bool
+	hanging, overline    bool
 	fill, stroke, anchor string
 	size, weight, miter  float64
 	cap, join            float64
@@ -108,6 +108,8 @@ func (e *svgElement) attribute(key, value string) error {
 			value = strings.TrimSuffix(value, "px")
 		case "alignment-baseline":
 			e.hanging = value == "hanging"
+		case "text-decoration":
+			e.overline = value == "overline"
 		case "text-anchor":
 			e.anchor = value
 		case "points", "d":

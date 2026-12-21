@@ -1,6 +1,7 @@
 package diagram
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -24,9 +25,14 @@ func (d *diagram) normalize(spec notation) error {
 		}
 	}
 	// Prior to v4.2, straight links stored obsolete route coordinates.
-	if spec.straight && (strings.HasPrefix(d.Version, "4.0.") || strings.HasPrefix(d.Version, "4.1.")) {
-		for i := range d.Edges {
-			d.Edges[i].Data.Points = nil
+	stalePoints := spec.straight && (strings.HasPrefix(d.Version, "4.0.") || strings.HasPrefix(d.Version, "4.1."))
+	for i := range d.Edges {
+		e := &d.Edges[i]
+		if stalePoints {
+			e.Data.Points = nil
+		}
+		if edgeDefinitions[e.Type].annotation == sfcCondition {
+			e.condition = parseCondition(e.Data.Label)
 		}
 	}
 	return nil
@@ -80,4 +86,23 @@ func (d *diagram) removePoolMetadata() error {
 // legacy routes. In either case the old endpoints are stale.
 func (e *edge) hasMigratedEndpoints() bool {
 	return e.Data.IsManuallyLayouted != nil
+}
+
+// SfcDiagramEdge stores the transition as JSON inside a string. A missing
+// label has no bar. Legacy plain text and objects default to showing one.
+type transitionCondition struct {
+	DisplayName string
+	ShowBar     bool
+	IsNegated   bool
+}
+
+func parseCondition(label string) transitionCondition {
+	if label == "" {
+		return transitionCondition{}
+	}
+	c := transitionCondition{ShowBar: true}
+	if err := json.Unmarshal([]byte(label), &c); err != nil {
+		return transitionCondition{DisplayName: label, ShowBar: true}
+	}
+	return c
 }

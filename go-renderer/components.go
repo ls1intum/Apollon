@@ -177,7 +177,7 @@ func drawComponent(out *drawing, c node, b box, stroke, fill, ink string) {
 }
 
 func socket(kind string) bool {
-	return strings.Contains(kind, "Required") && strings.HasSuffix(kind, "Interface")
+	return edgeDefinitions[kind].marker == interfaceSocket
 }
 
 func drawSocket(out *drawing, r segment, e edge, stroke string) {
