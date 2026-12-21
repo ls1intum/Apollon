@@ -6,11 +6,11 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"iter"
 	"math"
 	"os"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/go-text/typesetting/di"
 	ot "github.com/go-text/typesetting/font"
@@ -152,6 +152,95 @@ func (m *typography) descent(s string, size, minimum float64) float64 {
 	return minimum
 }
 
+// SVG's default whitespace handling collapses spaces and newlines.
+func svgText(text string) string {
+	text = strings.Trim(text, " \t\r\n")
+	if strings.Contains(text, "  ") || strings.ContainsAny(text, "\n\r\t") {
+		text = strings.Join(strings.FieldsFunc(text, func(r rune) bool { return r == ' ' || r == '\t' || r == '\n' || r == '\r' }), " ")
+	}
+	return text
+}
+
+// Identifiers and simple member declarations need only the generated Inter
+// advances and pair adjustments. Keep contextual punctuation (e.g. arrows,
+// numeric colons, parentheses around capitals) on the full shaping path.
+func simpleLabel(s, style string) bool {
+	// No generated advances for Inter Bold Italic.
+	if style == "bold-italic" {
+		return false
+	}
+	// Use case stereotypes such as <<include>> have literal chevrons.
+	if len(s) >= 4 && strings.HasPrefix(s, "<<") && strings.HasSuffix(s, ">>") {
+		s = s[2 : len(s)-2]
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == ' ', c == '_':
+		case (c == '+' || c == '-') && i == 0 && strings.HasPrefix(s[1:], " "):
+		case c == ':' && i > 0 && (s[i-1] == ')' || s[i-1] >= 'a' && s[i-1] <= 'z') && i+1 < len(s) && s[i+1] == ' ':
+		case c == '(' && i+1 < len(s) && s[i+1] == ')':
+			i++
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// widthOf measures a simple label in ems. PDF also needs the pen position
+// before each glyph, after applying the previous pair's adjustment.
+func widthOf(s, style string, emit func(i int, x float64)) float64 {
+	widths, kern := &advancesRegular, kernRegular
+	switch style {
+	case "italic":
+		widths, kern = &advancesItalic, kernItalic
+	case "bold":
+		widths, kern = &advancesBold, kernBold
+	}
+	pen := 0
+	for i := 0; i < len(s); i++ {
+		if i > 0 {
+			pen += int(kern[uint16(s[i-1])<<8|uint16(s[i])])
+		}
+		if emit != nil {
+			emit(i, float64(pen)/2048)
+		}
+		pen += int(widths[s[i]-32])
+	}
+	return float64(pen) / 2048
+}
+
+// Shape at Inter's native scale. go-text returns 26.6 fixed-point values.
+const shapingEm = 2048 * 64
+
+func labelRunes(text string) []rune {
+	// Canvas measurement replaces control whitespace with spaces. A painted
+	// SVG span also collapses consecutive spaces in svgText.
+	runes := []rune(norm.NFC.String(text))
+	for i, r := range runes {
+		if r == '\n' || r == '\r' || r == '\t' {
+			runes[i] = ' '
+		}
+	}
+	return runes
+}
+
+func (m *typography) shapeRuns(text []rune, start, end int, ink bool) iter.Seq[shaping.Output] {
+	return func(yield func(shaping.Output) bool) {
+		input := shaping.Input{Text: text, RunStart: start, RunEnd: end, Direction: di.DirectionLTR, Size: fixed.Int26_6(shapingEm)}
+		shape := m.shaper.ShapeNoExtents
+		if ink {
+			shape = m.shaper.Shape
+		}
+		for _, run := range m.split.Split(input, m) {
+			if !yield(shape(run)) {
+				return
+			}
+		}
+	}
+}
+
 // centeredBounds returns the horizontal SVG text box relative to its anchor.
 // The advance positions the text. Glyph ink can extend past that advance when
 // the rasterizer rounds the individual glyph bounds to whole device pixels.
@@ -159,10 +248,7 @@ func (m *typography) centeredBounds(s, style string) (float64, float64) {
 	return m.boundsAt(s, style, fontSize)
 }
 func (m *typography) boundsAt(s, style string, size float64) (float64, float64) {
-	// SVG text in a single span collapses line breaks and runs of spaces.
-	if strings.ContainsAny(s, "\n\t\r") || strings.Contains(s, "  ") {
-		s = strings.Join(strings.Fields(s), " ")
-	}
+	s = svgText(s)
 	advance := m.width(s, style) * size / fontSize
 	w := math.Ceil(advance*64) / 64
 	left, right := -w/2, -w/2
@@ -170,12 +256,10 @@ func (m *typography) boundsAt(s, style string, size float64) (float64, float64) 
 		return left, w / 2
 	}
 	m.selectStyle(style)
-	runes := []rune(norm.NFC.String(s))
-	input := shaping.Input{Text: runes, RunEnd: len(runes), Direction: di.DirectionLTR, Size: fixed.I(4 * fontSize)}
+	runes := labelRunes(s)
 	pen := left
-	units := 4 * 64.0 * fontSize / size
-	for _, run := range m.split.Split(input, m) {
-		out := m.shaper.Shape(run)
+	units := shapingEm / size
+	for out := range m.shapeRuns(runes, 0, len(runes), true) {
 		for _, g := range out.Glyphs {
 			if g.GlyphID == 0 {
 				return -w / 2, w / 2
@@ -192,27 +276,23 @@ func (m *typography) boundsAt(s, style string, size float64) (float64, float64) 
 }
 
 func (m *typography) width(s, style string) float64 {
-	if isASCII(s) {
-		return widthOf(s, style)
-	}
-	s = norm.NFC.String(s)
-	if strings.IndexFunc(s, func(r rune) bool { return r > 255 }) < 0 {
-		return widthOf(s, style)
+	if simpleLabel(s, style) {
+		return widthOf(s, style, nil) * fontSize
 	}
 	m.selectStyle(style)
 	// Keep full context within a script run. A missing grapheme uses a single
 	// em, never one em for every combining mark or joined emoji component.
 	var total float64
-	runes := []rune(s)
+	runes := labelRunes(s)
 	shape := func(lo, hi int) {
 		if hi <= lo {
 			return
 		}
-		input := shaping.Input{Text: runes, RunStart: lo, RunEnd: hi, Direction: di.DirectionLTR, Size: fixed.I(4 * fontSize)}
-		for _, run := range m.split.Split(input, m) {
-			output := m.shaper.ShapeNoExtents(run)
-			// Shape at 4x size to keep subpixel precision in 26.6 fixed point.
-			total += float64(output.Advance) / (4 * 64)
+		for output := range m.shapeRuns(runes, lo, hi, false) {
+			// A full run can overflow the shaper's fixed-point advance.
+			for _, g := range output.Glyphs {
+				total += float64(g.Advance) * fontSize / shapingEm
+			}
 		}
 	}
 	var seg segmenter.Segmenter
@@ -238,15 +318,6 @@ func (m *typography) width(s, style string) float64 {
 	}
 	shape(from, len(runes))
 	return total
-}
-
-func isASCII(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] >= utf8.RuneSelf {
-			return false
-		}
-	}
-	return true
 }
 
 // Wrap at Unicode line-break opportunities. Grapheme boundaries are used

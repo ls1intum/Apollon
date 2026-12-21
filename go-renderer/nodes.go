@@ -20,41 +20,6 @@ func paint(s, fallback string) string {
 	return s
 }
 
-// Advances come from the same Inter files as the headless renderer. Text
-// outside the table uses a conservative estimate. The SVG retains Unicode.
-func widthOf(s string, style string) float64 {
-	widths := &advancesRegular
-	kern := kernRegular
-	switch style {
-	case "italic":
-		widths = &advancesItalic
-		kern = kernItalic
-	case "bold":
-		widths = &advancesBold
-		kern = kernBold
-	}
-	total := 0
-	var last rune
-	for i, r := range s {
-		if r >= 32 && r <= 126 && last >= 32 && last <= 126 {
-			total += int(kern[uint16(256*last+r)])
-			// Inter's contextual colon.case changes the T/colon pair by
-			// -12 units in all three faces. The base pair tables disable
-			// contextual alternates because they depend on the next rune.
-			if last == 'T' && r == ':' && (i+1 == len(s) || s[i+1] < 'a' || s[i+1] > 'z') {
-				total -= 12
-			}
-		}
-		last = r
-		if r >= 32 && r <= 255 {
-			total += int(widths[r-32])
-		} else {
-			total += 2048
-		}
-	}
-	return float64(total) * fontSize / 2048
-}
-
 func (c node) bounds() (box, error) {
 	if c.metrics == nil {
 		c.metrics = &typography{}

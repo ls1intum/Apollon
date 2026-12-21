@@ -6,12 +6,6 @@ import (
 	"math"
 	"slices"
 	"strconv"
-	"strings"
-
-	"github.com/go-text/typesetting/di"
-	"github.com/go-text/typesetting/shaping"
-	"golang.org/x/image/math/fixed"
-	"golang.org/x/text/unicode/norm"
 )
 
 func (s svgStyle) face() string {
@@ -36,11 +30,7 @@ type pdfGlyph struct {
 }
 
 func (p *pdfPage) label(s svgStyle, x, y float64, text string) error {
-	// SVG's default whitespace handling collapses spaces and newlines.
-	text = strings.Trim(text, " \t\r\n")
-	if strings.Contains(text, "  ") || strings.ContainsAny(text, "\n\r\t") {
-		text = strings.Join(strings.FieldsFunc(text, func(r rune) bool { return r == ' ' || r == '\t' || r == '\n' || r == '\r' }), " ")
-	}
+	text = svgText(text)
 	if text == "" || s.fill == "none" {
 		return nil
 	}
@@ -48,10 +38,11 @@ func (p *pdfPage) label(s svgStyle, x, y float64, text string) error {
 	p.actualText = false
 	var advance float64
 	var err error
-	if !s.italic && simpleLabel(text) {
-		advance, err = p.latin(text, s.bold)
+	style := s.face()
+	if simpleLabel(text, style) {
+		advance, err = p.latin(text, style)
 	} else {
-		advance, err = p.shape(text, s.face())
+		advance, err = p.shape(text, style)
 	}
 	if err != nil {
 		return err
@@ -117,64 +108,38 @@ func (p *pdfPage) label(s svgStyle, x, y float64, text string) error {
 	return nil
 }
 
-// Identifiers and simple member declarations need only the generated Inter
-// advances and pair adjustments. Keep contextual punctuation (e.g. arrows,
-// numeric colons, parentheses around capitals) on the full shaping path.
-func simpleLabel(s string) bool {
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == ' ', c == '_':
-		case (c == '+' || c == '-') && i == 0 && strings.HasPrefix(s[1:], " "):
-		case c == ':' && i > 0 && (s[i-1] == ')' || s[i-1] >= 'a' && s[i-1] <= 'z') && i+1 < len(s) && s[i+1] == ' ':
-		case c == '(' && i+1 < len(s) && s[i+1] == ')':
-			i++
-		default:
-			return false
-		}
-	}
-	return true
-}
-
-func (p *pdfPage) latin(text string, bold bool) (float64, error) {
-	index, widths, kern := 0, &advancesRegular, kernRegular
-	if bold {
-		index, widths, kern = 1, &advancesBold, kernBold
+func (p *pdfPage) latin(text, style string) (float64, error) {
+	index := 0
+	switch style {
+	case "bold":
+		index = 1
+	case "italic":
+		index = 2
 	}
 	f, err := p.useFont(index)
 	if err != nil {
 		return 0, err
 	}
-	const unit = 1000. / 2048
-	pen := 0
-	for i := 0; i < len(text); i++ {
-		ch := text[i]
-		if i > 0 {
-			pen += int(kern[uint16(text[i-1])<<8|uint16(ch)])
-		}
-		gid := f.source.GlyphIndex(rune(ch))
+	advance := widthOf(text, style, func(i int, x float64) {
+		gid := f.source.GlyphIndex(rune(text[i]))
 		cid := f.cid(gid, text[i:i+1])
-		p.line = append(p.line, pdfGlyph{index, cid, f.width(gid), float64(pen) * unit, 0})
-		pen += int(widths[ch-32])
-	}
-	return float64(pen) * unit, nil
+		p.line = append(p.line, pdfGlyph{index, cid, f.width(gid), x * 1000, 0})
+	})
+	return advance * 1000, nil
 }
 
 func (p *pdfPage) shape(text, style string) (float64, error) {
 	m := &p.typography
 	m.selectStyle(style)
-	runes := []rune(norm.NFC.String(text))
-	const em = 2048
-	const unit = 1000. / (em * 64)
-	input := shaping.Input{Text: runes, RunEnd: len(runes), Direction: di.DirectionLTR, Size: fixed.I(em)}
+	runes := labelRunes(text)
+	const unit = 1000. / shapingEm
 	pen := 0.
-	for _, run := range m.split.Split(input, m) {
-		index := slices.Index(m.faces, run.Face)
+	for output := range m.shapeRuns(runes, 0, len(runes), false) {
+		index := slices.Index(m.faces, output.Face)
 		f, err := p.useFont(index)
 		if err != nil {
 			return 0, err
 		}
-		output := m.shaper.ShapeNoExtents(run)
 		for _, g := range output.Glyphs {
 			from, to := g.TextIndex(), g.TextIndex()+g.RunesCount()
 			if g.GlyphID == 0 || g.GlyphID > 65535 {

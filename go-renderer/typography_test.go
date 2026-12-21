@@ -2,7 +2,6 @@ package diagram
 
 import (
 	"encoding/json"
-	"math"
 	"strings"
 	"sync"
 	"testing"
@@ -21,8 +20,13 @@ func TestUnicodeLabelLayout(t *testing.T) {
 	if got := m.linesFor("東京大学情報", 35, 4); len(got) != 3 || strings.Join(got, "") != "東京大学情報" {
 		t.Errorf("CJK wrapping: %q", got)
 	}
-	if got := m.linesFor(strings.Repeat("👩🏽‍💻", 8), 40, 1); !strings.HasSuffix(got[0], "…") || strings.TrimRight(got[0], "…") != "👩🏽‍💻" {
-		t.Errorf("split emoji: %q", got)
+	// Each unsupported emoji occupies one em, including repeated clusters.
+	const emoji = "👩🏽‍💻"
+	for _, width := range []int{24, 40} {
+		got := m.linesFor(strings.Repeat(emoji, 8), float64(width), 1)
+		if len(got) != 1 || got[0] != strings.Repeat(emoji, width/fontSize)+"…" {
+			t.Errorf("split emoji at %dpx: %q", width, got)
+		}
 	}
 }
 func TestOpenTypeRuns(t *testing.T) {
@@ -37,8 +41,7 @@ func TestOpenTypeRuns(t *testing.T) {
 			defer wg.Done()
 			m := &typography{fonts: fonts}
 			// Native hb-shape at 2048 units per em gives 147.1796875 px.
-			// The two engines differ in subpixel kerning for this pair.
-			if n := m.width("Москва Петербург", "normal"); math.Abs(n-147.1796875) > .5 {
+			if n := m.width("Москва Петербург", "normal"); n != 147.1796875 {
 				t.Errorf("Cyrillic width %f", n)
 			}
 			if m.width("Ελληνικά", "bold") == m.width("Ελληνικά", "normal") {
@@ -93,5 +96,59 @@ func TestPixelAlignedInk(t *testing.T) {
 		if !strings.Contains(string(got), c.fragment) {
 			t.Errorf("%s missing %s", c.name, c.fragment)
 		}
+	}
+}
+
+func TestAccentedKerning(t *testing.T) {
+	d, err := parse(fixture(t, "single-class"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := d.Nodes[0]
+	n.Data.Attributes, n.Data.Methods = nil, nil
+	m := &typography{}
+	for _, pair := range []string{"AV", "ÄV", "A\u0308V"} {
+		text := strings.Repeat(pair, 8)
+		// Native hb-shape on Inter Regular gives fifteen 1273-unit
+		// advances and a final 1413-unit V.
+		if got, want := m.width(text, "normal"), (15*1273+1413)*fontSize/2048.; got != want {
+			t.Errorf("%q advance = %g, want %g", pair, got, want)
+		}
+		n.Data.Name = text
+		b, err := n.bounds()
+		if err != nil || b.w != 190 {
+			t.Errorf("%q class width = %g, want 190 (err %v)", pair, b.w, err)
+		}
+	}
+}
+
+func TestLabelAdvances(t *testing.T) {
+	fonts, err := interFonts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := pdfPage{typography: typography{fonts: fonts}, fonts: make([]*pdfFont, len(fonts.sources))}
+	m := &typography{}
+	for _, style := range []string{"normal", "italic", "bold", "bold-italic"} {
+		for _, text := range []string{"AVATAR", "ÄV", "A\u0308V", "11:10", "(AB)", "A -> B", "EIST: Course", "Москва"} {
+			advance, err := p.shape(text, style)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := m.width(text, style), advance*fontSize/1000; got != want {
+				t.Errorf("%s %q layout advance = %g, PDF shapes to %g", style, text, got, want)
+			}
+		}
+	}
+}
+
+func TestLabelWhitespace(t *testing.T) {
+	const text = " \tA\u00a0  B\r\nC "
+	if got := svgText(text); got != "A\u00a0 B C" {
+		t.Errorf("collapsed span = %q", got)
+	}
+	m := &typography{}
+	if m.width("A\tB\nC", "normal") != m.width("A B C", "normal") || m.missing != 0 {
+		t.Error("layout whitespace should measure as spaces without requiring control glyphs")
 	}
 }

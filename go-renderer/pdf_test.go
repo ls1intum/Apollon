@@ -217,18 +217,18 @@ func TestPDFLabelPositions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, style := range []string{"normal", "bold"} {
+	for _, style := range []string{"normal", "bold", "italic"} {
 		p := pdfPage{typography: typography{fonts: fonts}, fonts: make([]*pdfFont, len(fonts.sources))}
-		for _, text := range []string{"Warehouse", "- name: String", "+ validate(): bool", "Account", "Customer", "UUID", "OrderItem", "AVATAR", "processOrder()"} {
-			if !simpleLabel(text) {
+		for _, text := range []string{"Warehouse", "- name: String", "+ validate(): bool", "Account", "Customer", "UUID", "OrderItem", "AVATAR", "processOrder()", "<<include>>", "<<extend>>"} {
+			if !simpleLabel(text, style) {
 				t.Errorf("expected fast path for %s", text)
 			}
 			p.line = nil
-			advance, err := p.latin(text, style == "bold")
+			advance, err := p.latin(text, style)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if advance != widthOf(text, style)*1000/fontSize {
+			if advance != p.typography.width(text, style)*1000/fontSize {
 				t.Errorf("%s %q layout advance mismatch", style, text)
 			}
 			if os.Getenv("APOLLON_CHECK_PDF") != "1" {
@@ -237,6 +237,8 @@ func TestPDFLabelPositions(t *testing.T) {
 			file := "fonts/Inter-Regular.ttf"
 			if style == "bold" {
 				file = "fonts/Inter-Bold.ttf"
+			} else if style == "italic" {
+				file = "fonts/Inter-Italic.ttf"
 			}
 			// Compare with native HarfBuzz, independently of the generated Go tables.
 			data := pdfTool(t, "hb-shape", file, "--font-size=2048", "--no-glyph-names", "--output-format=json", "--", text)
@@ -264,7 +266,7 @@ func TestPDFLabelPositions(t *testing.T) {
 		}
 	}
 	for _, text := range []string{"(AB)", "11:10", "A -> B", "café", "Δ"} {
-		if simpleLabel(text) {
+		if simpleLabel(text, "normal") {
 			t.Errorf("expected contextual shaping for %q", text)
 		}
 	}
