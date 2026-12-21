@@ -58,3 +58,23 @@ func TestInterBeforeSuppliedFonts(t *testing.T) {
 		}
 	}
 }
+
+func TestInterSpacesNextToFallbackGlyphs(t *testing.T) {
+	fonts, err := LoadFonts("testdata/fonts/notoemoji.ttf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, style := range []string{"normal", "bold", "italic"} {
+		const icon = "👩🏽‍💻"
+		m := typography{fonts: fonts}
+		want := m.width(icon, style) + m.width(" Developer team", style)
+		if got := m.width(icon+" Developer team", style); got != want {
+			t.Errorf("%s width %g, want %g with an Inter space", style, got, want)
+		}
+		page := pdfPage{typography: typography{fonts: fonts}, fonts: make([]*pdfFont, len(fonts.sources))}
+		advance, err := page.shape(icon+" Developer team", style)
+		if err != nil || advance*fontSize/1000 != want {
+			t.Errorf("%s PDF advance %g, want %g (%v)", style, advance*fontSize/1000, want, err)
+		}
+	}
+}

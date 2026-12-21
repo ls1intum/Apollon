@@ -10,6 +10,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { join, resolve, basename } from "node:path"
+import { labelCases, migratedLabels, unicodeVariants } from "./label-cases.mjs"
 import { reviewCases } from "./review-cases.mjs"
 import { probes, structures } from "./diagrams.mjs"
 import { parseArgs } from "node:util"
@@ -41,7 +42,7 @@ function fixtures() {
   return inputs
 }
 
-function variants(original) {
+function variants(original, fonts) {
   const inputs = new Map()
   const variant = (name, base) => {
     assert(
@@ -145,33 +146,7 @@ function variants(original) {
     const m = variant("obstacle-" + i, "edge-obstacle-drag")
     m.nodes[2].position = { x: 330 + i * 10, y: 325 + 25 * i }
   }
-  const labels = [
-    "Ελληνικά Αθήνα",
-    "Москва Петербург",
-    "Cafe\u0301 Cre\u0300me",
-    "Привіт світе",
-    "مرحبا بالعالم",
-    "שלום עולם",
-    "東京の注文",
-    "हिन्दी परीक्षण",
-    "한글 주문",
-    "👩🏽‍💻 Developer",
-    "🇩🇪 Berlin",
-    "العربية 2026 UML",
-    "बैंक खाता",
-    "客户订单管理",
-    "Crème brûlée",
-    "สวัสดีค่ะ",
-    "👨‍👩‍👧‍👦 Family",
-    "Γειά σου κόσμε",
-    "Zürich → München",
-    "ＡＢＣ１２３",
-  ]
-  labels.forEach((name, i) => {
-    const n = variant("unicode-" + i, "single-class").nodes[0]
-    Object.assign(n.data, { name, attributes: [{ id: "field", name }] })
-    n.width = n.measured.width = 240
-  })
+  unicodeVariants(variant, fonts)
   let seed = 932
   const shift = () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
@@ -415,31 +390,23 @@ function validator() {
   }
 }
 
-// Run every case through the PDF path. Without fallback fonts these
-// particular Unicode fixtures must identify the unsupported code point.
-const missingGlyphs = new Set(
-  [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 19].map((i) => "unicode-" + i)
-)
-function checkPDF(binary, args, input, file, name, fonts) {
+// Exercise both the explicit missing-glyph error and the actual PDF.
+function checkPDF(binary, args, input, file, fallback, fonts) {
   const render = (extra = []) =>
     execFileSync(binary, [...args, "-format", "pdf", ...extra, input], {
       timeout: 20000,
       maxBuffer: 16000000,
       stdio: "pipe",
     })
-  if (missingGlyphs.has(name)) {
-    assert.throws(() => render(), /no PDF glyph for U\+[0-9A-F]+/)
-    if (!fonts.length) return false
-  }
+  if (fallback) assert.throws(() => render(), /no PDF glyph for U\+[0-9A-F]+/)
   const document = render(
-    missingGlyphs.has(name) ? fonts.flatMap((f) => ["-font", f]) : []
+    fallback ? [...fonts, fallback].flatMap((f) => ["-font", f]) : []
   )
   writeFileSync(file, document)
   execFileSync("qpdf", ["--check", file], { timeout: 10000 })
-  return true
 }
 
-async function compare({ model, actual, migrated }) {
+async function compare({ model, actual, migrated, fallback }) {
   const { ApollonEditor, importDiagram } = window.Editor
   // Old exports can store off-centre handle names on four-port interfaces.
   // React Flow will drop those edges before the routing pass. Supply the
@@ -499,8 +466,16 @@ async function compare({ model, actual, migrated }) {
       "px) scale(1)!important}"
     document.head.append(style)
   }
+  // "Inter" is the second family after the editor's own Apollon Inter.
+  // Limit each fixture face to one export so it cannot change another case.
+  let face
   let svg
   try {
+    if (fallback) {
+      face = new FontFace("Inter", "url(" + fallback + ")")
+      await face.load()
+      document.fonts.add(face)
+    }
     const result = await ApollonEditor.exportModelAsSvg(
       importDiagram(reference),
       { svgMode: "compat", embedFonts: false }
@@ -508,10 +483,21 @@ async function compare({ model, actual, migrated }) {
     svg = result.svg
   } finally {
     style.remove()
+    if (face) document.fonts.delete(face)
   }
   const docs = [svg, actual].map((s) =>
     new DOMParser().parseFromString(s, "image/svg+xml")
   )
+  for (const [i, doc] of docs.entries()) {
+    const error = doc.querySelector("parsererror")
+    if (error)
+      return (
+        (i === 0 ? "editor" : "native") +
+        " SVG is invalid XML: " +
+        error.textContent
+      )
+    if (doc.documentElement.localName !== "svg") return "missing SVG root"
+  }
   for (const attr of ["width", "height", "viewBox"]) {
     const [a, b] = docs.map((d) => d.documentElement.getAttribute(attr))
     if (a !== b) return attr + " " + a + " vs " + b
@@ -522,6 +508,16 @@ async function compare({ model, actual, migrated }) {
   }
   const pixels = await Promise.all(
     [svg, actual].map(async (s) => {
+      // Image documents cannot access the host page's font face set.
+      if (fallback)
+        s = s.replace(
+          /<svg[^>]*>/,
+          (start) =>
+            start +
+            "<style>@font-face{font-family:Inter;src:url(" +
+            fallback +
+            ")}</style>"
+        )
       const img = new Image()
       img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(s)
       await img.decode()
@@ -599,19 +595,38 @@ try {
     },
   })
   assert(
-    ["regression", "structures", "artemis", "review", "all"].includes(suite)
+    ["regression", "structures", "artemis", "review", "labels", "all"].includes(
+      suite
+    )
   )
   if (suite === "artemis")
     assert(artemis, "--suite artemis requires --artemis <checkout>")
   const groups = new Map()
   const { types, validate } = validator()
+  const fallbacks = new Map()
+  if (["all", "regression", "labels"].includes(suite)) {
+    groups.set("labels", labelCases(fixtures(), validate, fallbacks))
+    if (artemis) {
+      const fixture = join(
+        artemis,
+        "src/test/javascript/spec/helpers/sample/modeling/test-models/class-diagram.json"
+      )
+      groups.set(
+        "migrated-labels",
+        await migratedLabels(
+          page,
+          JSON.parse(readFileSync(fixture, "utf8")),
+          validate
+        )
+      )
+    }
+  }
   if (["all", "regression", "review"].includes(suite)) {
     const original = fixtures()
     groups.set("review", reviewCases(original, validate))
     if (suite !== "review") {
-      const derived = variants(original)
+      const derived = variants(original, fallbacks)
       assert.equal(derived.size, 335)
-      for (const name of missingGlyphs) assert(derived.has(name), name)
       groups.set("fixtures", original)
       groups.set("variants", derived)
       groups.set("regression", regressionCases(original))
@@ -633,18 +648,27 @@ try {
     for (const [name, model] of cases) {
       writeFileSync(input, JSON.stringify(model))
       try {
-        const actual = execFileSync(binary, [...args, input], {
+        const family = fallbacks.get(name)
+        const fallback = family && join(root, "testdata/fonts", family + ".ttf")
+        const svgArgs = fallback
+          ? [...args, "-font", fallback, "-strict-glyphs"]
+          : args
+        const actual = execFileSync(binary, [...svgArgs, input], {
           encoding: "utf8",
           timeout: 20000,
         })
         const mismatch = await page.evaluate(compare, {
           model,
           actual,
-          migrated: group === "artemis",
+          migrated: group === "artemis" || group === "migrated-labels",
+          fallback:
+            fallback &&
+            "data:font/ttf;base64," + readFileSync(fallback).toString("base64"),
         })
         if (pdf) {
-          if (checkPDF(binary, args, input, file, name, font)) pdfs++
-          else expectedErrors++
+          checkPDF(binary, args, input, file, fallback, font)
+          pdfs++
+          if (fallback) expectedErrors++
         }
         if (mismatch) throw Error(mismatch)
       } catch (e) {
@@ -670,9 +694,9 @@ try {
     else if (pdf) {
       assert.equal(
         expectedErrors,
-        group === "variants" && !font.length ? missingGlyphs.size : 0
+        Array.from(cases.keys()).filter((name) => fallbacks.has(name)).length
       )
-      assert.equal(pdfs + expectedErrors, cases.size)
+      assert.equal(pdfs, cases.size)
     }
   }
 } finally {

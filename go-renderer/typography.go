@@ -9,6 +9,7 @@ import (
 	"iter"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -242,12 +243,46 @@ func (m *typography) shapeRuns(text []rune, start, end int, ink bool) iter.Seq[s
 		if ink {
 			shape = m.shaper.Shape
 		}
+		space := m.ResolveFace(' ')
 		for _, run := range m.split.Split(input, m) {
-			if !yield(shape(run)) {
-				return
+			if run.Face == space {
+				if !yield(shape(run)) {
+					return
+				}
+				continue
+			}
+			for _, part := range splitFallbackSpaces(run, space) {
+				if !yield(shape(part)) {
+					return
+				}
 			}
 		}
 	}
+}
+
+// The segmenter lets a fallback face absorb adjacent spaces. A space in
+// an emoji font can be as wide as the emoji. Match the SVG font stack by
+// keeping ordinary spaces in Inter, preserving the visual order of RTL runs.
+func splitFallbackSpaces(run shaping.Input, space *ot.Face) []shaping.Input {
+	var parts []shaping.Input
+	for start := run.RunStart; start < run.RunEnd; {
+		blank := run.Text[start] == ' '
+		end := start + 1
+		for end < run.RunEnd && (run.Text[end] == ' ') == blank {
+			end++
+		}
+		part := run
+		part.RunStart, part.RunEnd = start, end
+		if blank {
+			part.Face = space
+		}
+		parts = append(parts, part)
+		start = end
+	}
+	if run.Direction == di.DirectionRTL {
+		slices.Reverse(parts)
+	}
+	return parts
 }
 
 // centeredBounds returns the horizontal SVG text box relative to its anchor.

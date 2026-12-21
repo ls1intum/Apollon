@@ -52,6 +52,7 @@ jobs:
         working-directory: go-renderer
         run: |
           go -C tools/layoutgen run . -check
+          go -C tools/layoutgen test -tags=integration -count=1 -run '^TestGeneratedStrokes$' .
 
   quality:
     runs-on: ubuntu-latest

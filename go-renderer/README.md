@@ -45,26 +45,23 @@ The process shares immutable font data. Each PDF embeds only the glyphs it uses.
 
 SVG and PDF share a fast path for simple ASCII identifiers and member declarations. For other labels, including accented pairs such as `ÄV`, the renderer normalizes text for measurement, resolves bidirectional runs and shapes glyphs with go-text's HarfBuzz implementation. Wrapping and truncation use Unicode line and grapheme boundaries. The SVG retains text so it remains selectable.
 
-Use `diagram.LoadFonts` or repeat `-font` for Inter and each required script fallback in preference order. TTF, OTF and TTC files are supported. For example, to check a model with Greek or Cyrillic labels, run
+Both formats always prefer the four bundled Inter faces. `diagram.LoadFonts` and repeated `-font` arguments add fallbacks after Inter, in preference order. TTF, OTF and TTC files are supported for layout. For example, to check a model with Japanese labels, supply a font covering those characters.
 
 ```sh
-fonts=../standalone/server/assets/fonts
-go run ./cmd/render -strict-glyphs \
-  -font "$fonts/Inter-Regular.ttf" -font "$fonts/Inter-Bold.ttf" \
-  -font "$fonts/Inter-Italic.ttf" ../standalone/webapp/tests/fixtures/class-diagram.json > /tmp/class.svg
+go run ./cmd/render -strict-glyphs -font /path/to/NotoSansJP-Regular.ttf model.json > /tmp/model.svg
 ```
 
-Without explicit font files, layout uses the bundled Inter faces. Missing graphemes get an estimated width of one em. Use `-strict-glyphs` to fail on missing coverage. Fonts are external, as with `embedFonts=false`. The viewer needs matching fonts for consistent glyphs and line lengths. Coverage alone cannot guarantee identical shaping across platforms.
+Missing graphemes get an estimated width of one em. Use `-strict-glyphs` to fail on missing coverage. Fonts are external, as with `embedFonts=false`. The viewer needs matching fonts for consistent glyphs and line lengths. Coverage alone cannot guarantee identical shaping across platforms.
 
 Chromium on Linux can round the painted edges of glyphs outwards, affecting underlines and the exported viewBox. When targeting Linux Chromium with fractional advances (`--font-render-hinting=none`), use `-pixel-aligned-ink` or `Options.PixelAlignedInk`. The browser check selects these settings on Linux. Default platform hinting can give different measurements.
 
 ## Routing and validation
 
-The router handles distributed slots, pinned anchors, obstacle avoidance, manually placed bends, line jumps and self-loops. It follows the editor's choice of paths even when an opposite-side self-loop crosses its own node. When moved pins invalidate a saved bend, Go shifts the affected lane or inserts a detour to keep both terminal legs pointing outwards. Paths can differ from the editor when it doubles back over the same line, for example after a target moves behind its source or when aligned pins face the same direction. A blocked preferred turn triggers a search for a detour with the same pins. For an enclosed endpoint with no route, the editor's last resort can cross a wall between aligned, facing ports. Reaching a search limit returns an error. [notation.go](notation.go) lists the supported node and edge types.
+The router handles distributed slots, pinned anchors, obstacle avoidance, manually placed bends, line jumps and self-loops. It follows the editor's choice of paths even when an opposite-side self-loop crosses its own node. When moved pins invalidate a saved bend, Go shifts the affected lane or inserts a detour to keep both terminal legs pointing outwards. Paths can differ from the editor when it doubles back over the same line, for example after a target moves behind its source or when aligned pins face the same direction. A blocked preferred turn triggers a search for a detour with the same pins. For an enclosed endpoint with no route, the editor's last resort can cross a wall between aligned, facing ports. Reaching a search limit returns an error. See [notation.go](notation.go) for node membership and [edge_registry.go](edge_registry.go) for relationship types, label rules, markers and line styles.
 
 Artemis can pass the result of the editor’s `importDiagram` to the renderer. The native API still requires v4. Migrated connectors retain their old endpoints even with `isManuallyLayouted: false`. Go projects those bends onto the current handles, accepts `objectName` in communication diagrams and resolves component children relative to their parent.
 
-The compatibility target is the editor’s v4 export. Legacy `bpmnswimlane` records owned by a pool add no separate drawing. A connector to such a record is rejected. Communication messages need a `text` field. Older entries with only `name` have no visible caption in either renderer.
+The compatibility target is the editor’s v4 export. Legacy `bpmnswimlane` records owned by a pool add no separate drawing. A connector to such a record is rejected. Communication messages need a `text` field. Older entries with only `name` have no visible caption in either renderer. Named class links retain the path and endpoint labels while ignoring the imported caption. SFC conditions accept legacy text and the editor's JSON format for the condition name, bar and negation.
 
 From this directory, run the Go tests and check the generated metrics. Regeneration and the drift check require `hb-shape` from HarfBuzz (`libharfbuzz-bin` on Ubuntu).
 
@@ -74,6 +71,7 @@ go vet ./...
 go test -run '^$' -bench 'Benchmark(Render|PDF)' -benchmem
 go -C tools/layoutgen test ./...
 go -C tools/layoutgen run . -check
+go -C tools/layoutgen test -tags=integration -count=1 -run '^TestGeneratedStrokes$' .
 ```
 
 To check every fixture with independent PDF tools, install Poppler, qpdf and HarfBuzz. The optional Devanagari test verifies that copying text recovers the original clusters.
@@ -84,9 +82,9 @@ APOLLON_DEVANAGARI_FONT=/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regula
 go test -count=1 -race ./...
 ```
 
-The registry tests compare TypeScript records with the v4 schema and require fixtures for each diagram, node and connector. PDF tests check font identity, text extraction, page size, rounded geometry, rasterization, unsupported glyphs and concurrent rendering. Benchmarks include layout, conversion, subsetting and PDF serialization for each request. They exclude process startup and network overhead.
+The registry tests compare TypeScript records with the v4 schema and require fixtures for each diagram, node and connector. PDF tests check font identity, text extraction, page size, rounded geometry, rasterization, unsupported glyphs and concurrent rendering. For SFC conditions the tests also check extracted text and look for the negation line in the rasterized PDF. Benchmarks include layout, conversion, subsetting and PDF serialization for each request. They exclude process startup and network overhead.
 
-After an intentional change to the editor's model identifiers, palette, geometry, routing constants, [parent node types](../library/lib/utils/geometry/nodeGeometry.ts), handle definitions or Inter fonts, run `go generate .` and review [layout_gen.go](layout_gen.go). The generator reads the TypeScript sources and font files directly. The routing and drawing algorithms are maintained in Go.
+After an intentional change to the editor's model identifiers, palette, geometry, routing constants, [parent node types](../library/lib/utils/geometry/nodeGeometry.ts), handle definitions or Inter fonts, run `go generate .` and review [layout_gen.go](layout_gen.go). The generator reads the TypeScript sources and font files directly. The integration test edits stroke constants in a temporary copy, regenerates the data and inspects the resulting SVG geometry. The routing and drawing algorithms are maintained in Go.
 
 The browser comparison in CI uses the monorepo's JavaScript development dependencies. From the repository root, run
 
@@ -97,15 +95,17 @@ pnpm --filter @tumaet/webapp exec node node_modules/@playwright/test/cli.js inst
 node go-renderer/tools/check-browser.mjs --pdf --artemis ../Artemis
 ```
 
-Use the [Artemis revision pinned by CI](../.github/workflows/go-renderer.yml) for the 60 cross-repository examples. The runner reads JSON from that checkout and executes the migration in Apollon. Omit `--artemis` to run the local corpus alone. Omit `--pdf` to skip PDF checks. With `--pdf`, CI runs qpdf on 1,959 exports and checks that 13 Unicode cases report the missing glyph. To also convert those 13 cases, repeat `--font <path>` with suitable fallback fonts. Use `--suite review` for just the 14 regressions covering pinned routes, enclosures, member colors and kerning.
+Use the [Artemis revision pinned by CI](../.github/workflows/go-renderer.yml) for the 60 cross-repository examples. The runner reads JSON from that checkout and executes the migration in Apollon. Omit `--artemis` to run the local corpus alone. Omit `--pdf` to skip PDF checks. With `--pdf`, CI runs qpdf on all 2,180 exports. For 30 cases it first verifies the missing-glyph error with Inter alone, then renders with a [test font](testdata/fonts). Repeat `--font <path>` to try additional PDF fallbacks before the test font.
 
-| CI suite             | SVG comparisons | Inputs                                                                                                                                                      |
-| -------------------- | --------------: | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--suite regression` |             672 | 14 review cases, 125 fixtures, 335 variants, 130 position and label probes, eight Apollon examples, four v4 Artemis examples and 56 migrated Artemis inputs |
-| `--suite structures` |           1,300 | 100 distinct trees per diagram type, with five to fourteen nodes each                                                                                       |
+Use `--suite review` for 14 regressions covering pinned routes, enclosures, member colors and kerning. Use `--suite labels` for 206 cases covering wrapping, attribute styles, Unicode, relationship captions and SFC conditions. With `--artemis`, this suite includes two more cases that compare a migrated class relationship with and without a name.
+
+| CI suite             | SVG comparisons | Inputs                                                                                                                                                                       |
+| -------------------- | --------------: | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--suite regression` |             880 | 208 label cases, 14 review cases, 125 fixtures, 335 variants, 130 position and label probes, eight Apollon examples, four v4 Artemis examples and 56 migrated Artemis inputs |
+| `--suite structures` |           1,300 | 100 distinct trees per diagram type, with five to fourteen nodes each                                                                                                        |
 
 The [generator](tools/diagrams.mjs) validates the new trees against the v4 schema. It reconstructs adjacency from the emitted diagram, sorts child signatures recursively and chooses the least signature across all possible roots. Changing IDs, orientation, labels, node types, geometry or style cannot inflate the count. The generator focuses on trees. The regression suite also exercises loops, crossings, containers and manual bends.
 
-The check exports each model through the live editor in Chromium and the Go CLI. It compares dimensions, viewBox, every connector path by ID and every rasterized pixel in the same browser. Inputs include the webapp fixtures, [additional models](testdata/models) and deterministic variants covering Unicode, colors, labels, obstacles, shifted nodes and all 16 self-loop side pairs. A missing connector fails the check even if both exports omitted it.
+The check exports each model through the live editor in Chromium and the Go CLI. It requires well-formed SVG from both implementations and compares dimensions, viewBox, every connector path by ID and every rasterized pixel in the same browser. Inputs include the webapp fixtures, [additional models](testdata/models) and deterministic variants covering Unicode, colors, labels, obstacles, shifted nodes and all 16 self-loop side pairs. A missing connector fails the check even if both exports omitted it.
 
 The deployment fixture includes a legacy off-center handle on a four-port interface. The browser comparison uses the equivalent cardinal handle on the reference side to keep React Flow from discarding that edge. For fractional Artemis layouts the harness centers the browser viewport on a whole pixel at unit zoom. This prevents a race between initial fit and node measurement from changing half-pixel handle coordinates. Go receives the unmodified v4 model. The pixel comparison covers SVG. PDF rasterization can vary with font hinting and anti-aliasing in different viewers.
