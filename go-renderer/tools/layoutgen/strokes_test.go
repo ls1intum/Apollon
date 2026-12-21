@@ -17,18 +17,19 @@ import (
 
 // Exercise the real generator and renderer together. A drift check alone can't
 // detect consumers that still paint with the old literal after regeneration.
-func TestGeneratedStrokes(t *testing.T) {
+func copyCheckout(t *testing.T) string {
+	t.Helper()
 	root := t.TempDir()
 	for _, dir := range []string{"library/lib", "standalone/server/assets/fonts", "go-renderer"} {
 		if err := os.CopyFS(filepath.Join(root, dir), os.DirFS("../../../"+dir)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	file := filepath.Join(root, "library/lib/constants.ts")
-	source, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
+	return root
+}
+
+func buildRenderer(t *testing.T, root string) func(*testing.T, string) []byte {
+	t.Helper()
 	run := func(t *testing.T, name string, args ...string) []byte {
 		t.Helper()
 		cmd := exec.Command(name, args...)
@@ -38,6 +39,26 @@ func TestGeneratedStrokes(t *testing.T) {
 			t.Fatalf("%s: %v\n%s", cmd, err, out)
 		}
 		return out
+	}
+	run(t, "go", "generate", ".")
+	render := filepath.Join(root, "render")
+	run(t, "go", "build", "-o", render, "./cmd/render")
+	return func(t *testing.T, raw string) []byte {
+		t.Helper()
+		model := filepath.Join(root, "model.json")
+		if err := os.WriteFile(model, []byte(raw), 0644); err != nil {
+			t.Fatal(err)
+		}
+		return run(t, render, model)
+	}
+}
+
+func TestGeneratedStrokes(t *testing.T) {
+	root := copyCheckout(t)
+	file := filepath.Join(root, "library/lib/constants.ts")
+	source, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
 	}
 	for _, width := range []float64{2, 4, 3.5} {
 		// Keep edge, marker and icon widths distinct to catch swapped tokens.
@@ -52,16 +73,10 @@ func TestGeneratedStrokes(t *testing.T) {
 		if err := os.WriteFile(file, data, 0644); err != nil {
 			t.Fatal(err)
 		}
-		run(t, "go", "generate", ".")
-		render := filepath.Join(root, "render")
-		run(t, "go", "build", "-o", render, "./cmd/render")
+		render := buildRenderer(t, root)
 		geometry := func(t *testing.T, raw string) ([]float64, [][4]float64) {
 			t.Helper()
-			model := filepath.Join(root, "model.json")
-			if err := os.WriteFile(model, []byte(raw), 0644); err != nil {
-				t.Fatal(err)
-			}
-			return readGeometry(t, run(t, render, model))
+			return readGeometry(t, render(t, raw))
 		}
 		t.Run(fmt.Sprintf("%g/socket", width), func(t *testing.T) {
 			widths, _ := geometry(t, `{"version":"4.2.0","type":"ComponentDiagram","nodes":[

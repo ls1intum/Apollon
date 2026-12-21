@@ -7,19 +7,6 @@ import (
 	"strings"
 )
 
-// These labels use the same baseline correction as compat-mode SVG exports.
-func (out *drawing) text(value string, x, y, size float64, weight, align, ink string) {
-	if value == "" {
-		return
-	}
-	style := "normal"
-	if weight == "bold" || weight == "600" || weight == "700" {
-		style = "bold"
-	}
-	out.textBounds(value, x, y, size, align, style, 0)
-	fmt.Fprintf(out, `<text x="%g" y="%g" font-size="%gpx" font-weight="%s" text-anchor="%s" fill="%s" %s>%s</text>`, x, y+.35*size, size, weight, align, ink, font, esc(value))
-}
-
 // Derive occupied sides from the solved path, since the stored handles can
 // disagree with the actual attachments. Socket edges stop before the circle.
 func resolveInterfaces(d diagram, boxes map[string]box, routes []route) {
@@ -99,80 +86,95 @@ func drawComponent(out *drawing, c node, b box, stroke, fill, ink string) {
 		case "top":
 			y = -(padding + nameLineHeight) / 2.0
 		case "left":
-			x, y, align = -5, h/2, "end"
+			x, y, align = -padding/2.0, h/2, "end"
 		case "right":
-			x, y, align = w+5, h/2, "start"
+			x, y, align = w+padding/2.0, h/2, "start"
 		case "bottom-right":
-			x, align = w+5, "start"
+			x, align = w+padding/2.0, "start"
 		}
-		out.text(d.Name, x, y, 16, "bold", align, ink)
+		out.text(d.Name, x, y, fontSize, "bold", align, ink)
 		return
 	}
-	name := d.Name
-	stereotype := "component"
-	show := d.IsComponentHeaderShown
-	reserve := 20.
-	topAligned := false
 	if c.Type == nodeDeploymentNode {
 		fmt.Fprintf(out, `<g stroke="%s" stroke-width="%g" fill="%s"><path d="M 0 8 l 8 -8 H %g l -8 8 Z"/><path d="M %g 0 V %g l -8 8 V 8 Z"/><rect y="8" width="%g" height="%g"/></g>`, stroke, nodeStroke, fill, w, w, h-8, w-8, h-8)
-		topAligned = true
-		stereotype = d.Stereotype
-		show = show && stereotype != ""
-		reserve = 24
 	} else {
 		fmt.Fprintf(out, `<rect stroke="%s" stroke-width="%g" fill="%s" width="%g" height="%g"/>`, stroke, nodeStroke, fill, w, h)
 		if c.Type == nodeDeploymentArtifact {
 			fmt.Fprintf(out, `<g transform="translate(%g,7)" stroke="%s" stroke-width="%g" stroke-miterlimit="10"><path d="M 0 0 L 13 0 L 19.2 7.25 L 19.2 24 L 0 24 L 0 0 Z" fill="%s"/><path d="M 13 0 L 13 7.25 L 19.2 7.25" fill="none"/></g>`, w-25, stroke, iconStroke, fill)
-			show = false
-			reserve = 60
 		} else {
 			iconFill := "none"
 			if c.Type == nodeDeploymentComponent {
 				iconFill = fill
 			}
 			fmt.Fprintf(out, `<g transform="translate(%g,8)" stroke="%s" stroke-width="%g" stroke-miterlimit="10"><path d="M 4.8 0 L 24 0 L 24 24 L 4.8 24 L 4.8 19.2 L 0 19.2 L 0 14.4 L 4.8 14.4 L 4.8 9.6 L 0 9.6 L 0 4.8 L 4.8 4.8 Z" fill="%s"/><path d="M 4.8 4.8 L 9.6 4.8 L 9.6 9.6 L 4.8 9.6 M 4.8 14.4 L 9.6 14.4 L 9.6 19.2 L 4.8 19.2" fill="none"/></g>`, w-32, stroke, iconStroke, iconFill)
-			if c.Type == nodeComponentSubsystem {
-				topAligned = true
-				show = d.IsComponentSubsystemHeaderShown
-				stereotype = "subsystem"
+		}
+	}
+	label := c.componentLabel(b)
+	x := w / 2
+	if label.stereotype != "" {
+		out.text("«"+label.stereotype+"»", x, label.stereotypeY, .8*fontSize, "bold", "middle", ink)
+	}
+	label.name.draw(out, x, label.firstY, ink, topLabel)
+	if label.underline {
+		out.underlineName(label.name, x, label.firstY, ink)
+	}
+}
+
+// Mirror StereotypeAndName.tsx. The name budget, first row and optional
+// stereotype belong to the same layout, independent of how the icon paints.
+type componentLabel struct {
+	name                labelLayout
+	firstY, stereotypeY float64
+	stereotype          string
+	underline           bool
+}
+
+func (c node) componentLabel(b box) componentLabel {
+	const (
+		deploymentSideReserve     = 24
+		artifactSideReserve       = 60
+		topAnchorY                = 30
+		plainVerticalReserve      = 16
+		stereotypeVerticalReserve = 8
+	)
+	d := c.Data
+	var label componentLabel
+	switch c.Type {
+	case nodeDeploymentArtifact:
+		// The first row stays beside the document icon even on resize.
+		label.name = c.metrics.rectLabel(d.Name, b.w-artifactSideReserve, b.h-plainVerticalReserve, "bold")
+		label.firstY = 25
+	case nodeDeploymentNode, nodeComponentSubsystem:
+		sideReserve := float64(subsystemSideReserve)
+		if c.Type == nodeDeploymentNode {
+			sideReserve = deploymentSideReserve
+			label.underline = true
+			if d.IsComponentHeaderShown {
+				label.stereotype = d.Stereotype
 			}
+		} else if d.IsComponentSubsystemHeaderShown {
+			label.stereotype = "subsystem"
 		}
-	}
-	budget := h - 16
-	if show {
-		budget -= stereotypeLineHeight + stereotypeNameGap
-	}
-	if topAligned {
-		budget = h - 30 - nameLineHeight
-	}
-	label := c.metrics.rectLabel(name, w-reserve, budget, "bold")
-	y := h/2 - float64(len(label.lines)-1)*nameLineHeight/2
-	if c.Type == nodeDeploymentArtifact {
-		// DeploymentArtifactSVG anchors the first line beside the icon
-		// even when the artifact has been resized.
-		y = 25
-	} else if topAligned {
-		y = 30
-	}
-	if show {
-		if topAligned {
-			y += 11
-		} else {
-			y += (stereotypeLineHeight + stereotypeNameGap) / 2.0
+		label.name = c.metrics.rectLabel(d.Name, b.w-sideReserve, b.h-topAnchorY-nameLineHeight, "bold")
+		label.firstY = topAnchorY
+		if label.stereotype != "" {
+			label.stereotypeY = topAnchorY - stereotypeLineHeight/2.0
+			label.firstY += stereotypeLineHeight - stereotypeNameGap
 		}
-		sy := y - 21
-		if topAligned {
-			sy = y - 18.5
+	default: // Component and deployment component center the group as a whole.
+		height := b.h - plainVerticalReserve
+		var header float64
+		if d.IsComponentHeaderShown {
+			label.stereotype = "component"
+			header = stereotypeLineHeight + stereotypeNameGap
+			height = b.h - header - stereotypeVerticalReserve
 		}
-		out.text("«"+stereotype+"»", w/2, sy, 12.8, "bold", "middle", ink)
+		label.name = c.metrics.rectLabel(d.Name, b.w-2*padding, height, "bold")
+		groupTop := (b.h - header - float64(len(label.name.lines)*nameLineHeight)) / 2
+		label.stereotypeY = groupTop + stereotypeLineHeight/2.0
+		label.firstY = groupTop + header + nameLineHeight/2.0
 	}
-	label.draw(out, w/2, y, ink, topLabel)
-	if c.Type == nodeDeploymentNode {
-		for i, row := range label.lines {
-			ly := y + 9.6 + float64(i*nameLineHeight)
-			fmt.Fprintf(out, `<line x1="%g" x2="%g" y1="%g" y2="%g" stroke="%s" stroke-width="1.2"/>`, w/2+row.left, w/2+row.right, ly, ly, ink)
-		}
-	}
+	return label
 }
 
 func socket(kind string) bool {

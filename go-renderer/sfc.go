@@ -25,11 +25,11 @@ func drawSFC(out *drawing, c node, b box, stroke, fill, ink string) {
 	case nodeSfcTransitionBranch:
 		fmt.Fprintf(out, `<circle cx="%g" cy="%g" r="%g" fill="%s" stroke="%s" stroke-width="%g"/>`, w/2, h/2, w/2, paint(d.FillColor, stroke), stroke, nodeStroke)
 		if d.ShowHint {
-			out.text(d.Name, w/2, h+15, 16, "400", "middle", ink)
+			out.text(d.Name, w/2, h+15, fontSize, "400", "middle", ink)
 		}
 	case nodeSfcJump:
 		fmt.Fprintf(out, `<polyline points="8,6 8,26 28,16 8,6" fill="%s" stroke="%s" stroke-width="%g" stroke-linejoin="miter"/>`, fill, stroke, nodeStroke)
-		out.text(d.Name, 36, h/2, 16, "600", "start", ink)
+		out.text(d.Name, 36, h/2, fontSize, "600", "start", ink)
 	}
 }
 

@@ -32,7 +32,7 @@ type svgElement struct {
 func (p *pdfPage) convert(svg []byte) error {
 	lexer := xml.NewLexer(tokenize.NewInputBytes(svg))
 	stack := make([]svgElement, 1, 16)
-	stack[0].svgStyle = svgStyle{fill: "#000", stroke: "none", size: 16, weight: 1, miter: 4}
+	stack[0].svgStyle = svgStyle{fill: "#000", stroke: "none", size: fontSize, weight: 1, miter: 4}
 	var e svgElement
 	for {
 		token, data := lexer.Next()

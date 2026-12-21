@@ -67,9 +67,42 @@ func (out *drawing) includeTextBox(x, y, left, right, size, angle float64) {
 // The editor measures underlines after the outer SVG has a viewport.
 // Defer only these lines so the viewBox is known without a second layout.
 type underline struct {
-	at        int
-	x, y      float64
-	text, ink string
+	at    int
+	x, y  float64
+	label labelLayout
+	ink   string
+}
+
+// exportUtils replaces a decorated <text> with a single line at the bottom
+// of its getBBox(), spanning the combined ink of all positioned tspans.
+func (out *drawing) underlineName(label labelLayout, x, firstY float64, ink string) {
+	last := len(label.lines) - 1
+	for last >= 0 && svgText(label.lines[last].text) == "" {
+		last--
+	}
+	if last < 0 {
+		return
+	}
+	baseline := firstY + float64(last*nameLineHeight) + nameBaselineShift
+	out.underlines = append(out.underlines, underline{out.Len(), x, baseline + math.Round(interDescentEm*fontSize), label, ink})
+}
+
+func (line underline) bounds(m *typography, size float64) (float64, float64) {
+	label := line.label
+	if size != fontSize {
+		// A fractional viewport changes the measured font size, but does
+		// not reflow the spans already laid out by the editor.
+		rows := make([]string, len(label.lines))
+		for i, row := range label.lines {
+			rows[i] = row.text
+		}
+		label = m.measureLabelAt(rows, label.weight, size)
+	}
+	var left, right float64
+	for _, row := range label.lines {
+		left, right = min(left, row.left), max(right, row.right)
+	}
+	return left, right
 }
 
 func (out *drawing) writeBody(dst *bytes.Buffer, w, h float64) {
@@ -85,7 +118,7 @@ func (out *drawing) writeBody(dst *bytes.Buffer, w, h float64) {
 	for _, line := range out.underlines {
 		dst.Write(out.Bytes()[from:line.at])
 		from = line.at
-		left, right := out.metrics.boundsAt(line.text, "bold", size)
+		left, right := line.bounds(out.metrics, size)
 		fmt.Fprintf(dst, `<line x1="%g" x2="%g" y1="%g" y2="%g" stroke="%s" stroke-width="1.2"/>`, line.x+left/scale, line.x+right/scale, line.y, line.y, line.ink)
 	}
 	dst.Write(out.Bytes()[from:])

@@ -113,7 +113,7 @@ func endLabels(out *drawing, p, next point, role, multiplicity, ink string) {
 			}
 		}
 		out.snapText = true
-		out.textBounds(s, x, y-5.6, fontSize, align, "normal", 0)
+		out.textBounds(s, x, y-nameBaselineShift, fontSize, align, "normal", 0)
 		out.snapText = false
 		fmt.Fprintf(out, `<text x="%g" y="%g" text-anchor="%s" font-size="%dpx" fill="%s" font-weight="400" %s>%s</text>`, x, y, align, fontSize, ink, font, esc(s))
 	}

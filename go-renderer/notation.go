@@ -107,30 +107,22 @@ var tokenCenters = [][]point{
 }
 
 func drawPetri(out *drawing, c node, b box, stroke, fill, ink string) {
-	text := func(x, y float64, value, weight string) {
-		style := "bold"
-		if weight == "400" {
-			style = "normal"
-		}
-		out.textBounds(value, x, y, fontSize, "middle", style, 0)
-		fmt.Fprintf(out, `<text x="%g" y="%g" fill="%s" text-anchor="middle" font-weight="%s" %s font-size="16px">%s</text>`, x, y+5.6, ink, weight, font, esc(value))
-	}
 	place := c.Type == nodePetriNetPlace
 	if place {
 		fmt.Fprintf(out, `<circle cx="%g" cy="%g" r="%g" fill="%s" stroke="%s" stroke-width="%g"/>`, b.w/2, b.h/2, b.w/2, fill, stroke, nodeStroke)
 		if capacity := c.capacity(); capacity != "" {
-			text(b.w+8, -8, capacity, "400")
+			out.text(capacity, b.w+8, -8, fontSize, "400", "middle", ink)
 		}
 	} else {
 		fmt.Fprintf(out, `<rect width="%g" height="%g" fill="%s" stroke="%s" stroke-width="%g"/>`, b.w, b.h, fill, stroke, nodeStroke)
 	}
-	text(b.w/2, b.h+attributeHeight/2, c.Data.Name, "600")
+	out.text(c.Data.Name, b.w/2, b.h+attributeHeight/2, fontSize, "600", "middle", ink)
 	if !place {
 		return
 	}
 	n := c.Data.Tokens
 	if n >= len(tokenCenters) {
-		text(b.w/2, b.h/2, strconv.Itoa(n), "bold")
+		out.text(strconv.Itoa(n), b.w/2, b.h/2, fontSize, "bold", "middle", ink)
 		return
 	}
 	for _, p := range tokenCenters[n] {

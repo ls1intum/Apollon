@@ -221,16 +221,21 @@ func drawClass(out *drawing, c node, b box, stroke, fill, ink string) {
 	const inset = nodeStroke / 2
 	fmt.Fprintf(out, `<g data-apollon-element-id="%s"><rect stroke="%s" fill="#ffffff" stroke-width="%g" x="0" y="0" width="%g" height="%g"/><rect x="%g" y="%g" width="%g" height="%g" fill="%s"/>`, esc(c.ID), stroke, nodeStroke, b.w, b.h, inset, inset, b.w-nodeStroke, head-inset, fill)
 	fmt.Fprintf(out, `<text x="%g" y="%g" fill="%s" text-anchor="middle" font-weight="bold" %s font-size="%dpx">`, b.w/2, head/2, ink, font, fontSize)
-	y := head/2 + 5.6
+	y := head / 2
 	if st := c.Data.Stereotype; st != "" {
-		out.textBounds("«"+st+"»", b.w/2, 16, 13.6, "middle", "bold", 0)
-		fmt.Fprintf(out, `<tspan x="%g" font-size="13.6px" y="20.76">«%s»</tspan>`, b.w/2, esc(st))
-		y = 39.6
+		const size = .85 * fontSize // HeaderSection uses a relative font size of 85%.
+		sy := y - classStereotypeHalfGap
+		out.textBounds("«"+st+"»", b.w/2, sy, size, "middle", "bold", 0)
+		fmt.Fprintf(out, `<tspan x="%g" font-size="%gpx" y="%g">«%s»</tspan>`, b.w/2, size, sy+centralBaselineShiftEm*size, esc(st))
+		y += classStereotypeHalfGap
 	}
-	out.textBounds(c.Data.Name, b.w/2, y-5.6, fontSize, "middle", "bold", 0)
-	fmt.Fprintf(out, `<tspan x="%g" font-style="%s" y="%g">%s</tspan></text>`, b.w/2, face(c.Data.IsAbstract), y, esc(c.Data.Name))
+	fmt.Fprintf(out, `<tspan x="%g" font-style="%s" y="%g">%s</tspan></text>`, b.w/2, face(c.Data.IsAbstract), y+nameBaselineShift, esc(c.Data.Name))
 	if c.Type != nodeClass && c.Data.Name != "" {
-		out.underlines = append(out.underlines, underline{out.Len(), b.w / 2, y + 4, c.Data.Name, ink})
+		name := c.metrics.measureLabel([]string{c.Data.Name}, "bold")
+		out.includeTextBox(b.w/2, y, name.lines[0].left, name.lines[0].right, fontSize, 0)
+		out.underlineName(name, b.w/2, y, ink)
+	} else {
+		out.textBounds(c.Data.Name, b.w/2, y, fontSize, "middle", "bold", 0)
 	}
 	out.WriteString("</g>")
 	for k, rows := range [][]member{c.Data.Attributes, c.Data.Methods} {
@@ -242,7 +247,7 @@ func drawClass(out *drawing, c node, b box, stroke, fill, ink string) {
 		for i, m := range rows {
 			out.textBounds(m.Name, padding, head+float64(h*i)+float64(h)/2, fontSize, "start", face(m.IsAbstract), 0)
 			fmt.Fprintf(out, `<g data-apollon-element-id="%s"><rect x="%g" y="%g" width="%g" height="%g" fill="%s"/>`, esc(m.ID), inset, float64(h*i)+inset, b.w-nodeStroke, float64(h)-nodeStroke, paint(m.FillColor, "#ffffff"))
-			fmt.Fprintf(out, `<text x="%d" y="%g" fill="%s" text-anchor="start" font-weight="400" %s font-style="%s" font-size="%dpx">%s</text></g>`, padding, float64(h*i)+float64(h)/2+5.6, paint(m.TextColor, "#000000"), font, face(m.IsAbstract), fontSize, esc(m.Name))
+			fmt.Fprintf(out, `<text x="%d" y="%g" fill="%s" text-anchor="start" font-weight="400" %s font-style="%s" font-size="%dpx">%s</text></g>`, padding, float64(h*i)+float64(h)/2+nameBaselineShift, paint(m.TextColor, "#000000"), font, face(m.IsAbstract), fontSize, esc(m.Name))
 		}
 		out.WriteString("</g>")
 		head += float64(h * len(rows))

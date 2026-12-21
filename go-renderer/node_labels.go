@@ -5,6 +5,18 @@ import (
 	"strings"
 )
 
+// exportUtils resolves dominant-baseline="central" after font-size inheritance.
+const nameBaselineShift = centralBaselineShiftEm * fontSize
+
+// These labels use the same baseline correction as compat-mode SVG exports.
+func (out *drawing) text(value string, x, y, size float64, weight, align, ink string) {
+	if value == "" {
+		return
+	}
+	out.textBounds(value, x, y, size, align, labelStyle(weight), 0)
+	fmt.Fprintf(out, `<text x="%g" y="%g" font-size="%gpx" font-weight="%s" text-anchor="%s" fill="%s" %s>%s</text>`, x, y+centralBaselineShiftEm*size, size, weight, align, ink, font, esc(value))
+}
+
 // All multiline node labels use the same fitted rows for ink bounds and
 // painting. The SVG weight selects the metric face before fitting.
 type labelLayout struct {
@@ -26,10 +38,12 @@ const (
 )
 
 func labelStyle(weight string) string {
-	if weight == "400" {
+	switch weight {
+	case "600", "700", "bold":
+		return "bold"
+	default:
 		return "normal"
 	}
-	return "bold"
 }
 
 func (m *typography) measureLabel(lines []string, weight string) labelLayout {
@@ -83,7 +97,7 @@ func (l labelLayout) draw(out *drawing, x, y float64, ink string, anchor labelAn
 		if anchor == rotatedLabel {
 			out.includeTextBox(bx, by, line.left, line.right, fontSize, -90)
 		}
-		fmt.Fprintf(out, `<tspan x="%g" y="%g">%s</tspan>`, x, y+5.6, esc(line.text))
+		fmt.Fprintf(out, `<tspan x="%g" y="%g">%s</tspan>`, x, y+nameBaselineShift, esc(line.text))
 		y += nameLineHeight
 	}
 	out.WriteString("</text>")

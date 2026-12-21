@@ -29,10 +29,10 @@ func drawBPMN(out *drawing, c node, b box, stroke, fill, ink string) {
 	switch c.Type {
 	case nodeBpmnPool:
 		fmt.Fprintf(out, `<rect width="%g" height="%g" stroke="%s" stroke-width="%g" fill="%s"/><line x1="40" y1="0" x2="40" y2="%g" stroke="%s" stroke-width="%g"/>`, w, h, stroke, nodeStroke, fill, h, stroke, nodeStroke)
-		fmt.Fprintf(out, `<text x="20" y="%g" font-size="16px" font-weight="400" fill="%s" %s text-anchor="middle" transform="rotate(-90,20,%g)">%s</text>`, h/2+5.6, ink, font, h/2, esc(d.Name))
-		out.textBounds(d.Name, 20, h/2, 16, "middle", "normal", -90)
+		fmt.Fprintf(out, `<text x="20" y="%g" font-size="%dpx" font-weight="400" fill="%s" %s text-anchor="middle" transform="rotate(-90,20,%g)">%s</text>`, h/2+nameBaselineShift, fontSize, ink, font, h/2, esc(d.Name))
+		out.textBounds(d.Name, 20, h/2, fontSize, "middle", "normal", -90)
 		// The editor includes the unrotated local text box in the viewport.
-		out.textBounds(d.Name, 20, h/2, 16, "middle", "normal", 0)
+		out.textBounds(d.Name, 20, h/2, fontSize, "middle", "normal", 0)
 	case nodeBpmnStartEvent, nodeBpmnIntermediateEvent, nodeBpmnEndEvent:
 		radius := math.Min(w, h) / 2
 		circle := func(r, weight float64) {

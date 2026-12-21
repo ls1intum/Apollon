@@ -26,6 +26,9 @@ const (
 	socketArcDegrees             = 165
 	quarterSocketArcDegrees      = 85
 	threeQuarterSocketArcDegrees = 265
+	centralBaselineShiftEm       = 0.35
+	classStereotypeHalfGap       = 9
+	subsystemSideReserve         = 48
 	handleSnap                   = 5
 	arcLength                    = 28
 	packageTabHeight             = 10
@@ -236,6 +239,9 @@ var handleSlots = map[string]int{
 	"left-between-mid-top-top":        7,
 	"left-top":                        8,
 }
+
+const interAscentEm = 1984 / 2048.0
+const interDescentEm = 494 / 2048.0
 
 // Inter Regular, in 1/2048 em units, U+0020 through U+00FF.
 var advancesRegular = [...]uint16{

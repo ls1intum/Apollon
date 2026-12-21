@@ -47,6 +47,10 @@ func main() {
 	for _, style := range []string{"Regular", "Italic", "Bold"} {
 		f := must(sfnt.Parse(read("standalone/server/assets/fonts/Inter-" + style + ".ttf")))
 		var buf sfnt.Buffer
+		if style == "Regular" {
+			metrics := must(f.Metrics(&buf, fixed.I(2048), font.HintingNone))
+			fmt.Fprintf(&out, "const interAscentEm = %d / 2048.0\nconst interDescentEm = %d / 2048.0\n\n", metrics.Ascent.Round(), metrics.Descent.Round())
+		}
 		var widths [256]int
 		fmt.Fprintf(&out, "// Inter %s, in 1/2048 em units, U+0020 through U+00FF.\nvar advances%s = [...]uint16{", style, style)
 		for r := rune(32); r <= 255; r++ {

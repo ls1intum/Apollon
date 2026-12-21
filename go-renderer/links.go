@@ -105,7 +105,7 @@ func drawStraightLink(out *drawing, e edge, r route, stroke string, def edgeDefi
 	ink := paint(e.Data.TextColor, "#000000")
 	text := func(x, y float64, value, face string) {
 		out.textBounds(value, x, y, 12, "middle", "bold", angle)
-		fmt.Fprintf(out, `<text x="%g" y="%g" text-anchor="middle" transform="rotate(%g %g %g)" font-size="12px" font-weight="700" font-style="%s" %s fill="%s">%s</text>`, x, y+4.2, angle, x, y, face, font, ink, esc(value))
+		fmt.Fprintf(out, `<text x="%g" y="%g" text-anchor="middle" transform="rotate(%g %g %g)" font-size="12px" font-weight="700" font-style="%s" %s fill="%s">%s</text>`, x, y+centralBaselineShiftEm*12, angle, x, y, face, font, ink, esc(value))
 	}
 	show := def.annotation == straightCaption || (def.annotation == petriWeight && e.Data.Label != "1")
 	if show && e.Data.Label != "" {

@@ -37,6 +37,15 @@ var layoutSources = []struct {
 		{"rhombusSize", "RHOMBUS_MARKER_SIZE"},
 		{"rhombusHeightFactor", "RHOMBUS_HEIGHT_FACTOR"},
 	}},
+	{"utils/exportUtils.ts", []field{
+		{"centralBaselineShiftEm", "central"},
+	}},
+	{"components/svgs/nodes/HeaderSection.tsx", []field{
+		{"classStereotypeHalfGap", "STEREOTYPE_HALF_GAP"},
+	}},
+	{"components/svgs/nodes/componentDiagram/ComponentSubsystemNodeSVG.tsx", []field{
+		{"subsystemSideReserve", "SUBSYSTEM_SIDE_RESERVE"},
+	}},
 	{"utils/edgeUtils.ts", []field{
 		{"handleSnap", "HANDLE_SNAP_STEP_PX"},
 		{"arcLength", "ARC_LENGTH_PX"},
