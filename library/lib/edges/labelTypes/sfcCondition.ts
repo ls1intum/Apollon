@@ -20,25 +20,34 @@ function isCondition(value: unknown): value is Partial<SfcCondition> {
   )
 }
 
+function readCondition(label: string): Partial<SfcCondition> | undefined {
+  if (!label.trimStart().startsWith("{")) return undefined
+  try {
+    const value: unknown = JSON.parse(label)
+    return isCondition(value) ? value : undefined
+  } catch {
+    return undefined
+  }
+}
+
 // Legacy conditions can themselves be JSON, e.g. true or "Ready". Only the
 // editor's condition object has special meaning. An absent label draws no bar.
 export function parseSfcCondition(label: unknown): SfcCondition | undefined {
   if (typeof label !== "string" || !label) return undefined
-
-  const literal = { isNegated: false, displayName: label, showBar: true }
-  if (!label.trimStart().startsWith("{")) return literal
-
-  let value: unknown
-  try {
-    value = JSON.parse(label)
-  } catch {
-    return literal
-  }
-  if (!isCondition(value)) return literal
-
+  const value = readCondition(label)
+  if (!value) return { isNegated: false, displayName: label, showBar: true }
   return {
     isNegated: value.isNegated ?? false,
     displayName: value.displayName ?? "",
     showBar: value.showBar ?? true,
   }
+}
+
+// v3.4.6 SfcTransitionComponent drew a bar only for nonempty display names.
+// Encode this once when migrating, without changing the v4 default.
+export function importTransitionLabel(label: string): string {
+  const value = readCondition(label)
+  return value?.displayName === "" && value.showBar === undefined
+    ? JSON.stringify({ ...value, showBar: false })
+    : label
 }
