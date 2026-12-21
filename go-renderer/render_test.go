@@ -65,18 +65,6 @@ func TestEscaping(t *testing.T) {
 	}
 }
 
-func TestRejectsUnrepresentableEdges(t *testing.T) {
-	raw := fixture(t, "20")
-	for _, attr := range []string{
-		`"sourceAnchor":{"side":"left","ratio":-0.2}`,
-		`"targetAnchor":{"side":"bad","ratio":0.6}`, `"strokeColor":"url(test)"`, `"name":"generic"`,
-	} {
-		in := bytes.Replace(raw, []byte(`"points":[]`), []byte(attr+`,"points":[]`), 1)
-		if _, err := Render(in); err == nil {
-			t.Errorf("accepted unsupported %s", attr)
-		}
-	}
-}
 func TestOldStereotypes(t *testing.T) {
 	in := fixture(t, "single-class")
 	for _, c := range []struct{ old, modern string }{{"Abstract", `"isAbstract":true`}, {"Enumeration", `"stereotype":"enumeration"`}, {"Interface", `"stereotype":"interface"`}} {

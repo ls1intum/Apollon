@@ -23,18 +23,9 @@ func prepare(d diagram, boxes map[string]box) (*scene, error) {
 		sc.nodes[n.ID] = n
 		g.obstacles = append(g.obstacles, obstacle{n.ID, boxes[n.ID], frame(n.Type)})
 	}
-	seen := map[string]bool{}
 	loops := map[string]int{}
 	for i, e := range d.Edges {
-		a, ok := boxes[e.Source]
-		b, other := boxes[e.Target]
-		if !ok || !other || seen[e.ID] || e.ID == "" {
-			return nil, fmt.Errorf("invalid relationship %q", e.ID)
-		}
-		seen[e.ID] = true
-		if e.Data.Name != "" || paint(e.Data.StrokeColor, "#000") == "" || paint(e.Data.TextColor, "#000") == "" {
-			return nil, errors.New("unsupported edge data")
-		}
+		a, b := boxes[e.Source], boxes[e.Target]
 		u, v := sc.nodes[e.Source].Type, sc.nodes[e.Target].Type
 		src, dst := a.surface(u), b.surface(v)
 		j := &edgeJob{index: i, e: e, straight: a.eligible(b), tier: 3}
@@ -43,15 +34,8 @@ func prepare(d diagram, boxes map[string]box) (*scene, error) {
 		if j.a.pin != nil || j.b.pin != nil {
 			j.tier = 2
 		}
-		s, err := j.a.ports()
-		if err != nil {
-			return nil, err
-		}
-		t, err := j.b.ports()
-		if err != nil {
-			return nil, err
-		}
-		initial := intent{e, &j.a, &j.b, s, t}
+		initial := intent{e, &j.a, &j.b, j.a.ports(), j.b.ports()}
+		var err error
 		if notations[d.Type].straight {
 			j.tier = 1
 			sc.paths[i], err = straightLink(initial, u, v)

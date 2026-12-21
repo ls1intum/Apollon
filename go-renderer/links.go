@@ -2,7 +2,6 @@
 package diagram
 
 import (
-	"errors"
 	"fmt"
 	"math"
 )
@@ -51,14 +50,6 @@ func straightLink(t intent, source, target string) (route, error) {
 	b, err := linkEnd(t.dst.b, target, t.e.TargetHandle, t.ends)
 	if err != nil {
 		return nil, err
-	}
-	for _, p := range t.e.Data.Points {
-		if math.Abs(p.X) > 1e6 || math.Abs(p.Y) > 1e6 {
-			return nil, errors.New("waypoint outside bounds")
-		}
-	}
-	if len(t.e.Data.Points) > 512 {
-		return nil, errors.New("too many waypoints")
 	}
 	result := append(route{a}, t.e.Data.Points...)
 	return append(result, b), nil

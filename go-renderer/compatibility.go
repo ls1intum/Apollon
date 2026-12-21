@@ -100,9 +100,30 @@ func parseCondition(label string) transitionCondition {
 	if label == "" {
 		return transitionCondition{}
 	}
+	// A legacy condition can itself be valid JSON. Decoding directly into a
+	// struct would also accept null, ignore unknown fields and fold key case.
+	literal := transitionCondition{DisplayName: label, ShowBar: true}
+	if !strings.HasPrefix(strings.TrimSpace(label), "{") {
+		return literal
+	}
+	var fields map[string]any
+	if err := json.Unmarshal([]byte(label), &fields); err != nil || len(fields) == 0 {
+		return literal
+	}
 	c := transitionCondition{ShowBar: true}
-	if err := json.Unmarshal([]byte(label), &c); err != nil {
-		return transitionCondition{DisplayName: label, ShowBar: true}
+	for key, value := range fields {
+		var ok bool
+		switch key {
+		case "displayName":
+			c.DisplayName, ok = value.(string)
+		case "showBar":
+			c.ShowBar, ok = value.(bool)
+		case "isNegated":
+			c.IsNegated, ok = value.(bool)
+		}
+		if !ok {
+			return literal
+		}
 	}
 	return c
 }

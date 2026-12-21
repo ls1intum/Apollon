@@ -80,13 +80,10 @@ type port struct {
 	fixed bool
 }
 
-func (p *seat) ports() ([]port, error) {
+func (p *seat) ports() []port {
 	b, a := p.b, p.pin
 	if a != nil {
-		s, err := named(a.Side)
-		if err != nil || strings.Contains(a.Side, "-") || a.Ratio < 0 || a.Ratio > 1 {
-			return nil, errors.New("invalid anchor")
-		}
+		s, _ := named(a.Side)
 		// Normalize the pin for placement as well as manual and loop routes.
 		if p.four {
 			p.pin = &anchor{a.Side, .5}
@@ -95,13 +92,13 @@ func (p *seat) ports() ([]port, error) {
 		if p.slanted || p.four {
 			q = p.attach(s, p.pin.Ratio)
 		}
-		return []port{{q, s, true}}, nil
+		return []port{{q, s, true}}
 	}
 	ps := make([]port, 4)
 	for i := range ps {
 		ps[i] = port{b.port(side(i), .5), side(i), false}
 	}
-	return ps, nil
+	return ps
 }
 
 type segment struct{ from, to point }
@@ -173,10 +170,7 @@ type intent struct {
 // Preserve authored bends while both ends can still leave their pins outwards.
 func manual(t intent) (route, error) {
 	legacy := t.e.hasMigratedEndpoints()
-	path, err := manualPoints(t.e.Data.Points, legacy)
-	if err != nil {
-		return nil, err
-	}
+	path := route(slices.Clone(t.e.Data.Points))
 	last := len(path) - 1
 	src, err := manualPort(t.src, t.starts, t.e.SourceHandle, path[0], legacy)
 	if err != nil {
@@ -222,21 +216,6 @@ func manual(t intent) (route, error) {
 		return nil, errors.New("incompatible manual endpoints")
 	}
 	return path, nil
-}
-
-func manualPoints(points []point, legacy bool) (route, error) {
-	if len(points) < 2 || len(points) > 512 {
-		return nil, errors.New("invalid manual point count")
-	}
-	for i, p := range points {
-		if math.Abs(p.X) > 1e6 || math.Abs(p.Y) > 1e6 {
-			return nil, errors.New("manual point outside bounds")
-		}
-		if !legacy && i > 0 && points[i-1].X != p.X && points[i-1].Y != p.Y {
-			return nil, errors.New("manual segment is diagonal")
-		}
-	}
-	return slices.Clone(points), nil
 }
 
 func manualPort(endpoint *seat, ends []port, handle string, old point, legacy bool) (port, error) {

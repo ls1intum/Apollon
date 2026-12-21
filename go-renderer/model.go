@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
+	"strings"
 )
 
 // The wire version is independent of Apollon's package version.
@@ -53,13 +55,19 @@ type edge struct {
 	reducedSocket                                        bool
 	ID, Type, Source, Target, SourceHandle, TargetHandle string
 	Data                                                 struct {
-		IsManuallyLayouted                                                   *bool
-		Messages                                                             []message
-		Points                                                               []point
-		Label, StrokeColor, TextColor                                        string
-		SourceAnchor, TargetAnchor                                           *anchor
-		Name, SourceRole, TargetRole, SourceMultiplicity, TargetMultiplicity string
-	}
+		IsManuallyLayouted *bool     `json:"isManuallyLayouted"`
+		Messages           []message `json:"messages"`
+		Points             []point   `json:"points"`
+		Label              string    `json:"label"`
+		StrokeColor        string    `json:"strokeColor"`
+		TextColor          string    `json:"textColor"`
+		SourceAnchor       *anchor   `json:"sourceAnchor"`
+		TargetAnchor       *anchor   `json:"targetAnchor"`
+		SourceRole         string    `json:"sourceRole"`
+		TargetRole         string    `json:"targetRole"`
+		SourceMultiplicity string    `json:"sourceMultiplicity"`
+		TargetMultiplicity string    `json:"targetMultiplicity"`
+	} `json:"data"`
 }
 type diagram struct {
 	Type, Version string
@@ -67,6 +75,16 @@ type diagram struct {
 	Edges         []edge
 }
 type box struct{ x, y, w, h float64 }
+
+// Include the edge ID for fields with the wrong JSON type as well as for
+// unsupported values caught during validation.
+func (e *edge) UnmarshalJSON(raw []byte) error {
+	type wireEdge edge
+	if err := json.Unmarshal(raw, (*wireEdge)(e)); err != nil {
+		return fmt.Errorf("edge %q: %w", e.ID, err)
+	}
+	return nil
+}
 
 func parse(raw []byte) (diagram, error) {
 	var d diagram
@@ -101,15 +119,71 @@ func parse(raw []byte) (diagram, error) {
 	if err := d.normalize(spec); err != nil {
 		return d, err
 	}
+	nodes := make(map[string]bool, len(d.Nodes))
 	for _, n := range d.Nodes {
+		nodes[n.ID] = true
 		if !nodeDefinitions[n.Type].shared && !slices.Contains(spec.nodes, n.Type) {
 			return d, fmt.Errorf("unsupported %s node %q", d.Type, n.Type)
 		}
 	}
-	for _, e := range d.Edges {
-		if edgeDefinitions[e.Type].diagram != d.Type {
-			return d, fmt.Errorf("unsupported %s edge %q", d.Type, e.Type)
+	seen := make(map[string]bool, len(d.Edges))
+	for i, e := range d.Edges {
+		if e.ID == "" {
+			return d, fmt.Errorf("edge %d: missing id", i)
+		}
+		if seen[e.ID] {
+			return d, fmt.Errorf("edge %q: duplicate id", e.ID)
+		}
+		seen[e.ID] = true
+		if err := e.validate(d.Type, spec, nodes); err != nil {
+			return d, fmt.Errorf("edge %q: %w", e.ID, err)
 		}
 	}
 	return d, nil
+}
+
+func (e edge) validate(diagramType string, spec notation, nodes map[string]bool) error {
+	switch {
+	case edgeDefinitions[e.Type].diagram != diagramType:
+		return fmt.Errorf("unsupported type %q for %s", e.Type, diagramType)
+	case !nodes[e.Source]:
+		return fmt.Errorf("unknown source %q", e.Source)
+	case !nodes[e.Target]:
+		return fmt.Errorf("unknown target %q", e.Target)
+	case paint(e.Data.StrokeColor, "#000") == "":
+		return errors.New("invalid data.strokeColor")
+	case paint(e.Data.TextColor, "#000") == "":
+		return errors.New("invalid data.textColor")
+	case !e.Data.SourceAnchor.valid():
+		return errors.New("invalid data.sourceAnchor")
+	case !e.Data.TargetAnchor.valid():
+		return errors.New("invalid data.targetAnchor")
+	}
+	return e.validatePoints(spec.straight)
+}
+
+func (a *anchor) valid() bool {
+	if a == nil {
+		return true
+	}
+	_, err := named(a.Side)
+	return err == nil && !strings.Contains(a.Side, "-") && a.Ratio >= 0 && a.Ratio <= 1
+}
+
+// Straight links store only interior waypoints. A saved orthogonal route
+// includes both endpoints, which may be stale after a legacy migration.
+func (e edge) validatePoints(straight bool) error {
+	points := e.Data.Points
+	if len(points) > 512 || (!straight && len(points) == 1) {
+		return fmt.Errorf("invalid data.points count %d", len(points))
+	}
+	for i, p := range points {
+		if math.Abs(p.X) > 1e6 || math.Abs(p.Y) > 1e6 {
+			return fmt.Errorf("data.points[%d] outside bounds", i)
+		}
+		if !straight && !e.hasMigratedEndpoints() && i > 0 && points[i-1].X != p.X && points[i-1].Y != p.Y {
+			return fmt.Errorf("diagonal segment ending at data.points[%d]", i)
+		}
+	}
+	return nil
 }
