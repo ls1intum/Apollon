@@ -12,6 +12,7 @@ import {
 import { join, resolve, basename } from "node:path"
 import { labelCases, migratedLabels, unicodeVariants } from "./label-cases.mjs"
 import { layoutCases } from "./layout-cases.mjs"
+import { routeCases } from "./route-cases.mjs"
 import { reviewCases } from "./review-cases.mjs"
 import { probes, structures } from "./diagrams.mjs"
 import { parseArgs } from "node:util"
@@ -610,6 +611,7 @@ try {
       "review",
       "labels",
       "layout",
+      "routes",
       "all",
     ].includes(suite)
   )
@@ -650,6 +652,8 @@ try {
     groups.set("artemis", await artemisCases(page, artemis))
   if (suite === "all" || suite === "layout")
     groups.set("layout", layoutCases(fixtures(), validate))
+  if (["all", "layout", "routes"].includes(suite))
+    groups.set("routes", routeCases(fixtures(), validate))
   if (suite === "all" || suite === "structures")
     groups.set("structures", structures(types, validate))
   const input = join(dir, "model.json")
