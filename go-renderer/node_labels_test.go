@@ -19,6 +19,15 @@ func TestNodeLabelLayout(t *testing.T) {
 		lines         []string
 		firstY        float64
 	}{
+		// Adjacent widths on either side of the editor's one-line threshold.
+		{"ClassDiagram", "package", 144, 100, "Verify payment", []string{"Verify ", "payment"}, 27.6},
+		{"ClassDiagram", "package", 145, 100, "Verify payment", []string{"Verify payment"}, 27.6},
+		{"Flowchart", "flowchartProcess", 188, 100, accented, []string{"ÅVÄVÅVÄVÅVÄVÅV", "ÄV"}, 46.1},
+		{"Flowchart", "flowchartProcess", 189, 100, accented, []string{accented}, 55.6},
+		{"UseCaseDiagram", "useCase", 176, 100, "Check-in/check-out", []string{"Check-in/check-", "out"}, 46.1},
+		{"UseCaseDiagram", "useCase", 177, 100, "Check-in/check-out", []string{"Check-in/check-out"}, 55.6},
+		{"Flowchart", "flowchartDecision", 248, 100, "Cancel/modify booking", []string{"Cancel/modify ", "booking"}, 46.1},
+		{"Flowchart", "flowchartDecision", 249, 100, "Cancel/modify booking", []string{"Cancel/modify booking"}, 55.6},
 		{"ClassDiagram", "package", 140, 100, review, []string{"Review ", "payment ", "processing for…"}, 27.6},
 		{"ClassDiagram", "colorDescription", 140, 100, review, []string{"Review ", "payment ", "processing for ", "international…"}, 27.1},
 		{"Flowchart", "flowchartProcess", 160, 70, accented, []string{"ÅVÄVÅVÄVÅVÄV", "ÅVÄV"}, 31.1},
@@ -28,7 +37,7 @@ func TestNodeLabelLayout(t *testing.T) {
 		{"Flowchart", "flowchartDecision", 160, 70, "Cancel/modify booking", []string{"C", "ancel/modif", "y…"}, 21.6},
 		{"Flowchart", "flowchartDecision", 160, 70, "Check-in/check-out", []string{"C", "heck-", "i…"}, 21.6},
 	} {
-		t.Run(test.kind+"/"+test.name, func(t *testing.T) {
+		t.Run(fmt.Sprintf("%s/%s/%dx%d", test.kind, test.name, test.width, test.height), func(t *testing.T) {
 			raw := fmt.Sprintf(`{"version":"4.2.0","type":"%s","nodes":[{"id":"a","type":"%s","width":%d,"height":%d,"data":{"name":%q}}],"edges":[]}`, test.diagram, test.kind, test.width, test.height, test.name)
 			svg, err := Render([]byte(raw))
 			if err != nil {
