@@ -252,6 +252,53 @@ function corpus() {
       if (i % 4 === 0) for (const e of m.edges) e.data.strokeColor = "#255689"
     }
   }
+  // A stored two-point route can become invalid when one endpoint moves.
+  for (const [i, [source, target, x, y]] of [
+    ["right", "left", -400, 200],
+    ["bottom", "top", 300, -180],
+    ["right", "bottom", -380, 200],
+    ["right", "top", 440, 200],
+    ["left", "right", 400, -200],
+    ["bottom", "right", 400, -180],
+    ["right", "left", -400, 0],
+    ["right", "left", 165, 200],
+    ["right", "right", -400, 200],
+    ["right", "top", 110, -200],
+    ["right", "top", 115, -200],
+    ["right", "top", -400, 50],
+    ["right", "top", -400, 55],
+  ].entries()) {
+    const m = variant("moved-pin-" + i, "manual-after-move")
+    m.nodes[1].position = { x, y }
+    const e = m.edges[0]
+    e.sourceHandle = e.data.sourceAnchor.side = source
+    e.targetHandle = e.data.targetAnchor.side = target
+  }
+  const elbow = variant("moved-elbow", "manual-after-move")
+  elbow.nodes[1].position = { x: -400, y: 200 }
+  const connector = elbow.edges[0]
+  connector.targetHandle = connector.data.targetAnchor.side = "top"
+  connector.data.points = [
+    { x: 160, y: 20 },
+    { x: 480, y: 20 },
+    { x: 480, y: 200 },
+  ]
+  for (const [i, name] of [
+    "W".repeat(20),
+    "W".repeat(45),
+    "Order processing for international clients",
+    "First line\nSecond line",
+    "Cafe\u0301".repeat(5),
+    "Überweisungsüberprüfung",
+  ].entries()) {
+    const m = variant("ellipse-" + i, "usecase-review")
+    m.edges = []
+    m.nodes = m.nodes.slice(0, 1)
+    const n = m.nodes[0]
+    n.data.name = name
+    n.width = n.measured.width = 160
+    n.height = n.measured.height = 100
+  }
   return inputs
 }
 

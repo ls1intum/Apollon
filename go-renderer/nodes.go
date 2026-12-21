@@ -210,36 +210,6 @@ func drawNode(out *drawing, c node, b box) {
 
 const lineHeight = 19
 
-// Greedy word wrapping within the available chord of each ellipse row.
-func (m *typography) ellipseLines(label string, b box) []string {
-	if !isASCII(label) {
-		return m.linesFor(label, b.w*.8, max(1, int((b.h-12)/lineHeight)))
-	}
-	words := strings.Fields(label)
-	for count := 1; count*lineHeight <= int(b.h)-12; count++ {
-		lines := make([]string, count)
-		i := 0
-		for j := range lines {
-			dy := float64(max(count-2*j, 2*j-count+2)) * lineHeight / (b.h - 12)
-			width := (b.w - 16) * math.Sqrt(1-dy*dy)
-			for i < len(words) {
-				candidate := lines[j] + words[i]
-				if lines[j] != "" && m.width(candidate, "bold") > width {
-					break
-				}
-				lines[j] = candidate
-				i++
-				if i < len(words) {
-					lines[j] += " "
-				}
-			}
-		}
-		if i == len(words) {
-			return lines
-		}
-	}
-	return []string{label}
-}
 func centered(out *drawing, x, y float64, lines []string, ink string) {
 	fmt.Fprintf(out, `<text x="%g" y="%g" text-anchor="middle" font-size="%dpx" font-weight="600" %s fill="%s">`, x, y, fontSize, font, ink)
 	for i, l := range lines {

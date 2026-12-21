@@ -58,14 +58,14 @@ Chromium on Linux can round the painted edges of glyphs outwards, affecting unde
 
 ## Routing and validation
 
-The router handles distributed slots, pinned anchors, obstacle avoidance, manually placed bends, line jumps and self-loops. It follows the editor's choice of paths even when an opposite-side self-loop crosses its own node. [notation.go](notation.go) lists the supported node and edge types. The tests cover representative layouts and can’t guarantee a match for every editor option or input.
+The router handles distributed slots, pinned anchors, obstacle avoidance, manually placed bends, line jumps and self-loops. It follows the editor's choice of paths even when an opposite-side self-loop crosses its own node. One known difference occurs when a saved straight connector has aligned pins facing the same direction. Go uses a detour to keep both terminal legs pointing outwards. The editor can double back over the same line. [notation.go](notation.go) lists the supported node and edge types.
 
 From this directory, run the Go tests and check the generated metrics. Regeneration and the drift check require `hb-shape` from HarfBuzz (`libharfbuzz-bin` on Ubuntu).
 
 ```sh
 go test -race ./...
 go vet ./...
-go test -run '^
+go test -run '^$' -bench 'Benchmark(Render|PDF)' -benchmem
 go -C tools/layoutgen test ./...
 go -C tools/layoutgen run . -check
 ```
@@ -90,24 +90,6 @@ pnpm build:lib
 pnpm --filter @tumaet/webapp exec node node_modules/@playwright/test/cli.js install chromium
 node go-renderer/tools/check-browser.mjs
 ```
-
-The check exports each model through the live editor in Chromium and the Go CLI. It compares dimensions, viewBox, every connector path by ID and every rasterized pixel in the same browser. Inputs include the webapp fixtures, [additional models](testdata/models) and deterministic variants covering Unicode, colors, labels, obstacles, shifted nodes and all 16 self-loop side pairs. A missing connector fails the check even if both exports omitted it.
--bench 'Benchmark(Render|PDF)' -benchmem
-go -C tools/layoutgen test ./...
-go -C tools/layoutgen run . -check
-
-````
-
-After an intentional change to the editor's constants, handle definitions or Inter fonts, run `go generate .` and review [layout_gen.go](layout_gen.go). The generator reads the TypeScript sources and font files directly. The routing and drawing algorithms are maintained in Go.
-
-The optional browser comparison uses the monorepo's JavaScript development dependencies. From the repository root, run
-
-```sh
-pnpm install --frozen-lockfile
-pnpm build:lib
-pnpm --filter @tumaet/webapp exec node node_modules/@playwright/test/cli.js install chromium
-node go-renderer/tools/check-browser.mjs
-````
 
 The check exports each model through the live editor in Chromium and the Go CLI. It compares dimensions, viewBox, every connector path by ID and every rasterized pixel in the same browser. Inputs include the webapp fixtures, [additional models](testdata/models) and deterministic variants covering Unicode, colors, labels, obstacles, shifted nodes and all 16 self-loop side pairs. A missing connector fails the check even if both exports omitted it.
 

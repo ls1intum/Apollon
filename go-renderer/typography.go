@@ -299,10 +299,18 @@ func (m *typography) checkCoverage(svg []byte) error {
 	}
 }
 
-// diamondLines tries progressively taller centered blocks, measuring the
-// narrowest point of each row. This mirrors layoutTextInDiamond's 8px
-// horizontal and 6px vertical padding and its limit of 32 rows.
+func (m *typography) ellipseLines(text string, b box) []string {
+	return m.shapeLines(text, b, func(ratio float64) float64 { return math.Sqrt(1 - ratio*ratio) })
+}
+
 func (m *typography) diamondLines(text string, b box) []string {
+	return m.shapeLines(text, b, func(ratio float64) float64 { return 1 - ratio })
+}
+
+// shapeLines tries progressively taller centered blocks, measuring the
+// narrowest point of each row. This mirrors the editor's layoutTextInShape
+// with 8px horizontal and 6px vertical padding and a limit of 32 rows.
+func (m *typography) shapeLines(text string, b box, fraction func(float64) float64) []string {
 	if text == "" {
 		return nil
 	}
@@ -321,7 +329,7 @@ func (m *typography) diamondLines(text string, b box) []string {
 		rest := ""
 		for row := 0; row < count && (len(pending) > 0 || rest != ""); row++ {
 			edge := float64(max(count-2*row, 2*row-count+2)) * lineHeight
-			available := width * (1 - edge/height)
+			available := width * fraction(edge/height)
 			line := ""
 			for len(pending) > 0 || rest != "" {
 				if rest == "" {

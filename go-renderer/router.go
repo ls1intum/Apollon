@@ -230,9 +230,9 @@ func manual(t intent) (route, error) {
 		} else {
 			end = s
 		}
-		// With only two points the adjacent point is the opposite endpoint.
-		// Resolve both independently before inserting any necessary bends.
-		if len(path) == 2 {
+		// A straight segment or a single elbow has no independently
+		// movable lane. Resolve both pins before rebuilding its bends.
+		if len(path) <= 3 {
 			continue
 		}
 		if s.alongX() {
@@ -241,28 +241,72 @@ func manual(t intent) (route, error) {
 			path[j].X = p.X
 		}
 	}
-	if len(path) == 2 || len(path) == 3 && start.alongX() == end.alongX() {
+	if len(path) <= 3 {
 		path = shortManual(path[0], path[len(path)-1], start, end)
 	}
 	return simplify(path), nil
 }
 
+// Keep a straight segment or a simple elbow only if both terminal legs
+// point outwards after the endpoints move.
 func shortManual(p, q point, source, target side) route {
 	horizontal := source.alongX()
-	if horizontal != target.alongX() {
-		if horizontal {
-			return route{p, {q.X, p.Y}, q}
-		}
-		return route{p, {p.X, q.Y}, q}
-	}
 	a, b := p.axis(horizontal), q.axis(horizontal)
-	lane := midpoint(a, b)
-	if source == target {
+	crossA, crossB := p.axis(!horizontal), q.axis(!horizontal)
+	at := func(axis, cross float64) point {
+		if horizontal {
+			return point{axis, cross}
+		}
+		return point{cross, axis}
+	}
+	if horizontal != target.alongX() {
+		if along(source, p, q) > 0 && along(target, q, p) > 0 {
+			return route{p, at(b, crossA), q}
+		}
+		// An elbow would enter one of the nodes. Extend both legs first,
+		// then join them using the other possible corner.
+		// If a turn lands on the opposite pin's axis, retry both stubs
+		// one grid step longer. Keep a returning lane clear of that pin.
+		length := float64(loopStub)
+		if along(source, p, q) == length || along(target, q, p) == length {
+			length += snap
+		}
+		u := manualTurn(p, q, source, length)
+		v := manualTurn(q, p, target, length)
+		return route{p, u, at(u.axis(horizontal), v.axis(!horizontal)), v, q}
+	}
+	if source == target && crossA != crossB {
 		sign := source.sign()
-		lane = sign * (max(sign*a, sign*b) + loopStub)
+		lane := sign * (max(sign*a, sign*b) + loopStub)
+		return route{p, at(lane, crossA), at(lane, crossB), q}
 	}
-	if horizontal {
-		return route{p, {lane, p.Y}, {lane, q.Y}, q}
+	if gap := along(source, p, q); source != target && gap > 0 {
+		if crossA == crossB {
+			return route{p, q}
+		}
+		// Each stub needs at least one grid step before it can turn.
+		if gap >= 2*snap {
+			lane := clamp(midpoint(a, b), min(a, b)+snap, max(a, b)-snap)
+			return route{p, at(lane, crossA), at(lane, crossB), q}
+		}
 	}
-	return route{p, {p.X, lane}, {q.X, lane}, q}
+	// Reversed or overlapping stubs need a return lane.
+	// Offset even aligned pins so simplification cannot fold the stubs away.
+	u, v := move(p, source, loopStub), move(q, target, loopStub)
+	lane := loopLane(crossA, crossB)
+	return route{p, u, at(u.axis(horizontal), lane), at(v.axis(horizontal), lane), v, q}
+}
+
+// For perpendicular pins the next leg runs parallel to the opposite stub.
+// Move it to the nearest side with clearance, keeping the turn outside p.
+func manualTurn(p, q point, dir side, length float64) point {
+	gap := along(dir, p, q)
+	if math.Abs(length-gap) < loopStub {
+		if gap > length && gap-loopStub >= snap {
+			length = gap - loopStub
+		} else {
+			length = gap + loopStub
+		}
+	}
+	return move(p, dir, length)
 }
