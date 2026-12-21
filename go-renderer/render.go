@@ -16,8 +16,8 @@ import (
 
 type point struct{ X, Y float64 }
 type member struct {
-	ID, Name   string
-	IsAbstract bool
+	ID, Name, FillColor, TextColor string
+	IsAbstract                     bool
 }
 type lane struct {
 	ID, Name string

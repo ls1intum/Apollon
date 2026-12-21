@@ -79,6 +79,9 @@ func (c node) bounds() (box, error) {
 		}
 		for _, rows := range [][]member{d.Attributes, d.Methods} {
 			for _, m := range rows {
+				if paint(m.FillColor, "#ffffff") == "" || paint(m.TextColor, "#000000") == "" {
+					return box{}, fmt.Errorf("invalid color on member %q", m.ID)
+				}
 				widest = max(widest, c.metrics.width(m.Name, face(m.IsAbstract)))
 			}
 		}
@@ -270,8 +273,8 @@ func drawClass(out *drawing, c node, b box, stroke, fill, ink string) {
 		fmt.Fprintf(out, `<line x1="0" x2="%g" y1="%g" y2="%g" stroke="%s" stroke-width="2"/><g transform="translate(0, %g)">`, b.w, head, head, stroke, head)
 		for i, m := range rows {
 			out.textBounds(m.Name, padding, head+float64(h*i)+float64(h)/2, fontSize, "start", face(m.IsAbstract), 0)
-			fmt.Fprintf(out, `<g data-apollon-element-id="%s"><rect x="1" y="%d" width="%g" height="%d" fill="#ffffff"/>`, esc(m.ID), h*i+1, b.w-2, h-2)
-			fmt.Fprintf(out, `<text x="%d" y="%g" fill="#000000" text-anchor="start" font-weight="400" %s font-style="%s" font-size="%dpx">%s</text></g>`, padding, float64(h*i)+float64(h)/2+5.6, font, face(m.IsAbstract), fontSize, esc(m.Name))
+			fmt.Fprintf(out, `<g data-apollon-element-id="%s"><rect x="1" y="%d" width="%g" height="%d" fill="%s"/>`, esc(m.ID), h*i+1, b.w-2, h-2, paint(m.FillColor, "#ffffff"))
+			fmt.Fprintf(out, `<text x="%d" y="%g" fill="%s" text-anchor="start" font-weight="400" %s font-style="%s" font-size="%dpx">%s</text></g>`, padding, float64(h*i)+float64(h)/2+5.6, paint(m.TextColor, "#000000"), font, face(m.IsAbstract), fontSize, esc(m.Name))
 		}
 		out.WriteString("</g>")
 		head += float64(h * len(rows))
