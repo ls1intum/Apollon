@@ -46,8 +46,9 @@ func drawEdges(out *drawing, d diagram, paths []route) error {
 		}
 		if def.sourceCircle {
 			p, q := path[0], path[1]
-			f := 6 / dist(p, q)
-			fmt.Fprintf(out, `<circle cx="%g" cy="%g" r="5.5" fill="#ffffff" stroke="%s" stroke-width="1.3"/>`, p.X+f*(q.X-p.X), p.Y+f*(q.Y-p.Y), stroke)
+			const radius = bpmnMarkerSize / 2.0
+			f := rounded(radius+circleStroke/2) / dist(p, q)
+			fmt.Fprintf(out, `<circle cx="%g" cy="%g" r="%g" fill="#ffffff" stroke="%s" stroke-width="%g"/>`, p.X+f*(q.X-p.X), p.Y+f*(q.Y-p.Y), radius, stroke, circleStroke)
 		}
 		drawAnnotations(out, e, def, path, stroke, all)
 	}
@@ -55,7 +56,7 @@ func drawEdges(out *drawing, d diagram, paths []route) error {
 }
 
 func finishEdgePath(out *drawing, stroke string, def edgeDefinition) {
-	fmt.Fprintf(out, `" fill="none" stroke="%s" stroke-width="%d"`, stroke, edgeStroke)
+	fmt.Fprintf(out, `" fill="none" stroke="%s" stroke-width="%g"`, stroke, edgeStroke)
 	if def.dashed {
 		out.WriteString(` stroke-dasharray="10"`)
 	}
@@ -186,7 +187,7 @@ func drawMarker(out *drawing, def edgeDefinition, r segment, stroke string) {
 	}
 	p := func(i int) string { return fmt.Sprintf("%g,%g", pts[i].X, pts[i].Y) }
 	if def.marker == openArrow {
-		fmt.Fprintf(out, `<path d="M%s L%s L%s" stroke="%s" fill="none" stroke-width="%g" stroke-linecap="round" stroke-linejoin="round"/>`, p(1), p(0), p(2), stroke, iconStroke)
+		fmt.Fprintf(out, `<path d="M%s L%s L%s" stroke="%s" fill="none" stroke-width="%g" stroke-linecap="round" stroke-linejoin="round"/>`, p(1), p(0), p(2), stroke, arrowStroke)
 		return
 	}
 	fill := "#ffffff"
@@ -197,5 +198,9 @@ func drawMarker(out *drawing, def edgeDefinition, r segment, stroke string) {
 	for i := 1; i < len(pts); i++ {
 		fmt.Fprintf(out, " L%s", p(i))
 	}
-	fmt.Fprintf(out, ` Z" fill="%s" stroke="%s" stroke-width="1.3"/>`, fill, stroke)
+	weight := triangleStroke
+	if def.marker == hollowDiamond || def.marker == filledDiamond {
+		weight = rhombusStroke
+	}
+	fmt.Fprintf(out, ` Z" fill="%s" stroke="%s" stroke-width="%g"/>`, fill, stroke, weight)
 }

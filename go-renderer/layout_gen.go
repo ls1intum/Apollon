@@ -8,9 +8,14 @@ const (
 	attributeHeight              = 30
 	methodHeight                 = 30
 	padding                      = 10
-	nodeStroke                   = 2
-	edgeStroke                   = 2
+	nodeStroke                   = 2.0
+	edgeStroke                   = 2.0
 	iconStroke                   = 1.5
+	arrowStroke                  = 1.5
+	triangleStroke               = 1.3
+	rhombusStroke                = 1.3
+	circleStroke                 = 1.3
+	socketStroke                 = 2.0
 	stereotypeLineHeight         = 15
 	stereotypeNameGap            = 4
 	markerSize                   = 18
@@ -33,7 +38,7 @@ const (
 	labelLineHeight              = 14
 	labelHalfExtent              = 40
 	interfaceSize                = 30
-	interfaceStroke              = 2
+	interfaceStroke              = 2.0
 	socketGap                    = 4
 	interfaceRadius              = interfaceSize / 2.0
 	minStubLength                = snap

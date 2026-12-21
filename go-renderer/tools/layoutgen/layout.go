@@ -25,6 +25,11 @@ var layoutSources = []struct {
 		{"nodeStroke", "LINE_WIDTH"},
 		{"edgeStroke", "LINE_WIDTH_EDGE"},
 		{"iconStroke", "ICON_LINE_WIDTH"},
+		{"arrowStroke", "arrow"},
+		{"triangleStroke", "triangle"},
+		{"rhombusStroke", "rhombus"},
+		{"circleStroke", "circle"},
+		{"socketStroke", "semicircle"},
 		{"stereotypeLineHeight", "STEREOTYPE_LINE_HEIGHT"},
 		{"stereotypeNameGap", "STEREOTYPE_NAME_GAP"},
 		{"markerSize", "MARKER_BASE_SIZE"},
@@ -102,6 +107,9 @@ func matchValue(source, key, pattern string) (string, error) {
 	line, rest, _ := strings.Cut(strings.TrimSpace(source[start:]), "\n")
 	expr := strings.TrimSpace(line)
 	if source[start-1] == ':' {
+		// A marker's width may include a trailing explanatory comment.
+		expr, _, _ = strings.Cut(expr, "//")
+		expr = strings.TrimSpace(expr)
 		if !strings.HasSuffix(expr, ",") {
 			return "", fmt.Errorf("expected a comma-terminated property for %s", key)
 		}
@@ -136,6 +144,11 @@ func emitLayout(out *bytes.Buffer, lib fs.FS) error {
 			value, err := number(body, f.key)
 			if err != nil {
 				return fmt.Errorf("%s: %w", source.file, err)
+			}
+			// Strokes may be fractional. Keep half-width arithmetic and SVG
+			// formatting consistent even when TypeScript uses integer literals.
+			if strings.HasSuffix(f.name, "Stroke") && !strings.Contains(value, ".") {
+				value += ".0"
 			}
 			fmt.Fprintf(out, "%s = %s\n", f.name, value)
 		}

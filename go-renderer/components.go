@@ -93,7 +93,7 @@ func resolveInterfaces(d diagram, boxes map[string]box, routes []route) {
 func drawComponent(out *drawing, c node, b box, stroke, fill, ink string) {
 	w, h, d := b.w, b.h, c.Data
 	if strings.HasSuffix(c.Type, "Interface") {
-		fmt.Fprintf(out, `<circle cx="%g" cy="%g" r="%g" stroke="%s" stroke-width="%d" fill="%s"/>`, w/2, h/2, w/2, stroke, interfaceStroke, fill)
+		fmt.Fprintf(out, `<circle cx="%g" cy="%g" r="%g" stroke="%s" stroke-width="%g" fill="%s"/>`, w/2, h/2, w/2, stroke, edgeStroke, fill)
 		x, y, align := w/2, h+(padding+nameLineHeight)/2.0, "middle"
 		switch c.labelSide {
 		case "top":
@@ -114,15 +114,15 @@ func drawComponent(out *drawing, c node, b box, stroke, fill, ink string) {
 	reserve := 20.
 	topAligned := false
 	if c.Type == nodeDeploymentNode {
-		fmt.Fprintf(out, `<g stroke="%s" stroke-width="2" fill="%s"><path d="M 0 8 l 8 -8 H %g l -8 8 Z"/><path d="M %g 0 V %g l -8 8 V 8 Z"/><rect y="8" width="%g" height="%g"/></g>`, stroke, fill, w, w, h-8, w-8, h-8)
+		fmt.Fprintf(out, `<g stroke="%s" stroke-width="%g" fill="%s"><path d="M 0 8 l 8 -8 H %g l -8 8 Z"/><path d="M %g 0 V %g l -8 8 V 8 Z"/><rect y="8" width="%g" height="%g"/></g>`, stroke, nodeStroke, fill, w, w, h-8, w-8, h-8)
 		topAligned = true
 		stereotype = d.Stereotype
 		show = show && stereotype != ""
 		reserve = 24
 	} else {
-		fmt.Fprintf(out, `<rect stroke="%s" stroke-width="2" fill="%s" width="%g" height="%g"/>`, stroke, fill, w, h)
+		fmt.Fprintf(out, `<rect stroke="%s" stroke-width="%g" fill="%s" width="%g" height="%g"/>`, stroke, nodeStroke, fill, w, h)
 		if c.Type == nodeDeploymentArtifact {
-			fmt.Fprintf(out, `<g transform="translate(%g,7)" stroke="%s" stroke-width="1.5" stroke-miterlimit="10"><path d="M 0 0 L 13 0 L 19.2 7.25 L 19.2 24 L 0 24 L 0 0 Z" fill="%s"/><path d="M 13 0 L 13 7.25 L 19.2 7.25" fill="none"/></g>`, w-25, stroke, fill)
+			fmt.Fprintf(out, `<g transform="translate(%g,7)" stroke="%s" stroke-width="%g" stroke-miterlimit="10"><path d="M 0 0 L 13 0 L 19.2 7.25 L 19.2 24 L 0 24 L 0 0 Z" fill="%s"/><path d="M 13 0 L 13 7.25 L 19.2 7.25" fill="none"/></g>`, w-25, stroke, iconStroke, fill)
 			show = false
 			reserve = 60
 		} else {
@@ -130,7 +130,7 @@ func drawComponent(out *drawing, c node, b box, stroke, fill, ink string) {
 			if c.Type == nodeDeploymentComponent {
 				iconFill = fill
 			}
-			fmt.Fprintf(out, `<g transform="translate(%g,8)" stroke="%s" stroke-width="1.5" stroke-miterlimit="10"><path d="M 4.8 0 L 24 0 L 24 24 L 4.8 24 L 4.8 19.2 L 0 19.2 L 0 14.4 L 4.8 14.4 L 4.8 9.6 L 0 9.6 L 0 4.8 L 4.8 4.8 Z" fill="%s"/><path d="M 4.8 4.8 L 9.6 4.8 L 9.6 9.6 L 4.8 9.6 M 4.8 14.4 L 9.6 14.4 L 9.6 19.2 L 4.8 19.2" fill="none"/></g>`, w-32, stroke, iconFill)
+			fmt.Fprintf(out, `<g transform="translate(%g,8)" stroke="%s" stroke-width="%g" stroke-miterlimit="10"><path d="M 4.8 0 L 24 0 L 24 24 L 4.8 24 L 4.8 19.2 L 0 19.2 L 0 14.4 L 4.8 14.4 L 4.8 9.6 L 0 9.6 L 0 4.8 L 4.8 4.8 Z" fill="%s"/><path d="M 4.8 4.8 L 9.6 4.8 L 9.6 9.6 L 4.8 9.6 M 4.8 14.4 L 9.6 14.4 L 9.6 19.2 L 4.8 19.2" fill="none"/></g>`, w-32, stroke, iconStroke, iconFill)
 			if c.Type == nodeComponentSubsystem {
 				topAligned = true
 				show = d.IsComponentSubsystemHeaderShown
@@ -194,7 +194,8 @@ func drawSocket(out *drawing, r segment, e edge, stroke string) {
 	u, v := at(-dy), at(dy)
 	// exportUtils estimates arc bounds around the chord midpoint.
 	mid := at(0)
-	out.include(point{mid.X - radius - 1, mid.Y - radius - 1})
-	out.include(point{mid.X + radius + 1, mid.Y + radius + 1})
-	fmt.Fprintf(out, `<path d="M%g,%g A%g,%g 0 0,0 %g,%g" fill="none" stroke="%s" stroke-width="%d"/>`, u.X, u.Y, radius, radius, v.X, v.Y, stroke, interfaceStroke)
+	const expansion = max(edgeStroke, socketStroke) / 2
+	out.include(point{mid.X - radius - expansion, mid.Y - radius - expansion})
+	out.include(point{mid.X + radius + expansion, mid.Y + radius + expansion})
+	fmt.Fprintf(out, `<path d="M%g,%g A%g,%g 0 0,0 %g,%g" fill="none" stroke="%s" stroke-width="%g"/>`, u.X, u.Y, radius, radius, v.X, v.Y, stroke, socketStroke)
 }

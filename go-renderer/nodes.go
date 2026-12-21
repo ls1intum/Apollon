@@ -202,23 +202,24 @@ func drawNode(out *drawing, c node, b box) {
 }
 
 func drawPackage(out *drawing, c node, b box, stroke, fill, ink string) {
-	fmt.Fprintf(out, `<rect x="0" y="0" width="40" height="%d" stroke-width="%d" stroke="%s" fill="%s"/><rect x="0" y="%d" width="%g" height="%g" stroke-width="%d" stroke="%s" fill="%s"/>`, packageTabHeight, nodeStroke, stroke, fill, packageTabHeight, b.w, b.h-packageTabHeight, nodeStroke, stroke, fill)
+	fmt.Fprintf(out, `<rect x="0" y="0" width="40" height="%d" stroke-width="%g" stroke="%s" fill="%s"/><rect x="0" y="%d" width="%g" height="%g" stroke-width="%g" stroke="%s" fill="%s"/>`, packageTabHeight, nodeStroke, stroke, fill, packageTabHeight, b.w, b.h-packageTabHeight, nodeStroke, stroke, fill)
 	c.metrics.rectLabel(c.Data.Name, b.w-24, b.h-packageTabHeight-5-16, "600").draw(out, b.w/2, packageTabHeight+12, ink, topLabel)
 }
 
 func drawColorKey(out *drawing, c node, b box, stroke, fill, ink string) {
-	fmt.Fprintf(out, `<path d="M 0 0 H %g V 15 H %g V %g H 0 Z" stroke-width="2" stroke="%s" fill="%s"/><path d="M %g 0 v 15 h 15 Z" stroke-width="2" stroke="%s" fill="%s"/>`, b.w-15, b.w, b.h, stroke, fill, b.w-15, stroke, fill)
+	fmt.Fprintf(out, `<path d="M 0 0 H %g V 15 H %g V %g H 0 Z" stroke-width="%g" stroke="%s" fill="%s"/><path d="M %g 0 v 15 h 15 Z" stroke-width="%g" stroke="%s" fill="%s"/>`, b.w-15, b.w, b.h, nodeStroke, stroke, fill, b.w-15, nodeStroke, stroke, fill)
 	c.metrics.rectLabel(c.Data.Name, b.w-24, b.h-16, "600").draw(out, b.w/2, b.h/2, ink, middleLabel)
 }
 
 func drawUseCase(out *drawing, c node, b box, stroke, fill, ink string) {
-	fmt.Fprintf(out, `<ellipse cx="%g" cy="%g" rx="%g" ry="%g" stroke="%s" fill="%s" stroke-width="2"/>`, b.w/2, b.h/2, b.w/2, b.h/2, stroke, fill)
+	fmt.Fprintf(out, `<ellipse cx="%g" cy="%g" rx="%g" ry="%g" stroke="%s" fill="%s" stroke-width="%g"/>`, b.w/2, b.h/2, b.w/2, b.h/2, stroke, fill, nodeStroke)
 	c.metrics.measureLabel(c.metrics.ellipseLines(c.Data.Name, b), "600").draw(out, b.w/2, b.h/2, ink, middleLabel)
 }
 
 func drawClass(out *drawing, c node, b box, stroke, fill, ink string) {
 	head := c.header()
-	fmt.Fprintf(out, `<g data-apollon-element-id="%s"><rect stroke="%s" fill="#ffffff" stroke-width="2" x="0" y="0" width="%g" height="%g"/><rect x="1" y="1" width="%g" height="%g" fill="%s"/>`, esc(c.ID), stroke, b.w, b.h, b.w-2, head-1, fill)
+	const inset = nodeStroke / 2
+	fmt.Fprintf(out, `<g data-apollon-element-id="%s"><rect stroke="%s" fill="#ffffff" stroke-width="%g" x="0" y="0" width="%g" height="%g"/><rect x="%g" y="%g" width="%g" height="%g" fill="%s"/>`, esc(c.ID), stroke, nodeStroke, b.w, b.h, inset, inset, b.w-nodeStroke, head-inset, fill)
 	fmt.Fprintf(out, `<text x="%g" y="%g" fill="%s" text-anchor="middle" font-weight="bold" %s font-size="%dpx">`, b.w/2, head/2, ink, font, fontSize)
 	y := head/2 + 5.6
 	if st := c.Data.Stereotype; st != "" {
@@ -237,10 +238,10 @@ func drawClass(out *drawing, c node, b box, stroke, fill, ink string) {
 			continue
 		}
 		h := []int{attributeHeight, methodHeight}[k]
-		fmt.Fprintf(out, `<line x1="0" x2="%g" y1="%g" y2="%g" stroke="%s" stroke-width="2"/><g transform="translate(0, %g)">`, b.w, head, head, stroke, head)
+		fmt.Fprintf(out, `<line x1="0" x2="%g" y1="%g" y2="%g" stroke="%s" stroke-width="%g"/><g transform="translate(0, %g)">`, b.w, head, head, stroke, nodeStroke, head)
 		for i, m := range rows {
 			out.textBounds(m.Name, padding, head+float64(h*i)+float64(h)/2, fontSize, "start", face(m.IsAbstract), 0)
-			fmt.Fprintf(out, `<g data-apollon-element-id="%s"><rect x="1" y="%d" width="%g" height="%d" fill="%s"/>`, esc(m.ID), h*i+1, b.w-2, h-2, paint(m.FillColor, "#ffffff"))
+			fmt.Fprintf(out, `<g data-apollon-element-id="%s"><rect x="%g" y="%g" width="%g" height="%g" fill="%s"/>`, esc(m.ID), inset, float64(h*i)+inset, b.w-nodeStroke, float64(h)-nodeStroke, paint(m.FillColor, "#ffffff"))
 			fmt.Fprintf(out, `<text x="%d" y="%g" fill="%s" text-anchor="start" font-weight="400" %s font-style="%s" font-size="%dpx">%s</text></g>`, padding, float64(h*i)+float64(h)/2+5.6, paint(m.TextColor, "#000000"), font, face(m.IsAbstract), fontSize, esc(m.Name))
 		}
 		out.WriteString("</g>")
@@ -249,11 +250,12 @@ func drawClass(out *drawing, c node, b box, stroke, fill, ink string) {
 }
 
 func drawTitle(out *drawing, c node, b box, _, _, _ string) {
-	fmt.Fprintf(out, `<rect x="5" y="5" width="%g" height="%g" stroke="#000000" stroke-width="2" fill="#ffffff"/><line x1="5" x2="%g" y1="40" y2="40" stroke="#000000" stroke-width="2"/>`, b.w-10, b.h-10, b.w-5)
+	fmt.Fprintf(out, `<rect x="5" y="5" width="%g" height="%g" stroke="#000000" stroke-width="%g" fill="#ffffff"/><line x1="5" x2="%g" y1="40" y2="40" stroke="#000000" stroke-width="%g"/>`, b.w-10, b.h-10, nodeStroke, b.w-5, nodeStroke)
 	out.text(c.Data.Title, b.w/2, 25, 16, "bold", "middle", "#000000")
-	for i, line := range c.metrics.wrap(c.Data.Description, (b.w-20)*16/14, max(1, int((b.h-62)/18)), "normal") {
-		y := 52 + 18*i
-		out.textBounds(line, 10, float64(y)+6.3, 14, "start", "normal", 0)
-		fmt.Fprintf(out, `<text x="10" y="%d" font-size="14px" fill="#000000" alignment-baseline="hanging" font-weight="400" %s>%s</text>`, y, font, esc(line))
+	const descriptionY = 50 + nodeStroke
+	for i, line := range c.metrics.wrap(c.Data.Description, (b.w-20)*16/14, max(1, int((b.h-descriptionY-10)/18)), "normal") {
+		y := descriptionY + 18*float64(i)
+		out.textBounds(line, 10, y+6.3, 14, "start", "normal", 0)
+		fmt.Fprintf(out, `<text x="10" y="%g" font-size="14px" fill="#000000" alignment-baseline="hanging" font-weight="400" %s>%s</text>`, y, font, esc(line))
 	}
 }

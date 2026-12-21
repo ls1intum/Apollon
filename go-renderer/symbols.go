@@ -9,24 +9,24 @@ func drawSymbol(out *drawing, c node, b box, stroke, fill, ink string) {
 	w, h, name := b.w, b.h, c.Data.Name
 	switch c.Type {
 	case nodeUseCaseActor:
-		fmt.Fprintf(out, `<g transform="translate(%g, 0)" stroke-width="2" stroke="%s"><circle cx="45" cy="25" r="15" fill="%s"/><line x1="45" y1="40" x2="45" y2="80"/><line x1="15" y1="55" x2="75" y2="55"/><line x1="45" y1="80" x2="15" y2="110"/><line x1="45" y1="80" x2="75" y2="110"/></g>`, max(0, (w-90)/2), stroke, fill)
+		fmt.Fprintf(out, `<g transform="translate(%g, 0)" stroke-width="%g" stroke="%s"><circle cx="45" cy="25" r="15" fill="%s"/><line x1="45" y1="40" x2="45" y2="80"/><line x1="15" y1="55" x2="75" y2="55"/><line x1="45" y1="80" x2="15" y2="110"/><line x1="45" y1="80" x2="75" y2="110"/></g>`, max(0, (w-90)/2), nodeStroke, stroke, fill)
 		c.metrics.rectLabel(name, w, max(2*nameLineHeight, h-118), "bold").draw(out, w/2, 127.5, ink, topLabel)
 	case nodeActivityInitialNode, nodeActivityFinalNode:
 		fmt.Fprintf(out, `<circle cx="%g" cy="%g" r="%g" fill="#000000"/>`, w/2, h/2, w/2)
 		if c.Type == nodeActivityFinalNode {
-			fmt.Fprintf(out, `<circle cx="%g" cy="%g" r="%g" fill="#000000" stroke="#ffffff" stroke-width="2"/>`, w/2, h/2, w*.4)
+			fmt.Fprintf(out, `<circle cx="%g" cy="%g" r="%g" fill="#000000" stroke="#ffffff" stroke-width="%g"/>`, w/2, h/2, w*.4, nodeStroke)
 		}
 	case nodeActivityForkNode, nodeActivityForkNodeHorizontal:
 		fmt.Fprintf(out, `<rect x="0" y="0" width="%g" height="%g" fill="%s"/>`, w, h, paint(c.Data.FillColor, "#000000"))
 	case nodeActivityMergeNode:
-		fmt.Fprintf(out, `<polyline points="%g,0 %g,%g %g,%g 0,%g %g,0" fill="%s" stroke="%s" stroke-width="2"/>`, w/2, w, h/2, w/2, h, h/2, w/2, fill, stroke)
+		fmt.Fprintf(out, `<polyline points="%g,0 %g,%g %g,%g 0,%g %g,0" fill="%s" stroke="%s" stroke-width="%g"/>`, w/2, w, h/2, w/2, h, h/2, w/2, fill, stroke, nodeStroke)
 		c.metrics.measureLabel(c.metrics.diamondLines(name, b), "bold").draw(out, w/2, h/2, ink, middleLabel)
 	default:
 		curve := ""
 		if c.Type == nodeActivity || c.Type == nodeActivityActionNode {
 			curve = ` rx="10" ry="10"`
 		}
-		fmt.Fprintf(out, `<rect stroke="%s" fill="%s" stroke-width="2" x="0" y="0" width="%g" height="%g"%s/>`, stroke, fill, w, h, curve)
+		fmt.Fprintf(out, `<rect stroke="%s" fill="%s" stroke-width="%g" x="0" y="0" width="%g" height="%g"%s/>`, stroke, fill, nodeStroke, w, h, curve)
 		switch c.Type {
 		case nodeActivity, nodeUseCaseSystem:
 			c.metrics.rectLabel(name, w-24, h-28, "600").draw(out, w/2, 22, ink, topLabel)
@@ -48,7 +48,7 @@ func drawLanes(out *drawing, c node, b box, stroke, ink string) {
 		if !vertical {
 			x, y, u, v = y, x, v, u
 		}
-		fmt.Fprintf(out, `<line x1="%g" y1="%g" x2="%g" y2="%g" stroke="%s" stroke-width="2"/>`, x, y, u, v, stroke)
+		fmt.Fprintf(out, `<line x1="%g" y1="%g" x2="%g" y2="%g" stroke="%s" stroke-width="%g"/>`, x, y, u, v, stroke, nodeStroke)
 	}
 	line(0, 30, primary, 30)
 	values := c.Data.Lanes

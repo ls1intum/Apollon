@@ -67,32 +67,32 @@ func drawBlock(out *drawing, c node, b box, stroke, fill, ink string) {
 	width := w - 16
 	switch c.Type {
 	case nodeFlowchartDecision:
-		fmt.Fprintf(out, `<polygon points="%g,0 %g,%g %g,%g 0,%g" fill="%s" stroke="%s" stroke-width="2"/>`, w/2, w, h/2, w/2, h, h/2, fill, stroke)
+		fmt.Fprintf(out, `<polygon points="%g,0 %g,%g %g,%g 0,%g" fill="%s" stroke="%s" stroke-width="%g"/>`, w/2, w, h/2, w/2, h, h/2, fill, stroke, nodeStroke)
 		c.metrics.measureLabel(c.metrics.diamondLines(c.Data.Name, b), weight).draw(out, w/2, h/2, ink, middleLabel)
 		return
 	case nodeFlowchartInputOutput:
-		fmt.Fprintf(out, `<path d="M20,0 L%g,0 L%g,%g L0,%g Z" stroke="%s" fill="%s" stroke-width="2"/>`, w, w-20, h, h, stroke, fill)
+		fmt.Fprintf(out, `<path d="M20,0 L%g,0 L%g,%g L0,%g Z" stroke="%s" fill="%s" stroke-width="%g"/>`, w, w-20, h, h, stroke, fill, nodeStroke)
 		width = w - 48
 	default:
 		rounded := ""
 		if c.Type == nodeFlowchartTerminal || c.Type == nodeSyntaxTreeNonterminal || c.Type == nodeReachabilityGraphMarking {
 			rounded = ` rx="10" ry="10"`
 		}
-		fmt.Fprintf(out, `<rect width="%g" height="%g"%s stroke="%s" stroke-width="2" fill="%s"/>`, w, h, rounded, stroke, fill)
+		fmt.Fprintf(out, `<rect width="%g" height="%g"%s stroke="%s" stroke-width="%g" fill="%s"/>`, w, h, rounded, stroke, nodeStroke, fill)
 		if c.Type == nodeFlowchartTerminal {
 			width = w - 24
 		}
 		if c.Type == nodeFlowchartFunctionCall {
 			width = w - 36
 			for _, x := range []float64{10, w - 10} {
-				fmt.Fprintf(out, `<line x1="%g" y1="0" x2="%g" y2="%g" stroke="%s" stroke-width="2"/>`, x, x, h, stroke)
+				fmt.Fprintf(out, `<line x1="%g" y1="0" x2="%g" y2="%g" stroke="%s" stroke-width="%g"/>`, x, x, h, stroke, nodeStroke)
 			}
 		}
 	}
 	c.metrics.rectLabel(c.Data.Name, width, h-16, weight).draw(out, w/2, h/2, ink, middleLabel)
 	if c.Type == nodeReachabilityGraphMarking && c.Data.IsInitialMarking {
 		tip := 10 - 10/math.Sqrt2
-		fmt.Fprintf(out, `<line x1="-50" y1="-50" x2="%g" y2="%g" stroke="%s" stroke-width="2"/>`, tip, tip, stroke)
+		fmt.Fprintf(out, `<line x1="-50" y1="-50" x2="%g" y2="%g" stroke="%s" stroke-width="%g"/>`, tip, tip, stroke, edgeStroke)
 		// The initial marking uses the same open arrow as a reachability arc.
 		drawMarker(out, edgeDefinitions[edgeReachabilityGraphArc], segment{point{-50, -50}, point{tip, tip}}, stroke)
 	}
@@ -117,12 +117,12 @@ func drawPetri(out *drawing, c node, b box, stroke, fill, ink string) {
 	}
 	place := c.Type == nodePetriNetPlace
 	if place {
-		fmt.Fprintf(out, `<circle cx="%g" cy="%g" r="%g" fill="%s" stroke="%s" stroke-width="2"/>`, b.w/2, b.h/2, b.w/2, fill, stroke)
+		fmt.Fprintf(out, `<circle cx="%g" cy="%g" r="%g" fill="%s" stroke="%s" stroke-width="%g"/>`, b.w/2, b.h/2, b.w/2, fill, stroke, nodeStroke)
 		if capacity := c.capacity(); capacity != "" {
 			text(b.w+8, -8, capacity, "400")
 		}
 	} else {
-		fmt.Fprintf(out, `<rect width="%g" height="%g" fill="%s" stroke="%s" stroke-width="2"/>`, b.w, b.h, fill, stroke)
+		fmt.Fprintf(out, `<rect width="%g" height="%g" fill="%s" stroke="%s" stroke-width="%g"/>`, b.w, b.h, fill, stroke, nodeStroke)
 	}
 	text(b.w/2, b.h+attributeHeight/2, c.Data.Name, "600")
 	if !place {

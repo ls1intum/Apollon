@@ -73,6 +73,7 @@ func TestNumericConstant(t *testing.T) {
 		}
 	}
 	for source, want := range map[string]string{
+		"  X: 2, // marker width": "2",
 		"  X: 30,":                "30",
 		"  X: 0.000001,\r\n":      "0.000001",
 		"export const X = 40_000": "40_000",

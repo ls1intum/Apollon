@@ -137,8 +137,8 @@ func (out *drawing) includeRoutes(edges []edge, routes []route) error {
 		// A short final leg can leave its arrowhead outside the node and
 		// bend extents. Include the same painted points as the editor.
 		expand := func(p point) {
-			out.include(point{p.X - 1, p.Y - 1})
-			out.include(point{p.X + 1, p.Y + 1})
+			out.include(point{p.X - edgeStroke/2, p.Y - edgeStroke/2})
+			out.include(point{p.X + edgeStroke/2, p.Y + edgeStroke/2})
 		}
 		for _, p := range r[1 : len(r)-1] {
 			expand(p)
