@@ -11,6 +11,7 @@ import {
 } from "node:fs"
 import { join, resolve, basename } from "node:path"
 import { labelCases, migratedLabels, unicodeVariants } from "./label-cases.mjs"
+import { layoutCases } from "./layout-cases.mjs"
 import { reviewCases } from "./review-cases.mjs"
 import { probes, structures } from "./diagrams.mjs"
 import { parseArgs } from "node:util"
@@ -498,13 +499,19 @@ async function compare({ model, actual, migrated, fallback }) {
       )
     if (doc.documentElement.localName !== "svg") return "missing SVG root"
   }
+  // Keep the equality gate exact, but distinguish subpixel geometry
+  // drift from a change that also affects the painted image.
+  const differences = []
   for (const attr of ["width", "height", "viewBox"]) {
     const [a, b] = docs.map((d) => d.documentElement.getAttribute(attr))
-    if (a !== b) return attr + " " + a + " vs " + b
+    if (a !== b) differences.push(attr + " " + a + " vs " + b)
   }
   for (const e of model.edges) {
     const [a, b] = docs.map((d) => d.getElementById(e.id)?.getAttribute("d"))
-    if (!a || a !== b) return "path " + e.id + " " + a + " vs " + b
+    if (!a || a !== b) {
+      differences.push("path " + e.id + " " + a + " vs " + b)
+      break
+    }
   }
   const pixels = await Promise.all(
     [svg, actual].map(async (s) => {
@@ -535,7 +542,8 @@ async function compare({ model, actual, migrated, fallback }) {
     pixels[0].length !== pixels[1].length ||
     pixels[0].some((v, i) => pixels[1][i] !== v)
   )
-    return "pixel mismatch"
+    differences.push("pixel mismatch")
+  return differences.join(", ")
 }
 
 const dir = mkdtempSync(join(tmpdir(), "apollon-browser-"))
@@ -595,9 +603,15 @@ try {
     },
   })
   assert(
-    ["regression", "structures", "artemis", "review", "labels", "all"].includes(
-      suite
-    )
+    [
+      "regression",
+      "structures",
+      "artemis",
+      "review",
+      "labels",
+      "layout",
+      "all",
+    ].includes(suite)
   )
   if (suite === "artemis")
     assert(artemis, "--suite artemis requires --artemis <checkout>")
@@ -634,6 +648,8 @@ try {
   }
   if (artemis && ["regression", "artemis", "all"].includes(suite))
     groups.set("artemis", await artemisCases(page, artemis))
+  if (suite === "all" || suite === "layout")
+    groups.set("layout", layoutCases(fixtures(), validate))
   if (suite === "all" || suite === "structures")
     groups.set("structures", structures(types, validate))
   const input = join(dir, "model.json")

@@ -52,7 +52,7 @@ jobs:
         working-directory: go-renderer
         run: |
           go -C tools/layoutgen run . -check
-          go -C tools/layoutgen test -tags=integration -count=1 -run '^TestGeneratedStrokes$' .
+          go -C tools/layoutgen test -tags=integration -count=1 .
 
   quality:
     runs-on: ubuntu-latest
@@ -88,7 +88,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [regression, structures]
+        suite: [regression, structures, layout]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6

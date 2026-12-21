@@ -69,7 +69,7 @@ const labels = [
   ["ellipsis", "Select an option…"],
 ]
 
-function isolated(original, fixture, type) {
+export function isolated(original, fixture, type) {
   const m = structuredClone(original.get(fixture))
   const n = m.nodes.find((node) => node.type === type)
   assert(n, fixture + " lacks " + type)
