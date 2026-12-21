@@ -58,7 +58,7 @@ Chromium on Linux can round the painted edges of glyphs outwards, affecting unde
 
 ## Routing and validation
 
-The router handles distributed slots, pinned anchors, obstacle avoidance, manually placed bends, line jumps and self-loops. It follows the editor's choice of paths even when an opposite-side self-loop crosses its own node. One known difference occurs when a saved straight connector has aligned pins facing the same direction. Go uses a detour to keep both terminal legs pointing outwards. The editor can double back over the same line. [notation.go](notation.go) lists the supported node and edge types.
+The router handles distributed slots, pinned anchors, obstacle avoidance, manually placed bends, line jumps and self-loops. It follows the editor's choice of paths even when an opposite-side self-loop crosses its own node. When moved pins invalidate a saved bend, Go shifts the affected lane or inserts a detour to keep both terminal legs pointing outwards. Paths can differ from the editor when it doubles back over the same line, for example after a target moves behind its source or when aligned pins face the same direction. [notation.go](notation.go) lists the supported node and edge types.
 
 From this directory, run the Go tests and check the generated metrics. Regeneration and the drift check require `hb-shape` from HarfBuzz (`libharfbuzz-bin` on Ubuntu).
 

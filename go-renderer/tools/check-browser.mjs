@@ -283,6 +283,44 @@ function corpus() {
     { x: 480, y: 20 },
     { x: 480, y: 200 },
   ]
+  // Retain hand-placed bends, repairing only the legs invalidated by a move.
+  const bent = (name, sourceX, targetX, targetY, side, points) => {
+    const m = variant("manual-bends-" + name, "manual-after-move")
+    m.nodes[0].position.x = sourceX
+    m.nodes[1].position = { x: targetX, y: targetY }
+    const e = m.edges[0]
+    e.targetHandle = e.data.targetAnchor.side = side
+    e.data.points = points.map(([x, y]) => ({ x, y }))
+  }
+  bent("shared", 0, 400, 200, "left", [
+    [160, 20],
+    [240, 20],
+    [240, 220],
+    [400, 220],
+  ])
+  bent("perpendicular", 0, -400, -200, "top", [
+    [160, 20],
+    [260, 20],
+    [260, 90],
+    [480, 90],
+    [480, 200],
+  ])
+  bent("target", 0, -400, 200, "left", [
+    [160, 20],
+    [190, 20],
+    [190, 120],
+    [370, 120],
+    [370, 220],
+    [400, 220],
+  ])
+  bent("source", 700, 400, 200, "left", [
+    [160, 20],
+    [240, 20],
+    [240, 150],
+    [320, 150],
+    [320, 220],
+    [400, 220],
+  ])
   for (const [i, name] of [
     "W".repeat(20),
     "W".repeat(45),

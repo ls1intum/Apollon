@@ -171,7 +171,7 @@ type intent struct {
 	starts, ends []port
 }
 
-// Preserve authored bends. Only endpoint coordinates and their adjacent legs move.
+// Preserve authored bends while both ends can still leave their pins outwards.
 func manual(t intent) (route, error) {
 	if len(t.e.Data.Points) < 2 || len(t.e.Data.Points) > 512 {
 		return nil, errors.New("invalid manual point count")
@@ -241,10 +241,53 @@ func manual(t intent) (route, error) {
 			path[j].X = p.X
 		}
 	}
-	if len(path) <= 3 {
-		path = shortManual(path[0], path[len(path)-1], start, end)
+	p, q := path[0], path[len(path)-1]
+	if len(path) > 3 {
+		path = simplify(path)
+		// With separate lanes, moving one bend does not overwrite the
+		// other pin's approach. Keep the remaining user-placed bends.
+		if len(path) >= 5 {
+			repairManualLeg(path, 0, 1, start)
+			repairManualLeg(path, len(path)-1, -1, end)
+			path = simplify(path)
+		}
+		// A lane can collapse onto a neighbor during reprojection. Check
+		// the final segments, including the shared lane of a four-point Z.
+		if validManual(path, start, end) {
+			return path, nil
+		}
 	}
-	return simplify(path), nil
+	path = simplify(shortManual(p, q, start, end))
+	if !validManual(path, start, end) {
+		return nil, errors.New("incompatible manual endpoints")
+	}
+	return path, nil
+}
+
+func repairManualLeg(path route, i, step int, dir side) {
+	if along(dir, path[i], path[i+step]) > 0 {
+		return
+	}
+	turn := move(path[i], dir, loopStub)
+	path[i+step] = turn
+	if dir.alongX() {
+		path[i+2*step].X = turn.X
+	} else {
+		path[i+2*step].Y = turn.Y
+	}
+}
+
+func validManual(path route, start, end side) bool {
+	last := len(path) - 1
+	if last < 1 || along(start, path[0], path[1]) <= 0 || along(end, path[last], path[last-1]) <= 0 {
+		return false
+	}
+	for i := 1; i <= last; i++ {
+		if path[i-1] == path[i] || (path[i-1].X != path[i].X && path[i-1].Y != path[i].Y) {
+			return false
+		}
+	}
+	return true
 }
 
 // Keep a straight segment or a simple elbow only if both terminal legs
