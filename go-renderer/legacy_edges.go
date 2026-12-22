@@ -77,21 +77,33 @@ func legacyMessages(raw json.RawMessage) ([]message, error) {
 	}
 	result := make([]message, 0, len(items))
 	for _, item := range items {
-		var m struct {
-			Name, Text any
-			Direction  string
-		}
+		var m struct{ Name, Text, Direction any }
 		// Match editor recovery. A broken entry must not hide valid siblings.
-		if json.Unmarshal(item, &m) != nil || (m.Direction != "source" && m.Direction != "target") {
+		if json.Unmarshal(item, &m) != nil {
 			continue
 		}
-		if text, ok := m.Text.(string); ok {
-			result = append(result, message{Text: text, Direction: m.Direction})
-		} else if name, ok := m.Name.(string); ok {
-			// Legacy directions identify the sender. v4 names the receiver.
-			direction := "source"
-			if m.Direction == "source" {
+		text, current := m.Text.(string)
+		name, legacy := m.Name.(string)
+		direction, _ := m.Direction.(string)
+		switch m.Direction {
+		case nil, "", false, 0.:
+			// v3 pointed these at "target", which v4 calls "source".
+			direction = "source"
+			if !current {
 				direction = "target"
+			}
+		}
+		if direction != "source" && direction != "target" {
+			continue
+		}
+		if current {
+			result = append(result, message{Text: text, Direction: direction})
+		} else if legacy {
+			// Legacy directions identify the sender. v4 names the receiver.
+			if direction == "source" {
+				direction = "target"
+			} else {
+				direction = "source"
 			}
 			result = append(result, message{Text: name, Direction: direction})
 		}

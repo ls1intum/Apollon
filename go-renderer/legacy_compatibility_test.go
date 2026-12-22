@@ -3,6 +3,7 @@ package diagram
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -94,10 +95,22 @@ func TestLegacyActionRows(t *testing.T) {
 		t.Fatalf("action rows produced %d extra nodes", len(d.Nodes)-1)
 	}
 	rows := d.Nodes[0].Data.ActionRows
-	if len(rows) != 2 || rows[0] != (actionRow{Identifier: "N", Name: "Start pump", TextColor: "#abcdef"}) || rows[1] != (actionRow{Name: "raw"}) {
+	if len(rows) != 2 || rows[0] != (actionRow{ID: "first", Identifier: "N", Name: "Start pump", TextColor: "#abcdef"}) || rows[1] != (actionRow{ID: "later", Name: "raw"}) {
 		t.Fatal(rows)
 	}
-	if _, err := parse([]byte(strings.Replace(raw, `"SfcActionTable"`, `"SfcStep"`, 1))); err == nil {
-		t.Fatal("row without action table accepted")
+	d, err = parse([]byte(strings.Replace(raw, `"owner":"table",`, "", 1)))
+	if err != nil || len(d.Nodes) != 2 || d.Nodes[1].ID != "later" || d.Nodes[1].Type != nodeSfcActionTable || len(d.Nodes[1].Data.ActionRows) != 1 {
+		t.Fatalf("row without action table: %+v %v", d.Nodes, err)
+	}
+}
+
+// v3.4.6 CommunicationLinkMessage defaulted a missing direction to "target",
+// which names the source end in v4. Any other value stays invalid.
+func TestLegacyMessageWithoutDirection(t *testing.T) {
+	messages, err := legacyMessages([]byte(`[{"text":"Hi"},{"name":"Bye","direction":""},{"text":"Later","direction":null},{"name":"off","direction":0},
+ {"name":"No","direction":"up"},{"name":"No","direction":1}]`))
+	want := []message{{"Hi", "source"}, {"Bye", "source"}, {"Later", "source"}, {"off", "source"}}
+	if err != nil || !slices.Equal(messages, want) {
+		t.Fatal(messages, err)
 	}
 }

@@ -10,25 +10,76 @@ import (
 
 // v3.4.6 BPMNPoolUpdate changed the task owner to the lane. ModelState
 // still wrote absolute coordinates, including when the pool was moved.
+// The lane becomes a pool of its own, so its tasks and name stay in place.
 func TestHistoricalPoolCoordinates(t *testing.T) {
 	const raw = `{"type":"BPMN","version":"3.0.0","elements":{
  "pool":{"id":"pool","type":"BPMNPool","bounds":{"x":70,"y":90,"width":600,"height":240}},
- "lane":{"id":"lane","type":"BPMNSwimlane","owner":"pool","bounds":{"x":110,"y":210,"width":560,"height":120}},
+ "lane":{"id":"lane","type":"BPMNSwimlane","name":"Shipping","owner":"pool","bounds":{"x":110,"y":210,"width":560,"height":120}},
  "a":{"id":"a","type":"BPMNTask","owner":"lane","bounds":{"x":160,"y":230,"width":120,"height":60}}
  },"relationships":{}}`
 	const saved = `{"type":"BPMN","version":"4.2.0","nodes":[
  {"id":"a","type":"bpmnTask","parentId":"lane","position":{"x":50,"y":20},"width":120,"height":60},
- {"id":"lane","type":"bpmnswimlane","parentId":"pool","position":{"x":40,"y":120}},
+ {"id":"lane","type":"bpmnswimlane","parentId":"pool","position":{"x":40,"y":120},"width":560,"height":120,"data":{"name":"Shipping"}},
  {"id":"pool","type":"bpmnPool","position":{"x":70,"y":90},"width":600,"height":240}]}`
 	for _, input := range []string{raw, saved} {
 		d, err := parse([]byte(input))
 		if err != nil {
 			t.Fatal(err)
 		}
-		i := slices.IndexFunc(d.Nodes, func(n node) bool { return n.ID == "a" })
-		if len(d.Nodes) != 2 || i < 0 || d.Nodes[i].ParentID != "pool" || d.Nodes[i].Position != (point{90, 140}) {
-			t.Errorf("wrong pool or local position for task in %s", input)
+		find := func(id string) node {
+			i := slices.IndexFunc(d.Nodes, func(n node) bool { return n.ID == id })
+			if i < 0 {
+				t.Fatalf("missing %s in %s", id, input)
+			}
+			return d.Nodes[i]
 		}
+		if a := find("a"); a.ParentID != "lane" || a.Position != (point{50, 20}) {
+			t.Errorf("wrong lane or local position for task in %s", input)
+		}
+		if lane := find("lane"); lane.Type != nodeBpmnPool || lane.ParentID != "pool" || lane.Position != (point{40, 120}) || lane.Width != 560 || lane.Data.Name != "Shipping" {
+			t.Errorf("lane %+v in %s", lane, input)
+		}
+	}
+}
+
+// Dragging the placeholder of an unconverted shape cleared its parent, and
+// connectors to it had no named port. These files must keep rendering.
+func TestHistoricalDetachedChildren(t *testing.T) {
+	const pool = `{"type":"BPMN","version":"4.2.0","nodes":[
+ {"id":"lane","type":"bpmnswimlane","width":560,"height":120,"data":{"name":"Shipping"}},
+ {"id":"b","type":"bpmnTask","position":{"x":800},"width":120,"height":60}],
+ "edges":[{"id":"e","type":"BPMNSequenceFlow","source":"b","target":"lane","sourceHandle":"left","targetHandle":null}]}`
+	d, err := parse([]byte(pool))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := d.Edges[0]; d.Nodes[0].Type != nodeBpmnPool || e.SourceHandle != "left" || e.TargetHandle != "bottom" {
+		t.Errorf("detached lane %+v with connector %+v", d.Nodes[0], e)
+	}
+	const chart = `{"type":"Sfc","version":"4.2.0","nodes":[
+ {"id":"a","type":"sfcStep","width":160,"height":70},
+ {"id":"table","type":"sfcActionTable","position":{"x":300},"width":200,"height":30},
+ {"id":"first","type":"sfcactiontablerow","parentId":"table","width":200,"height":30,"data":{"name":"[\"N\",\"Start\"]"}},
+ {"id":"second","type":"sfcactiontablerow","position":{"x":300,"y":200},"width":200,"height":35,"data":{"name":"[\"R\",\"Release\"]","textColor":"#abcdef"}}],
+ "edges":[{"id":"e1","type":"SfcDiagramEdge","source":"a","target":"first"},
+ {"id":"e2","type":"SfcDiagramEdge","source":"second","target":"a","sourceHandle":"left","targetHandle":"right"}]}`
+	d, err = parse([]byte(chart))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Nodes) != 3 || len(d.Nodes[1].Data.ActionRows) != 1 {
+		t.Fatalf("unexpected nodes %+v", d.Nodes)
+	}
+	n := d.Nodes[2]
+	if n.ID != "second" || n.Type != nodeSfcActionTable || n.Position != (point{300, 200}) || n.Height != 30 || n.Data.Name != "" ||
+		len(n.Data.ActionRows) != 1 || n.Data.ActionRows[0].Name != "Release" || n.Data.ActionRows[0].TextColor != "#abcdef" {
+		t.Errorf("detached row %+v", n)
+	}
+	if e := d.Edges[0]; e.Target != "table" || e.TargetHandle != "bottom" {
+		t.Errorf("connector to folded row %+v", e)
+	}
+	if e := d.Edges[1]; e.Source != "second" || e.SourceHandle != "left" {
+		t.Errorf("connector from detached row %+v", e)
 	}
 }
 
@@ -87,10 +138,8 @@ func TestHistoricalSavedRowsAndLegend(t *testing.T) {
 	if len(rows) != 3 || rows[0].Name != "Edited" || rows[1].Identifier != "N" || rows[1].Name != "Start pump" || rows[1].TextColor != "#abcdef" || rows[2].Name != "raw" {
 		t.Fatal(rows)
 	}
-	for _, bad := range []string{strings.Replace(raw, "sfcActionTable", "sfcStep", 1), strings.Replace(raw, `"id":"later"`, `"id":"first"`, 1)} {
-		if _, err := parse([]byte(bad)); err == nil {
-			t.Error("accepted invalid table owner or duplicate node ID")
-		}
+	if _, err := parse([]byte(strings.Replace(raw, `"id":"later"`, `"id":"first"`, 1))); err == nil {
+		t.Error("accepted duplicate node ID")
 	}
 }
 

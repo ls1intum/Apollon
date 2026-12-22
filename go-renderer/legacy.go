@@ -155,7 +155,7 @@ func objectValues[T any](keys []string, values []T) []T {
 
 func (v legacyElement) isMember() bool {
 	switch v.Type {
-	case "ClassAttribute", "ClassMethod", "ObjectAttribute", "ObjectMethod", "SfcActionTableRow":
+	case "ClassAttribute", "ClassMethod", "ObjectAttribute", "ObjectMethod":
 		return true
 	}
 	return false
@@ -184,20 +184,10 @@ func importNodes(elements []legacyElement) ([]node, error) {
 			}
 			continue
 		}
-		if len(nodes) >= 1000 {
-			return nil, fmt.Errorf("too many legacy nodes")
-		}
 		n := v.toNode(index[v.Owner])
 		children := members[v.ID]
 		sort.SliceStable(children, func(i, j int) bool { return children[i].Bounds.Y < children[j].Bounds.Y })
 		for _, c := range children {
-			if c.Type == "SfcActionTableRow" {
-				row := actionRow{
-					Name: c.Name, FillColor: c.FillColor, StrokeColor: c.StrokeColor, TextColor: c.TextColor,
-				}
-				n.Data.ActionRows = append(n.Data.ActionRows, decodeActionRow(row))
-				continue
-			}
 			m := member{ID: c.ID, Name: c.Name, FillColor: c.FillColor, TextColor: c.TextColor}
 			if strings.HasSuffix(c.Type, "Attribute") {
 				n.Data.Attributes = append(n.Data.Attributes, m)
@@ -211,9 +201,6 @@ func importNodes(elements []legacyElement) ([]node, error) {
 }
 
 func (v legacyElement) belongsTo(owner string) bool {
-	if v.Type == "SfcActionTableRow" {
-		return owner == "SfcActionTable"
-	}
 	if strings.HasPrefix(v.Type, "Class") {
 		return legacyNodes[owner] == nodeClass
 	}
@@ -233,8 +220,8 @@ func decodeActionRow(row actionRow) actionRow {
 func (v *legacyElement) toNode(parent *legacyElement) node {
 	b := v.Bounds
 	n := node{ID: v.ID, ParentID: v.Owner, Type: legacyNodes[v.Type], Width: b.Width, Height: b.Height, Position: point{b.X, b.Y}}
-	if v.Type == "BPMNSwimlane" {
-		n.Type = legacyLane
+	if v.Type == "SfcActionTableRow" {
+		n.Type = legacyRow
 	}
 	if parent != nil {
 		n.Position.X -= parent.Bounds.X

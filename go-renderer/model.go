@@ -149,11 +149,12 @@ func parse(raw []byte) (diagram, error) {
 	if !ok || !v4Version.MatchString(d.Version) {
 		return d, errors.New("unsupported Apollon diagram type or version")
 	}
-	if len(d.Nodes) == 0 || len(d.Nodes) > 1000 || len(d.Edges) > 2000 {
-		return d, errors.New("unsupported node or edge count")
-	}
 	if err := d.normalize(spec); err != nil {
 		return d, err
+	}
+	// Count after normalization, which folds legacy action rows into tables.
+	if len(d.Nodes) == 0 || len(d.Nodes) > 1000 || len(d.Edges) > 2000 {
+		return d, errors.New("unsupported node or edge count")
 	}
 	nodes := make(map[string]bool, len(d.Nodes))
 	for _, n := range d.Nodes {

@@ -261,6 +261,7 @@ var legacyNodes = map[string]string{
 	"BPMNDataObject":             "bpmnDataObject",
 	"BPMNDataStore":              "bpmnDataStore",
 	"BPMNPool":                   "bpmnPool",
+	"BPMNSwimlane":               "bpmnPool",
 	"BPMNGroup":                  "bpmnGroup",
 	"SfcStart":                   "sfcStart",
 	"SfcStep":                    "sfcStep",

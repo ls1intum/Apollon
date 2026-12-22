@@ -11,11 +11,14 @@ import (
 // normalize handles historical v4 representations and the editor's v2/v3
 // import output. Layout and drawing consume only the resulting v4 model.
 func (d *diagram) normalize(spec notation) error {
-	if err := d.recoverChildNodes(); err != nil {
-		return err
-	}
-	if d.Type == diagramBPMN {
+	switch d.Type {
+	case diagramBPMN:
+		d.repairLanes()
 		d.repairDataAssociations()
+	case diagramSfc:
+		if err := d.foldActionRows(); err != nil {
+			return err
+		}
 	}
 	for i := range d.Nodes {
 		n := &d.Nodes[i]
@@ -87,92 +90,100 @@ func (n *node) normalizeStereotype() error {
 	return nil
 }
 
+// Older editor imports could retain v3 children with lowercased type names.
 const (
 	legacyLane = "bpmnswimlane"
 	legacyRow  = "sfcactiontablerow"
+
+	actionRowHeight = 30
 )
 
-// Older editor imports could retain v3 children with lowercased type names.
-// Validate IDs before removing records, regardless of parent/child order.
-func (d *diagram) recoverChildNodes() error {
-	var childType, parentType string
-	switch d.Type {
-	case diagramBPMN:
-		childType, parentType = legacyLane, nodeBpmnPool
-	case diagramSfc:
-		childType, parentType = legacyRow, nodeSfcActionTable
-	default:
-		return nil
-	}
-	var children []*node
+// V4 has no lane. Like the editor, draw one as a named pool within its pool.
+func (d *diagram) repairLanes() {
+	lanes := make(map[string]string)
 	for i := range d.Nodes {
-		if d.Nodes[i].Type == childType {
-			children = append(children, &d.Nodes[i])
+		if n := &d.Nodes[i]; n.Type == legacyLane {
+			n.Type = nodeBpmnPool
+			lanes[n.ID] = n.ID
 		}
 	}
-	if len(children) == 0 {
+	d.reconnect(lanes)
+}
+
+// Point connectors at the shape that replaced a legacy child. The editor's
+// placeholder had unnamed ports, which resolved to the one at the bottom.
+func (d *diagram) reconnect(replacements map[string]string) {
+	for i := range d.Edges {
+		e := &d.Edges[i]
+		if id, ok := replacements[e.Source]; ok {
+			e.Source, e.SourceHandle = id, orDefault(e.SourceHandle, "bottom")
+		}
+		if id, ok := replacements[e.Target]; ok {
+			e.Target, e.TargetHandle = id, orDefault(e.TargetHandle, "bottom")
+		}
+	}
+}
+
+// Fold saved rows into their table, regardless of parent/child order. A row
+// dragged out of its table becomes a table of its own under the same ID.
+func (d *diagram) foldActionRows() error {
+	var rows []*node
+	for i := range d.Nodes {
+		if d.Nodes[i].Type == legacyRow {
+			rows = append(rows, &d.Nodes[i])
+		}
+	}
+	if len(rows) == 0 {
 		return nil
 	}
-	index := make(map[string]*node, len(d.Nodes))
+	ids := make(map[string]bool, len(d.Nodes))
+	tables := make(map[string]*node)
 	for i := range d.Nodes {
 		n := &d.Nodes[i]
-		if n.ID == "" || index[n.ID] != nil {
+		if n.ID == "" || ids[n.ID] {
 			return fmt.Errorf("invalid or duplicate node ID %q", n.ID)
 		}
-		index[n.ID] = n
-	}
-	for _, n := range children {
-		if parent := index[n.ParentID]; parent == nil || parent.Type != parentType {
-			return fmt.Errorf("invalid %s parent %q", childType, n.ParentID)
+		ids[n.ID] = true
+		if n.Type == nodeSfcActionTable {
+			tables[n.ID] = n
 		}
 	}
-	if childType == legacyLane {
-		d.flattenLanes(index)
-	} else {
-		foldActionRows(children, index)
-	}
-	// Any connector to a removed record will fail normal endpoint validation.
-	d.Nodes = slices.DeleteFunc(d.Nodes, func(n node) bool { return n.Type == childType })
-	return nil
-}
-
-// Legacy bounds are already parent-relative here. Compose both offsets
-// once so a task keeps its canvas position when reparented to its pool.
-func (d *diagram) flattenLanes(index map[string]*node) {
-	for i := range d.Nodes {
-		n := &d.Nodes[i]
-		if lane := index[n.ParentID]; lane != nil && lane.Type == legacyLane {
-			n.Position.X += lane.Position.X
-			n.Position.Y += lane.Position.Y
-			n.ParentID = lane.ParentID
-		}
-	}
-}
-
-func foldActionRows(rows []*node, index map[string]*node) {
 	slices.SortStableFunc(rows, func(a, b *node) int { return cmp.Compare(a.Position.Y, b.Position.Y) })
 	// Preserve newer edits to embedded rows in partially converted tables.
 	seen := make(map[string]map[metadataString]bool)
+	replacements := make(map[string]string, len(rows))
 	for _, n := range rows {
-		table := index[n.ParentID]
-		ids := seen[table.ID]
-		if ids == nil {
-			ids = make(map[metadataString]bool)
-			for _, row := range table.Data.ActionRows {
-				ids[row.ID] = true
-			}
-			seen[table.ID] = ids
-		}
-		if ids[metadataString(n.ID)] {
-			continue
-		}
 		data := &n.Data
-		row := actionRow{
+		row := decodeActionRow(actionRow{
 			ID: metadataString(n.ID), Name: data.Name, FillColor: data.FillColor,
 			StrokeColor: data.StrokeColor, TextColor: data.TextColor,
+		})
+		table := tables[n.ParentID]
+		if table == nil {
+			// The table draws no name or colors of its own.
+			data.Name, data.FillColor, data.StrokeColor, data.TextColor = "", "", "", ""
+			data.ActionRows = []actionRow{row}
+			n.Type, n.Height = nodeSfcActionTable, actionRowHeight
+			replacements[n.ID] = n.ID
+			continue
 		}
-		table.Data.ActionRows = append(table.Data.ActionRows, decodeActionRow(row))
+		replacements[n.ID] = table.ID
+		embedded := seen[table.ID]
+		if embedded == nil {
+			embedded = make(map[metadataString]bool)
+			for _, r := range table.Data.ActionRows {
+				embedded[r.ID] = true
+			}
+			seen[table.ID] = embedded
+		}
+		if !embedded[row.ID] {
+			embedded[row.ID] = true
+			table.Data.ActionRows = append(table.Data.ActionRows, row)
+		}
 	}
+	d.reconnect(replacements)
+	d.Nodes = slices.DeleteFunc(d.Nodes, func(n node) bool { return n.Type == legacyRow })
+	return nil
 }
 
 // The editor's importer emits the flag for both manual and generated
