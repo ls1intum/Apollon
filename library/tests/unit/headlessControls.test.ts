@@ -138,7 +138,7 @@ it.each(["source", "target"] as const)(
 )
 
 describe("connectors in a headless export", () => {
-  const load = () => {
+  const load = (fixture = "class-diagram") => {
     vi.stubGlobal(
       "DOMMatrixReadOnly",
       class {
@@ -147,7 +147,7 @@ describe("connectors in a headless export", () => {
     )
     const file = join(
       import.meta.dirname,
-      "../../../standalone/webapp/tests/fixtures/class-diagram.json"
+      `../../../standalone/webapp/tests/fixtures/${fixture}.json`
     )
     return importDiagram(JSON.parse(readFileSync(file, "utf8")))
   }
@@ -161,30 +161,48 @@ describe("connectors in a headless export", () => {
     )
   }
 
-  it.each(["", null, undefined])(
-    "uses the default sides when a handle is %j",
-    async (handle) => {
-      const model = load()
-      const named = await paths({
+  // React Flow resolves an empty handle to the first one a node mounts. Straight
+  // connectors show the exact side. Server models without the field use defaults.
+  it.each([
+    ["", "top-left", "top-left"],
+    [null, "right", "left"],
+    [undefined, "right", "left"],
+  ])("resolves a handle of %j to %s and %s", async (handle, source, target) => {
+    const model = load("use-case-diagram")
+    const connect = (sourceHandle: unknown, targetHandle: unknown) =>
+      ({
         ...model,
-        edges: model.edges.map((edge) => ({
-          ...edge,
-          sourceHandle: "right",
-          targetHandle: "left",
-        })),
-      })
-      const unnamed = await paths({
-        ...model,
-        edges: model.edges.map((edge) => ({
-          ...edge,
-          sourceHandle: handle,
-          targetHandle: handle,
-        })) as UMLModel["edges"],
-      })
-      expect(named).toHaveLength(model.edges.length)
-      expect(unnamed).toEqual(named)
-    }
-  )
+        edges: model.edges.map((e) => ({ ...e, sourceHandle, targetHandle })),
+      }) as UMLModel
+    const named = await paths(connect(source, target))
+    expect(named).toHaveLength(model.edges.length)
+    expect(await paths(connect(handle, handle))).toEqual(named)
+  })
+
+  it("resolves an empty handle to the first supplied measurement", () => {
+    const model = load()
+    const [edge] = model.edges
+    const handle = (id: string, type: "source" | "target") => ({
+      id,
+      type,
+      position: Position.Bottom,
+      x: 0,
+      y: 0,
+    })
+    const nodes = model.nodes.map((node) => ({
+      ...node,
+      handles: [handle("bottom", "source"), handle("left", "target")],
+    }))
+    const { edges } = withHeadlessHandles({
+      ...model,
+      nodes,
+      edges: [{ ...edge, sourceHandle: "", targetHandle: "" }],
+    })
+    expect(edges[0]).toMatchObject({
+      sourceHandle: "bottom",
+      targetHandle: "left",
+    })
+  })
 
   // The editor cannot draw these either. Its own export omits them.
   it("exports the rest of a diagram with a connector to a deleted node", async () => {

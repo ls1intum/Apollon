@@ -1,11 +1,12 @@
 import type { NodeHandle } from "@xyflow/system"
 import { Position, type Edge } from "@xyflow/react"
-import type { UMLModel } from "@/typings"
+import type { ApollonNode, UMLModel } from "@/typings"
 import { HandleId } from "@/nodes/wrappers/DefaultNodeWrapper"
 import {
   getDistributedHandleOffsets,
   getEllipseHandlePosition,
 } from "@/utils/edgeUtils"
+import { getConnectionMode } from "@/utils/connectionModes"
 import { getNodeConnectionRect } from "@/utils/geometry/nodeGeometry"
 
 // DefaultNodeWrapper declares nine slots per side in clockwise order.
@@ -15,21 +16,54 @@ const slots = new Map<string, number>(
   Object.values(HandleId).map((id, i) => [id, i % 9])
 )
 
+const suppliedHandles = (node?: ApollonNode) =>
+  (node as { handles?: NodeHandle[] } | undefined)?.handles
+
+// React Flow attaches a connector without a named handle to the first handle of
+// the node. The editor saves such a handle as an empty string.
+function resolveHandle(
+  handle: string | null | undefined,
+  type: "source" | "target",
+  node?: ApollonNode
+): string {
+  if (handle) return handle
+  const supplied = suppliedHandles(node)
+  const first = supplied?.find((h) => h.type === type) ?? supplied?.[0]
+  if (first?.id) return first.id
+  // Models that never passed through the editor may omit the handle.
+  if (handle !== "") return type === "source" ? HandleId.Right : HandleId.Left
+  // These nodes do not mount the corner handles that come before the top one.
+  const mode = getConnectionMode(node?.type)
+  return mode === "four-center" ||
+    mode === "parallelogram" ||
+    node?.type === "activityForkNode"
+    ? HandleId.Top
+    : HandleId.TopLeft
+}
+
 export function withHeadlessHandles(model: UMLModel) {
-  const nodeIds = new Set(model.nodes.map((node) => node.id))
+  const nodesById = new Map(model.nodes.map((node) => [node.id, node]))
   // The editor draws neither hidden connectors nor those to a deleted node.
   // Leave them out here, so any other connector that is missing is an error.
   const edges = model.edges
     .filter(
       (edge) =>
-        nodeIds.has(edge.source) &&
-        nodeIds.has(edge.target) &&
+        nodesById.has(edge.source) &&
+        nodesById.has(edge.target) &&
         !(edge as Edge).hidden
     )
     .map((edge) => ({
       ...edge,
-      sourceHandle: edge.sourceHandle || HandleId.Right,
-      targetHandle: edge.targetHandle || HandleId.Left,
+      sourceHandle: resolveHandle(
+        edge.sourceHandle,
+        "source",
+        nodesById.get(edge.source)
+      ),
+      targetHandle: resolveHandle(
+        edge.targetHandle,
+        "target",
+        nodesById.get(edge.target)
+      ),
     }))
   const required = new Map<string, Set<string>>()
   function add(node: string, id: string) {
@@ -43,7 +77,7 @@ export function withHeadlessHandles(model: UMLModel) {
   }
   const nodes = model.nodes.map((node) => {
     const ids = required.get(node.id)
-    const supplied = (node as typeof node & { handles?: NodeHandle[] }).handles
+    const supplied = suppliedHandles(node)
     const handles = [...(supplied ?? [])]
     // Even isolated nodes need initialized handle bounds before the solver
     // can settle. React Flow treats an absent array as unmeasured.
