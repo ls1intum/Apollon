@@ -279,6 +279,8 @@ export function convertV3NodeTypeToV4(v3Type: string): string {
     BPMNDataObject: "bpmnDataObject",
     BPMNDataStore: "bpmnDataStore",
     BPMNPool: "bpmnPool",
+    // v4 has no lane. A pool within the pool draws the same named rectangle.
+    BPMNSwimlane: "bpmnPool",
     BPMNGroup: "bpmnGroup",
 
     // SFC Diagram
@@ -667,6 +669,7 @@ function convertV3NodeDataToV4(
     case "BPMNDataObject":
     case "BPMNDataStore":
     case "BPMNPool":
+    case "BPMNSwimlane":
     case "BPMNGroup":
       return baseData
 
@@ -711,13 +714,12 @@ export function convertV3MessagesToV4(
   }
   const result: MessageData[] = []
   for (const [index, m] of values.entries()) {
-    if (
-      !m ||
-      typeof m !== "object" ||
-      !("direction" in m) ||
-      (m.direction !== "source" && m.direction !== "target")
-    )
-      continue
+    if (!m || typeof m !== "object") continue
+    // v3 pointed a message without a direction at "target", v4's "source".
+    const given = "direction" in m ? m.direction : undefined
+    const isLegacy = !("text" in m && typeof m.text === "string")
+    const direction = given || (isLegacy ? "target" : "source")
+    if (direction !== "source" && direction !== "target") continue
     let id = "id" in m && typeof m.id === "string" ? m.id : ""
     if (!id) {
       const prefix = `${relationshipId}-message-${index}`
@@ -726,12 +728,12 @@ export function convertV3MessagesToV4(
       ids.add(id)
     }
     if ("text" in m && typeof m.text === "string") {
-      result.push({ id, text: m.text, direction: m.direction })
+      result.push({ id, text: m.text, direction })
     } else if ("name" in m && typeof m.name === "string") {
       result.push({
         id,
         text: m.name,
-        direction: m.direction === "source" ? "target" : "source",
+        direction: direction === "source" ? "target" : "source",
       })
     }
   }

@@ -19,17 +19,25 @@ describe("historical editor output", () => {
   }
 
   it.each(["populatedPool", "savedPool"] as const)(
-    "keeps tasks and their connector in the same canvas positions for %s",
+    "keeps the lane as a named pool around its tasks for %s",
     (key) => {
       const { nodes, edges } = importDiagram(historicalModels()[key])
-      expect(nodes.map((n) => n.id)).toEqual(["pool", "a", "b"])
+      expect(nodes.map((n) => n.id)).toEqual(["pool", "lane", "a", "b"])
       expect(nodes[1]).toMatchObject({
+        type: "bpmnPool",
         parentId: "pool",
-        position: { x: 90, y: 140 },
+        position: { x: 40, y: 120 },
+        width: 560,
+        height: 120,
+        data: { name: "Shipping" },
       })
       expect(nodes[2]).toMatchObject({
-        parentId: "pool",
-        position: { x: 330, y: 140 },
+        parentId: "lane",
+        position: { x: 50, y: 20 },
+      })
+      expect(nodes[3]).toMatchObject({
+        parentId: "lane",
+        position: { x: 290, y: 20 },
       })
       expect(edges[0]).toMatchObject({
         type: "BPMNSequenceFlow",
@@ -39,15 +47,50 @@ describe("historical editor output", () => {
     }
   )
 
-  it("rejects orphaned lanes and connectors directly to a lane", () => {
-    const { savedPool, populatedPool } = historicalModels()
-    savedPool.nodes.splice(0, 1)
-    expect(() => importDiagram(savedPool)).toThrow(/belong to a pool/)
-    populatedPool.relationships.e = {
-      ...populatedPool.relationships.e,
-      target: { element: "lane", direction: "Left" },
-    }
-    expect(() => importDiagram(populatedPool)).toThrow(/connector endpoint/)
+  it("keeps lane colors, feedback and quiz selections attached to the lane", () => {
+    const { populatedPool } = historicalModels()
+    const model = importDiagram({
+      ...populatedPool,
+      elements: {
+        ...populatedPool.elements,
+        lane: {
+          ...(populatedPool.elements as Record<string, object>).lane,
+          fillColor: "#ccffee",
+          textColor: "#ab1234",
+        },
+      },
+      assessments: {
+        lane: { modelElementId: "lane", elementType: "BPMNSwimlane", score: 1 },
+      },
+      interactive: { elements: { lane: true }, relationships: {} },
+    })
+    const lane = model.nodes.find((n) => n.id === "lane")
+    expect(lane?.data).toMatchObject({
+      name: "Shipping",
+      fillColor: "#ccffee",
+      textColor: "#ab1234",
+    })
+    expect(model.assessments.lane).toMatchObject({ score: 1 })
+    expect(model.interactive?.elements).toEqual({ lane: true })
+  })
+
+  it("opens a saved lane that was dragged out of its pool, with its connector", () => {
+    const { nodes, edges } = importDiagram(historicalModels().detachedLane)
+    expect(nodes.map((n) => n.id)).toEqual(["pool", "lane", "a", "b"])
+    expect(nodes[1]).toMatchObject({
+      type: "bpmnPool",
+      position: { x: 90, y: 400 },
+      data: { name: "Shipping" },
+    })
+    expect(nodes[1].parentId).toBeUndefined()
+    expect(nodes[2].parentId).toBe("lane")
+    // React Flow resolved the placeholder's unnamed port to its bottom side.
+    expect(edges[0]).toMatchObject({
+      source: "b",
+      target: "lane",
+      sourceHandle: "left",
+      targetHandle: "bottom",
+    })
   })
 
   it("ignores an envelope revision but requires a supported model version", () => {
@@ -112,6 +155,46 @@ describe("historical editor output", () => {
       type: "colorDescription",
       data: { name: "Ready" },
     })
+  })
+
+  it("moves a connector from a folded row to its table", () => {
+    const { nodes, edges } = importDiagram(historicalModels().detachedRow)
+    expect(nodes[1].data.actionRows).toEqual([
+      { id: "first", identifier: "N", name: "Start pump" },
+    ])
+    expect(edges[0]).toMatchObject({ target: "table", targetHandle: "bottom" })
+  })
+
+  it("opens a saved action row that was dragged out of its table", () => {
+    const { nodes, edges } = importDiagram(historicalModels().detachedRow)
+    expect(nodes.map((n) => n.id)).toEqual(["a", "table", "second"])
+    // The row keeps its element ID, so feedback and connectors stay attached.
+    expect(nodes[2]).toMatchObject({
+      type: "sfcActionTable",
+      position: { x: 300, y: 320 },
+      width: 200,
+      height: 30,
+      measured: { width: 200, height: 30 },
+    })
+    expect(nodes[2].data).toEqual({
+      name: "",
+      actionRows: [{ id: "second-row", identifier: "R", name: "Release" }],
+    })
+    expect(edges[1]).toMatchObject({ target: "second", targetHandle: "left" })
+  })
+
+  // v3.4.6 CommunicationLinkMessage uses `values?.direction || "target"`.
+  // The legacy target arrow is the source arrow in v4.
+  it("keeps a message without a direction using the v3 default", () => {
+    expect(
+      convertV3MessagesToV4({ m: { id: "m", name: "call()" } }, "e")
+    ).toEqual([{ id: "m", text: "call()", direction: "source" }])
+    const { undirectedMessages } = historicalModels()
+    expect(importDiagram(undirectedMessages).edges[0].data.messages).toEqual([
+      { id: "1", text: "Hi", direction: "source" },
+      { id: "2", text: "Bye", direction: "source" },
+      { id: "3", text: "Later", direction: "source" },
+    ])
   })
 
   it("reserves existing IDs even if a generated ID would collide", () => {

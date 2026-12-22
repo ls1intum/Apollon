@@ -112,6 +112,17 @@ export function historicalModels() {
       ],
       [edge("CommunicationLink", { messages, ...extra })]
     )
+  const savedLane = v4Node(
+    "lane",
+    "bpmnswimlane",
+    "Shipping",
+    40,
+    120,
+    560,
+    120
+  )
+  const row = (id: string, name: string, x: number, y: number) =>
+    v4Node(id, "sfcactiontablerow", name, x, y, 200, 30)
   return {
     populatedPool: v3(
       "BPMN",
@@ -127,10 +138,7 @@ export function historicalModels() {
       "BPMN",
       [
         v4Node("pool", "bpmnPool", "Order", 70, 90, 600, 240),
-        {
-          ...v4Node("lane", "bpmnswimlane", "Shipping", 40, 120, 560, 120),
-          parentId: "pool",
-        },
+        { ...savedLane, parentId: "pool" },
         {
           ...v4Node("a", "bpmnTask", "Pack", 50, 20, 120, 60),
           parentId: "lane",
@@ -147,6 +155,54 @@ export function historicalModels() {
         }),
       ]
     ),
+    // Editor versions before #944 drew an unknown shape as a plain box. Dragging
+    // it cleared its parent, and connectors to it had no named port.
+    detachedLane: saved(
+      "BPMN",
+      [
+        v4Node("pool", "bpmnPool", "Order", 70, 90, 600, 240),
+        { ...savedLane, position: { x: 90, y: 400 } },
+        {
+          ...v4Node("a", "bpmnTask", "Pack", 50, 20, 120, 60),
+          parentId: "lane",
+        },
+        v4Node("b", "bpmnTask", "Ship", 800, 430, 120, 60),
+      ],
+      [
+        {
+          ...edge("BPMNSequenceFlow", { flowType: "sequence" }),
+          source: "b",
+          target: "lane",
+          sourceHandle: "left",
+          targetHandle: null,
+        },
+      ]
+    ),
+    detachedRow: saved(
+      "Sfc",
+      [
+        v4Node("a", "sfcStart", "Init", 20, 0, 160, 70),
+        v4Node("table", "sfcActionTable", "", 300, 130, 200, 30),
+        {
+          ...row("first", '["N","Start pump"]', 0, 0),
+          parentId: "table",
+        },
+        row("second", '["R","Release"]', 300, 320),
+      ],
+      [
+        {
+          ...edge("SfcDiagramEdge", { label: "" }),
+          target: "first",
+          targetHandle: null,
+        },
+        {
+          ...edge("SfcDiagramEdge", { label: "" }),
+          id: "e2",
+          sourceHandle: "bottom",
+          target: "second",
+        },
+      ]
+    ),
     subsystemShown: subsystem(true),
     subsystemHidden: subsystem(false),
     clearedCondition: v3("Sfc", sfc, { e: link("SfcTransition", cleared) }),
@@ -157,27 +213,11 @@ export function historicalModels() {
         v4Node("b", "sfcStep", "Run", 300, 0, 160, 70),
         v4Node("table", "sfcActionTable", "", 300, 130, 200, 60),
         {
-          ...v4Node(
-            "second",
-            "sfcactiontablerow",
-            '["R","Release"]',
-            0,
-            30,
-            200,
-            30
-          ),
+          ...row("second", '["R","Release"]', 0, 30),
           parentId: "table",
         },
         {
-          ...v4Node(
-            "first",
-            "sfcactiontablerow",
-            '["N","Start pump"]',
-            0,
-            0,
-            200,
-            30
-          ),
+          ...row("first", '["N","Start pump"]', 0, 0),
           parentId: "table",
         },
       ],
@@ -196,5 +236,10 @@ export function historicalModels() {
       { name: "Bye", direction: "target" },
     ]),
     damagedMessages: communication("broken"),
+    undirectedMessages: communication([
+      { id: "1", text: "Hi" },
+      { id: "2", name: "Bye", direction: "" },
+      { id: "3", text: "Later", direction: null },
+    ]),
   }
 }
