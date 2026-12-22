@@ -50,6 +50,7 @@ export function SfcActionTable({
           height={minHeight}
           id={id}
           data={data}
+          showAssessmentResults={!isDiagramModifiable}
         />
       </div>
 
