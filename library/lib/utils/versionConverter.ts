@@ -4,6 +4,8 @@
  * these with proper types would require defining the full v3/v2 envelope and
  * isn't in scope here. */
 import type { UMLModel, ApollonNode, ApollonEdge, Assessment } from "../typings"
+import { normalizeLegacyDrawing } from "./legacyDrawing"
+import { importTransitionLabel } from "../edges/labelTypes/sfcCondition"
 import { transformEdges } from "../services/migration/EdgeTransformer"
 import { STRAIGHT_HOOK_EDGE_TYPES } from "../edges/edgeRoutingBehavior"
 import { UMLDiagramType } from "../types/DiagramType"
@@ -15,8 +17,6 @@ import type {
   V3UMLElement,
   V3UMLRelationship,
   V3Assessment,
-  V3Message,
-  V3Messages,
 } from "./v3Typings"
 import { log } from "../logger"
 import { applyTags, taggableElements } from "./tagUtils"
@@ -148,7 +148,7 @@ export function convertV2ToV4(v2Data: V2DiagramFormat): UMLModel {
 export function isV2Format(data: any): data is V2DiagramFormat {
   return (
     data &&
-    data.version &&
+    typeof data.version === "string" &&
     data.version.startsWith("2.") &&
     data.size &&
     data.type &&
@@ -235,6 +235,7 @@ export function convertV3NodeTypeToV4(v3Type: string): string {
     Component: "component",
     ComponentInterface: "componentInterface",
     Subsystem: "componentSubsystem",
+    ComponentSubsystem: "componentSubsystem",
 
     // Deployment Diagram
     DeploymentNode: "deploymentNode",
@@ -278,6 +279,8 @@ export function convertV3NodeTypeToV4(v3Type: string): string {
     BPMNDataObject: "bpmnDataObject",
     BPMNDataStore: "bpmnDataStore",
     BPMNPool: "bpmnPool",
+    // v4 has no lane. A pool within the pool draws the same named rectangle.
+    BPMNSwimlane: "bpmnPool",
     BPMNGroup: "bpmnGroup",
 
     // SFC Diagram
@@ -289,6 +292,7 @@ export function convertV3NodeTypeToV4(v3Type: string): string {
     SfcPreviewSpacer: "sfcPreviewSpacer",
 
     // Special nodes
+    ColorLegend: "colorDescription",
     ColorDescription: "colorDescription",
     TitleAndDescription: "titleAndDesctiption", // Note the typo in V4: "desctiption"
   }
@@ -356,6 +360,7 @@ export function convertV3EdgeTypeToV4(
 
     // Flowchart
     FlowchartFlowline: "FlowChartFlowline",
+    SfcTransition: "SfcDiagramEdge",
   }
   if (v3Type === "BPMNFlow" && flowType) {
     const flowTypeMap: Record<string, string> = {
@@ -363,6 +368,7 @@ export function convertV3EdgeTypeToV4(
       message: "BPMNMessageFlow",
       association: "BPMNAssociationFlow",
       dataAssociation: "BPMNDataAssociationFlow",
+      "data association": "BPMNDataAssociationFlow",
     }
     return flowTypeMap[flowType] || "BPMNSequenceFlow" // Default to sequence flow
   }
@@ -554,6 +560,7 @@ function convertV3NodeDataToV4(
       return componentData
     }
 
+    case "Subsystem":
     case "ComponentSubsystem": {
       const subsystemData: ComponentSubsystemNodeProps = {
         ...baseData,
@@ -578,6 +585,9 @@ function convertV3NodeDataToV4(
       }
       return deploymentComponentData
     }
+
+    case "SfcActionTable":
+      return { ...baseData, actionRows: [] }
 
     case "PetriNetPlace": {
       let capacity: number | "Infinity" = "Infinity"
@@ -659,6 +669,7 @@ function convertV3NodeDataToV4(
     case "BPMNDataObject":
     case "BPMNDataStore":
     case "BPMNPool":
+    case "BPMNSwimlane":
     case "BPMNGroup":
       return baseData
 
@@ -667,36 +678,68 @@ function convertV3NodeDataToV4(
       return baseData
   }
 }
-/**
- * Convert V3 messages format to V4 MessageData array
- */
-export function convertV3MessagesToV4(
-  messages: V3Messages | MessageData[] | undefined
-): MessageData[] {
-  if (!messages) {
-    return []
-  }
 
-  // If already V4 format (array), return as is
-  if (Array.isArray(messages)) {
-    return messages as MessageData[]
-  }
-
-  // If V3 format (object with IDs), convert to array
-  if (typeof messages === "object" && messages !== null) {
-    return Object.values(messages).map((message: V3Message) => ({
-      text: message.name,
-      direction: message.direction === "source" ? "target" : "source",
-      id: message.id,
-    }))
-  }
-
-  return []
+function isCurrentMessage(value: unknown): value is MessageData {
+  return (
+    !!value &&
+    typeof value === "object" &&
+    "id" in value &&
+    typeof value.id === "string" &&
+    value.id !== "" &&
+    "text" in value &&
+    typeof value.text === "string" &&
+    "direction" in value &&
+    (value.direction === "source" || value.direction === "target")
+  )
 }
 
-/**
- * Convert v3 element to v4 node
- */
+// Both formats can be arrays. Legacy arrows name the sender, v4 arrows
+// name the recipient. Keep valid siblings when a saved message is damaged.
+export function convertV3MessagesToV4(
+  messages: unknown,
+  relationshipId = "link"
+): MessageData[] {
+  if (!messages || typeof messages !== "object") return []
+  if (Array.isArray(messages) && messages.every(isCurrentMessage))
+    return messages
+
+  const values: unknown[] = Array.isArray(messages)
+    ? messages
+    : Object.values(messages)
+  // Reserve explicit IDs first, including entries later in a mixed array.
+  const ids = new Set<string>()
+  for (const m of values) {
+    if (m && typeof m === "object" && "id" in m && typeof m.id === "string")
+      ids.add(m.id)
+  }
+  const result: MessageData[] = []
+  for (const [index, m] of values.entries()) {
+    if (!m || typeof m !== "object") continue
+    // v3 pointed a message without a direction at "target", v4's "source".
+    const given = "direction" in m ? m.direction : undefined
+    const isLegacy = !("text" in m && typeof m.text === "string")
+    const direction = given || (isLegacy ? "target" : "source")
+    if (direction !== "source" && direction !== "target") continue
+    let id = "id" in m && typeof m.id === "string" ? m.id : ""
+    if (!id) {
+      const prefix = `${relationshipId}-message-${index}`
+      id = prefix
+      for (let suffix = 1; ids.has(id); suffix++) id = `${prefix}-${suffix}`
+      ids.add(id)
+    }
+    if ("text" in m && typeof m.text === "string") {
+      result.push({ id, text: m.text, direction })
+    } else if ("name" in m && typeof m.name === "string") {
+      result.push({
+        id,
+        text: m.name,
+        direction: direction === "source" ? "target" : "source",
+      })
+    }
+  }
+  return result
+}
+
 function convertV3ElementToV4Node(
   element: V3UMLElement,
   allElements: Record<string, V3UMLElement>
@@ -768,13 +811,16 @@ function convertV3RelationshipToV4Edge(
     sourceHandle: convertV3HandleToV4(relationship.source.direction || ""),
     targetHandle: convertV3HandleToV4(relationship.target.direction || ""),
     data: {
-      label: relationship.name || "",
+      label:
+        relationship.type === "SfcTransition"
+          ? importTransitionLabel(relationship.name || "")
+          : relationship.name || "",
       sourceMultiplicity: relationship.source.multiplicity || "",
       targetMultiplicity: relationship.target.multiplicity || "",
       sourceRole: relationship.source.role || "",
       targetRole: relationship.target.role || "",
       isManuallyLayouted: relationship.isManuallyLayouted || false,
-      messages: convertV3MessagesToV4(relationship.messages),
+      messages: convertV3MessagesToV4(relationship.messages, relationship.id),
       // Preserve flowType for BPMN edges
       ...(relationship.flowType && { flowType: relationship.flowType }),
       // Visual properties
@@ -849,7 +895,7 @@ export function convertV3ToV4(v3Data: V3DiagramFormat | V3UMLModel): UMLModel {
     })
   }
 
-  return {
+  return normalizeLegacyDrawing({
     version: CURRENT_MODEL_VERSION,
     id,
     title,
@@ -874,7 +920,7 @@ export function convertV3ToV4(v3Data: V3DiagramFormat | V3UMLModel): UMLModel {
             ),
           }
         : undefined,
-  }
+  })
 }
 
 /**
@@ -912,7 +958,7 @@ export function isV3Format(data: any): data is V3DiagramFormat {
 export function isV4Format(data: any): data is UMLModel {
   return (
     data &&
-    data.version &&
+    typeof data.version === "string" &&
     data.version.startsWith("4.") &&
     Array.isArray(data.nodes) &&
     Array.isArray(data.edges) &&
@@ -1046,12 +1092,49 @@ function stripRuntimeInteractionState(model: UMLModel): UMLModel {
   return changed ? { ...model, nodes, edges } : model
 }
 
+// Some older imports were saved as v4 with unconverted message arrays
+// or a sequence flow where BPMN only permits a data association.
+function repairImportedEdges(model: UMLModel) {
+  if (model.type === UMLDiagramType.CommunicationDiagram) {
+    for (const { type, id, data } of model.edges) {
+      if (type !== "CommunicationLink" || data?.messages == null) continue
+      const messages = convertV3MessagesToV4(data.messages, id)
+      if (messages !== data.messages) data.messages = messages
+    }
+  } else if (model.type === UMLDiagramType.BPMN) {
+    const dataNodes = new Set(
+      model.nodes
+        .filter(
+          (n) => n.type === "bpmnDataObject" || n.type === "bpmnDataStore"
+        )
+        .map((n) => n.id)
+    )
+    for (const edge of model.edges) {
+      if (
+        edge.data?.flowType !== "data association" ||
+        typeof edge.data.isManuallyLayouted !== "boolean"
+      )
+        continue
+      if (
+        edge.type === "BPMNSequenceFlow" &&
+        (dataNodes.has(edge.source) || dataNodes.has(edge.target))
+      ) {
+        edge.type = "BPMNDataAssociationFlow"
+      }
+      // Retire the obsolete spelling so future user edits always win.
+      edge.data.flowType = "dataAssociation"
+    }
+  }
+}
+
 /**
  * The single normalization pass every incoming model must pass through, whatever
  * its origin. Keep it idempotent and version-agnostic so already-saved `4.0.0`
  * files are repaired on load rather than gated behind a version check.
  */
 export function normalizeModel(model: UMLModel): UMLModel {
+  normalizeLegacyDrawing(model)
+  repairImportedEdges(model)
   return stripRuntimeInteractionState(
     normalizeElementTags(
       normalizeClassStereotypes(normalizeStraightEdgeWaypoints(model))

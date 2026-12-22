@@ -101,6 +101,8 @@ export interface ApollonLabels {
   node: string
   attribute: string
   method: string
+  /** Optional for dictionaries authored before action rows had feedback. */
+  actionRow?: string
   /** Visible title for a concrete node type identifier. */
   nodeTypeLabel: (nodeType?: string) => string
 
@@ -405,6 +407,7 @@ const RESOLVED_DEFAULT_LABELS: ResolvedApollonLabels = Object.freeze({
   node: "Node",
   attribute: "Attribute",
   method: "Method",
+  actionRow: "Action row",
   nodeTypeLabel: defaultNodeTypeLabel,
   startEvent: "Start Event",
   intermediateEvent: "Intermediate Event",

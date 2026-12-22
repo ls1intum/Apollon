@@ -20,7 +20,7 @@ import {
 } from "@/utils/gradingInstruction"
 
 /** The coarse category stored on an Assessment's `elementType`. */
-type ElementType = "node" | "attribute" | "method" | "edge"
+type ElementType = "node" | "attribute" | "method" | "actionRow" | "edge"
 
 interface Props {
   elementId: string
@@ -85,6 +85,7 @@ export const GiveFeedbackAssessmentBox = ({
     node: t.node,
     attribute: t.attribute,
     method: t.method,
+    actionRow: t.actionRow,
     edge: t.edge,
   }
   const referenceId = useId()

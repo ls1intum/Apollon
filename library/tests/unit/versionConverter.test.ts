@@ -346,6 +346,17 @@ describe("convertV3EdgeTypeToV4", () => {
       )
     })
 
+    it("imports the spaced data association spelling written by the old BPMN editor", () => {
+      const flow = makeV3Relationship({
+        type: "BPMNFlow",
+        flowType: "data association",
+      })
+      const model = importDiagram(
+        makeV3Model({ type: "BPMN", relationships: { flow } })
+      )
+      expect(model.edges[0].type).toBe("BPMNDataAssociationFlow")
+    })
+
     it("defaults BPMNFlow with unknown flowType to BPMNSequenceFlow", () => {
       expect(convertV3EdgeTypeToV4("BPMNFlow", "unknownFlowType")).toBe(
         "BPMNSequenceFlow"
@@ -377,6 +388,28 @@ describe("convertV3MessagesToV4", () => {
       { id: "m1", text: "hello", direction: "source" as const },
     ]
     expect(convertV3MessagesToV4(v4Messages)).toBe(v4Messages)
+  })
+
+  it("imports v2 message names and arrows and keeps IDs stable across repeated imports", () => {
+    const link = makeV3Relationship({
+      type: "CommunicationLink",
+      messages: [
+        { name: "call()", direction: "source" },
+        { id: "m2", name: "reply()", direction: "target" },
+        { id: "m3", text: "modern", direction: "target" },
+      ],
+    })
+    const model = makeV2Data({
+      type: "CommunicationDiagram",
+      relationships: [link],
+    })
+    const converted = importDiagram(model).edges[0].data?.messages
+    expect(converted).toEqual([
+      { id: expect.any(String), text: "call()", direction: "target" },
+      { id: "m2", text: "reply()", direction: "source" },
+      { id: "m3", text: "modern", direction: "target" },
+    ])
+    expect(importDiagram(model).edges[0].data?.messages).toEqual(converted)
   })
 
   it("converts V3 message object to V4 array with inverted direction (source→target)", () => {
@@ -987,14 +1020,12 @@ describe("convertV3ToV4", () => {
     expect(result.edges).toHaveLength(0)
   })
 
-  it("converts ComponentSubsystem (mapped from Subsystem V3 type name)", () => {
+  it("accepts the ComponentSubsystem alias", () => {
     const el = makeV3Element({
       id: "cs1",
       type: "ComponentSubsystem",
       displayStereotype: true,
     })
-    // Note: In the type map, "Subsystem" → "componentSubsystem", but the
-    // switch in convertV3NodeDataToV4 matches "ComponentSubsystem"
     const data = makeV3Wrapped({ elements: { cs1: el } })
     const result = convertV3ToV4(data)
     expect(result.nodes[0].data.isComponentSubsystemHeaderShown).toBe(true)
@@ -1682,5 +1713,146 @@ describe("normalizeElementTags", () => {
     )
     const data = imported.nodes[0].data as unknown as TaggedClassData
     expect(data.attributes[0].tags).toEqual(["T"])
+  })
+})
+
+describe("legacy import recovery", () => {
+  it("skips damaged entries without losing the remaining communication messages", () => {
+    const link = makeV3Relationship({
+      type: "CommunicationLink",
+      messages: [
+        null,
+        2,
+        {},
+        { name: 7, direction: "source" },
+        { text: "invalid", direction: "up" },
+        { name: "send", direction: "source" },
+        { id: "m", text: "reply", direction: "source" },
+      ],
+    })
+    expect(
+      importDiagram(makeV2Data({ relationships: [link] })).edges[0].data
+        .messages
+    ).toEqual([
+      { id: expect.any(String), text: "send", direction: "target" },
+      { id: "m", text: "reply", direction: "source" },
+    ])
+  })
+
+  it("repairs previously saved messages once and keeps modern arrows and IDs", () => {
+    const model = makeV4Model({
+      type: "CommunicationDiagram",
+      edges: [
+        {
+          id: "link",
+          type: "CommunicationLink",
+          data: {
+            messages: [
+              { name: "send", direction: "target" },
+              { text: "answer", direction: "target" },
+              { id: "kept", text: "edited", direction: "source" },
+            ],
+          },
+        },
+      ],
+    })
+    const repaired = importDiagram(model)
+    const messages = repaired.edges[0].data.messages
+    expect(messages).toEqual([
+      { id: expect.any(String), text: "send", direction: "source" },
+      { id: expect.any(String), text: "answer", direction: "target" },
+      { id: "kept", text: "edited", direction: "source" },
+    ])
+    expect(
+      importDiagram(structuredClone(repaired)).edges[0].data.messages
+    ).toEqual(messages)
+  })
+
+  it("recovers only misclassified BPMN links to data and respects later edits", () => {
+    const edge = (type: string, target: string, imported = true) => ({
+      type,
+      source: "task",
+      target,
+      data: {
+        flowType: "data association",
+        ...(imported && { isManuallyLayouted: false }),
+      },
+    })
+    const model = makeV4Model({
+      type: "BPMN",
+      nodes: [
+        { id: "task", type: "bpmnTask", data: {} },
+        { id: "store", type: "bpmnDataStore", data: {} },
+      ],
+      edges: [
+        edge("BPMNSequenceFlow", "store"),
+        edge("BPMNMessageFlow", "store"),
+        edge("BPMNSequenceFlow", "task"),
+        edge("BPMNSequenceFlow", "store", false),
+        edge("BPMNDataAssociationFlow", "store"),
+      ],
+    })
+    const repaired = importDiagram(model)
+    expect(repaired.edges.map((e) => e.type)).toEqual([
+      "BPMNDataAssociationFlow",
+      "BPMNMessageFlow",
+      "BPMNSequenceFlow",
+      "BPMNSequenceFlow",
+      "BPMNDataAssociationFlow",
+    ])
+    for (const e of repaired.edges) e.type = "BPMNSequenceFlow"
+    expect(
+      importDiagram(structuredClone(repaired)).edges.every(
+        (e) => e.type === "BPMNSequenceFlow"
+      )
+    ).toBe(true)
+  })
+
+  it("maps old SFC transitions and folds action rows in visual order", () => {
+    const row = (id: string, name: string, y: number) =>
+      makeV3Element({
+        id,
+        name,
+        type: "SfcActionTableRow",
+        owner: "table",
+        bounds: { y },
+        textColor: "#ab1234",
+      })
+    const model = importDiagram(
+      makeV3Model({
+        type: "Sfc",
+        elements: {
+          table: makeV3Element({ id: "table", type: "SfcActionTable" }),
+          b: row("b", "unstructured", 80),
+          a: row("a", '["N","Start pump"]', 50),
+        },
+        relationships: {
+          t: makeV3Relationship({ type: "SfcTransition", name: "ready" }),
+        },
+      })
+    )
+    expect(model.nodes).toHaveLength(1)
+    expect(model.nodes[0].data.actionRows).toEqual([
+      { id: "a", identifier: "N", name: "Start pump", textColor: "#ab1234" },
+      { id: "b", identifier: "", name: "unstructured", textColor: "#ab1234" },
+    ])
+    expect(model.edges[0]).toMatchObject({
+      type: "SfcDiagramEdge",
+      data: { label: "ready" },
+    })
+  })
+
+  it("imports a color legend with its label and color", () => {
+    const legend = makeV3Element({
+      type: "ColorLegend",
+      name: "Ready",
+      fillColor: "#ccffee",
+    })
+    expect(
+      importDiagram(makeV3Model({ elements: { legend } })).nodes[0]
+    ).toMatchObject({
+      type: "colorDescription",
+      data: { name: "Ready", fillColor: "#ccffee" },
+    })
   })
 })
