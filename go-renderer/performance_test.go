@@ -17,8 +17,8 @@ func TestPerformanceBudgets(t *testing.T) {
 		model, format            string
 		millis, kib, allocations int64
 	}{
-		// Include the four font files, but never shape their base64 as label text.
-		{"single-class", "embedded-strict", 40, 14000, 2500},
+		// Include the font files, but never shape their base64 as label text.
+		{"single-class", "embedded-strict", 10, 1000, 2500},
 		{"50", "svg", 8, 760, 5900},
 		{"50", "pdf", 15, 1150, 12500},
 		{"activity-50", "svg", 8, 620, 4500},
