@@ -13,3 +13,15 @@ export class RasterTooLargeError extends Error {
     this.name = "RasterTooLargeError"
   }
 }
+
+/**
+ * A connector whose nodes exist has no drawable endpoint, so the export would
+ * silently lose it. The code survives serialization across a worker boundary.
+ */
+export class UnresolvedConnectorError extends Error {
+  readonly code = "UNRESOLVED_CONNECTOR"
+  constructor(id: string) {
+    super(`Could not render connector "${id}"`)
+    this.name = "UnresolvedConnectorError"
+  }
+}

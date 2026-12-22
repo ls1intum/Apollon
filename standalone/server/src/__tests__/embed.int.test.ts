@@ -461,9 +461,7 @@ describe("end-to-end through the real conversion worker", () => {
   }, 20_000)
 
   it("renders an edge bound to a hidden *-between-* anchor", async () => {
-    // React Flow can't position the hidden `*-between-*` handle under JSDOM, so
-    // an edge bound to one must be re-anchored to its named side
-    // (`normalizeModelForServerRender`) or it vanishes from the export.
+    // The headless export must supply the original slot without a DOM measurement.
     const node = (id: string, x: number) => ({
       id,
       width: 160,

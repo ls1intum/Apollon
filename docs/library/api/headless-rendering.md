@@ -117,9 +117,8 @@ proto.getBBox = function () {
 jsdom also lacks `ResizeObserver` / `requestAnimationFrame` — shim them too (see
 the reference `jsdom-shims.ts`).
 
-**3. Export.** Server-side rendering can't measure handle geometry, so pre-seed
-each node's `width` / `height` / `measured` and edge handles before exporting
-(see `normalizeModelForServerRender` in the reference `conversion-service.ts`):
+**3. Export.** Server-side rendering can't measure nodes, so every node needs a
+`width` and `height`. `importDiagram` keeps the sizes saved in the model:
 
 ```ts no-check
 import { ApollonEditor, importDiagram } from "@tumaet/apollon"
@@ -130,10 +129,13 @@ const { svg, clip } = await ApollonEditor.exportModelAsSvg(
 )
 ```
 
-Use `headless: true` only with a simulated DOM, precomputed handles and
-registered fonts. It skips interactive controls and simulated display frames.
-The exporter uses the supplied handle positions to route edges and waits for
-routing to finish before measuring the diagram.
+Use `headless: true` only with a simulated DOM and registered fonts. It skips
+interactive controls and simulated display frames. The exporter calculates the
+positions of the handles from the node sizes, and waits for routing to finish
+before measuring the diagram. It leaves out connectors that the editor doesn't
+draw either: hidden ones, and those to a node that is hidden or no longer
+exists. If a connector names a handle that doesn't exist, the export fails with
+an error whose `code` is `UNRESOLVED_CONNECTOR`.
 In real browsers, including headless Chromium, leave this option off so the
 exporter can measure the rendered diagram using the browser's layout engine.
 
