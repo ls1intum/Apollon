@@ -121,7 +121,7 @@ func TestEmbedInter(t *testing.T) {
 	}
 	opts := Options{EmbedInter: true}
 	embedded, err := opts.Render(raw)
-	if err != nil || bytes.Count(embedded, []byte("data:font/ttf;base64,AAEAAA")) != 4 {
+	if err != nil || !bytes.Contains(embedded, []byte("@font-face")) {
 		t.Fatalf("missing Inter faces: %v", err)
 	}
 	pdf, err := opts.RenderPDF(raw)

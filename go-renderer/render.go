@@ -42,7 +42,7 @@ func Render(raw []byte) ([]byte, error) { return Options{}.Render(raw) }
 
 // Options configures font selection for one independent rendering.
 type Options struct {
-	// EmbedInter includes the four built-in Inter faces in SVG exports.
+	// EmbedInter includes the built-in Inter faces that the labels use in SVG exports.
 	// PDF always embeds subsets and ignores this option.
 	EmbedInter bool
 	Fonts      *Fonts
@@ -106,7 +106,7 @@ func (options Options) svg(body *drawing) ([]byte, error) {
 	out.Grow(body.Len() + 180)
 	fmt.Fprintf(&out, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="%g %g %g %g" width="%g" height="%g" shape-rendering="geometricPrecision"><g>`, minX-margin, minY-margin, w, h, w, h)
 	// The body already contains all labels and closing tags. Check it before
-	// embedding megabytes of font CSS or inserting geometry-only underlines.
+	// embedding font CSS or inserting geometry-only underlines.
 	if options.StrictGlyphs {
 		svg := io.MultiReader(bytes.NewReader(out.Bytes()), bytes.NewReader(body.Bytes()))
 		if err := body.metrics.checkCoverage(svg); err != nil {
@@ -114,7 +114,7 @@ func (options Options) svg(body *drawing) ([]byte, error) {
 		}
 	}
 	if options.EmbedInter {
-		if err := writeInterCSS(&out); err != nil {
+		if err := writeInterCSS(&out, body.Bytes()); err != nil {
 			return nil, err
 		}
 	}
