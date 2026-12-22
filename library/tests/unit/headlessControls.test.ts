@@ -179,6 +179,33 @@ describe("connectors in a headless export", () => {
     expect(await paths(connect(handle, handle))).toEqual(named)
   })
 
+  it("places the handles of an input or output on its slanted outline", () => {
+    const model = load()
+    const [a, b] = model.nodes
+    const io = { ...a, type: "flowchartInputOutput", width: 155, height: 75 }
+    const ends = ["left", "right", "top", "bottom"]
+    const { nodes } = withHeadlessHandles({
+      ...model,
+      nodes: [io, b] as UMLModel["nodes"],
+      edges: ends.map((sourceHandle) => ({
+        ...model.edges[0],
+        source: a.id,
+        target: b.id,
+        sourceHandle,
+      })),
+    })
+    const center = (id: string) => {
+      const h = nodes[0].handles.find((handle) => handle.id === id)!
+      return [h.x + h.width! / 2, h.y + h.height! / 2]
+    }
+    expect(ends.map(center)).toEqual([
+      [10, 37.5],
+      [145, 37.5],
+      [77.5, 0],
+      [77.5, 75],
+    ])
+  })
+
   it("resolves an empty handle to the first supplied measurement", () => {
     const model = load()
     const [edge] = model.edges

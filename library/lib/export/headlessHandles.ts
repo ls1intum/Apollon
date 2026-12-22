@@ -112,6 +112,14 @@ export function withHeadlessHandles(model: UMLModel) {
         const point = getEllipseHandlePosition(rx, ry, rx, ry, id)
         x = point.x
         y = point.y
+      } else if (node.type === "flowchartInputOutput" && id === position) {
+        // Its handles sit unsnapped at the middle of each side. The slanted
+        // sides are 10px inside the bounds at that height.
+        x = rect.width / 2
+        y = rect.height / 2
+        if (position === Position.Top) y = 0
+        else if (position === Position.Bottom) y = rect.height
+        else x = position === Position.Left ? 10 : rect.width - 10
       } else if (position === Position.Top || position === Position.Bottom) {
         x = xs[position === Position.Top ? slot : 8 - slot]
         y = rect.y + (position === Position.Top ? 0 : rect.height)
