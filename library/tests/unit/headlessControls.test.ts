@@ -253,6 +253,58 @@ describe("connectors in a headless export", () => {
     expect(await paths(model)).toHaveLength(all - 1)
   })
 
+  // React Flow draws no connector to a hidden node.
+  it.each(["source", "target"] as const)(
+    "leaves out a connector whose %s is hidden",
+    async (end) => {
+      const model = load()
+      const id = model.edges[0][end]
+      const visible = model.edges.filter(
+        (edge) => edge.source !== id && edge.target !== id
+      )
+      Object.assign(model.nodes.find((node) => node.id === id)!, {
+        hidden: true,
+      })
+      expect(await paths(model)).toHaveLength(visible.length)
+    }
+  )
+
+  // A caller can measure a node with a single handle that has no name.
+  it.each([
+    ["source", ""],
+    ["source", undefined],
+    ["target", ""],
+    ["target", undefined],
+  ] as const)(
+    "keeps the position of a supplied %s handle with the ID %j",
+    async (type, id) => {
+      const model = load("use-case-diagram")
+      const [edge] = model.edges
+      const handle = { id, type, position: Position.Top, width: 8, height: 8 }
+      const nodes = model.nodes.map((node) => ({
+        ...node,
+        position: node.id === edge.source ? { x: 0, y: 0 } : { x: 500, y: 0 },
+        parentId: undefined,
+        handles: [{ ...handle, x: 33, y: 46 }],
+      }))
+      // A named connector at the same nodes must not take the first place.
+      const named = {
+        ...edge,
+        id: "named",
+        sourceHandle: "right",
+        targetHandle: "left",
+      }
+      const [path] = await paths({
+        ...model,
+        nodes,
+        edges: [{ ...edge, sourceHandle: "", targetHandle: "" }, named],
+      })
+      // The middle of the box, and 3px below its top edge like at any other
+      // handle. A generated top handle starts at -4 and its connector at -1.
+      expect(path).toBe("M 37,49 L 537,49")
+    }
+  )
+
   it("accepts a connector of an unknown type that was drawn", async () => {
     const model = load()
     const all = model.edges.length

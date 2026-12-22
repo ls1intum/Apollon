@@ -1,5 +1,5 @@
 import type { NodeHandle } from "@xyflow/system"
-import { Position, type Edge } from "@xyflow/react"
+import { Position, type Edge, type Node } from "@xyflow/react"
 import type { ApollonNode, UMLModel } from "@/typings"
 import { HandleId } from "@/nodes/wrappers/DefaultNodeWrapper"
 import {
@@ -29,7 +29,8 @@ function resolveHandle(
   if (handle) return handle
   const supplied = suppliedHandles(node)
   const first = supplied?.find((h) => h.type === type) ?? supplied?.[0]
-  if (first?.id) return first.id
+  // A supplied handle may have no name either. It keeps its position.
+  if (first) return first.id ?? ""
   // Models that never passed through the editor may omit the handle.
   if (handle !== "") return type === "source" ? HandleId.Right : HandleId.Left
   // These nodes do not mount the corner handles that come before the top one.
@@ -42,9 +43,13 @@ function resolveHandle(
 }
 
 export function withHeadlessHandles(model: UMLModel) {
-  const nodesById = new Map(model.nodes.map((node) => [node.id, node]))
-  // The editor draws neither hidden connectors nor those to a deleted node.
-  // Leave them out here, so any other connector that is missing is an error.
+  const nodesById = new Map(
+    model.nodes
+      .filter((node) => !(node as Node).hidden)
+      .map((node) => [node.id, node])
+  )
+  // The editor draws neither hidden connectors nor those to a deleted or hidden
+  // node. Leave them out here, so any other missing connector is an error.
   const edges = model.edges
     .filter(
       (edge) =>
@@ -93,11 +98,15 @@ export function withHeadlessHandles(model: UMLModel) {
     for (const id of ids) {
       // In loose connection mode either type can serve both ends. Preserve
       // the caller's coordinates if React Flow prefers the opposite type.
-      const measured = supplied?.find((h) => h.id === id)
+      const measured = supplied?.find((h) => (h.id ?? "") === id)
       if (measured) {
         const opposite = measured.type === "source" ? "target" : "source"
-        if (!supplied?.some((h) => h.id === id && h.type === opposite)) {
-          handles.push({ ...measured, type: opposite })
+        if (
+          !supplied?.some((h) => (h.id ?? "") === id && h.type === opposite)
+        ) {
+          // React Flow finds an unnamed handle only as the first of its type.
+          if (id) handles.push({ ...measured, type: opposite })
+          else handles.unshift({ ...measured, type: opposite })
         }
         continue
       }

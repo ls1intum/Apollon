@@ -133,9 +133,9 @@ Use `headless: true` only with a simulated DOM and registered fonts. It skips
 interactive controls and simulated display frames. The exporter calculates the
 positions of the handles from the node sizes, and waits for routing to finish
 before measuring the diagram. It leaves out connectors that the editor doesn't
-draw either: hidden ones, and those to a node that no longer exists. If a
-connector names a handle that doesn't exist, the export fails with an error whose
-`code` is `UNRESOLVED_CONNECTOR`.
+draw either: hidden ones, and those to a node that is hidden or no longer
+exists. If a connector names a handle that doesn't exist, the export fails with
+an error whose `code` is `UNRESOLVED_CONNECTOR`.
 In real browsers, including headless Chromium, leave this option off so the
 exporter can measure the rendered diagram using the browser's layout engine.
 
