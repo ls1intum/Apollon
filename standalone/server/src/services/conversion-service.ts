@@ -16,8 +16,6 @@ export class ConversionService {
         id:
           edge.id ??
           `${edge.source ?? "source"}-${edge.target ?? "target"}-${index}`,
-        sourceHandle: edge.sourceHandle ?? "right",
-        targetHandle: edge.targetHandle ?? "left",
         data: {
           ...(edge.data ?? {}),
           points: edge.data?.points ?? [],

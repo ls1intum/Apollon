@@ -8,6 +8,7 @@ import type { CSSProperties } from "react"
 // reintroduces a load-order TDZ in the node/popover registries.
 import { AppWithProvider } from "./App"
 import { withHeadlessHandles } from "./export/headlessHandles"
+import { UnresolvedConnectorError } from "./export/exportErrors"
 import { HeadlessExportContext } from "./export/headless"
 import { ReactFlowInstance, type Node, type Edge } from "@xyflow/react"
 import {
@@ -766,12 +767,10 @@ export class ApollonEditor {
 
     try {
       const routingGeneration = edgeGeometryStore.getState().acceptedGeneration
-      diagramStore
-        .getState()
-        .setNodesAndEdges(
-          options?.headless ? withHeadlessHandles(model) : model.nodes,
-          model.edges
-        )
+      const { nodes, edges } = options?.headless
+        ? withHeadlessHandles(model)
+        : model
+      diagramStore.getState().setNodesAndEdges(nodes, edges)
       diagramStore.getState().setAssessments(model.assessments)
 
       svgRoot.render(
@@ -826,7 +825,7 @@ export class ApollonEditor {
       const nextPaint = () =>
         new Promise<void>((resolve) => schedule(() => schedule(resolve)))
       const waitForRoutes = async (afterGeneration?: number) => {
-        if (model.edges.length === 0) return
+        if (edges.length === 0) return
         let routeTimeout: ReturnType<typeof setTimeout> | undefined
         try {
           await Promise.race([
@@ -866,16 +865,15 @@ export class ApollonEditor {
 
       // Check before filtering so an intentional partial export stays valid.
       // React Flow silently skips edges when it cannot resolve a handle.
-      if (options?.headless && model.edges.length) {
+      if (options?.headless && edges.length) {
         const drawn = new Set(
           Array.from(
             container.querySelectorAll(".react-flow__edge-path[d]"),
-            (p) => p.id
+            (path) => path.closest(".react-flow__edge")?.getAttribute("data-id")
           )
         )
-        const missing = model.edges.find((edge) => !drawn.has(edge.id))
-        if (missing)
-          throw new Error(`Could not render connector "${missing.id}"`)
+        const missing = edges.find((edge) => !drawn.has(edge.id))
+        if (missing) throw new UnresolvedConnectorError(missing.id)
       }
       filterRenderedElements(container, options)
 

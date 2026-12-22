@@ -341,6 +341,29 @@ describe("POST /api/converter", () => {
     expect(res.body.message).toMatch(/too large/)
   })
 
+  it("rejects a connector to an unknown handle with 422, not 500", async () => {
+    const model = loadModel()
+    model.edges[0].targetHandle = "unknown-side"
+    const res = await request(app).post("/api/converter/svg").send({ model })
+    expect(res.status).toBe(422)
+    expect(res.body.error).toBe("INVALID_PARAMS")
+    expect(res.body.message).toContain(model.edges[0].id)
+  })
+
+  it("exports a diagram that still has a connector to a deleted node", async () => {
+    const model = loadModel()
+    model.edges[0].target = "deleted"
+    const res = await request(app)
+      .post("/api/converter/svg")
+      .send({ model })
+      .buffer(true)
+      .parse(collectBinary)
+    expect(res.status).toBe(200)
+    const svg = asBuffer(res).toString("utf8")
+    expect(svg).not.toContain(`id="${model.edges[0].id}"`)
+    expect(svg).toContain(`id="${model.edges[1].id}"`)
+  })
+
   it("marks renders as plain downloads", async () => {
     const res = await request(app)
       .post("/api/converter/svg")

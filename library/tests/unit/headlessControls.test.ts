@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { afterEach, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { ApollonEditor } from "@/apollon-editor"
 import { Position } from "@xyflow/react"
 import { withHeadlessHandles } from "@/export/headlessHandles"
+import type { UMLModel } from "@/typings"
 import { importDiagram } from "@/utils/versionConverter"
 
 afterEach(() => {
@@ -118,7 +119,7 @@ it.each(["source", "target"] as const)(
     const measuredNode = { ...node, handles }
     const result = withHeadlessHandles({
       ...model,
-      nodes: [measuredNode],
+      nodes: [measuredNode, { ...node, id: "actor" }],
       edges: [
         {
           ...model.edges[0],
@@ -128,10 +129,98 @@ it.each(["source", "target"] as const)(
         },
       ],
     })
-    expect(result[0].handles).toEqual([
+    expect(result.nodes[0].handles).toEqual([
       measured,
       { ...measured, type: type === "source" ? "target" : "source" },
     ])
     expect(handles).toEqual([measured])
   }
 )
+
+describe("connectors in a headless export", () => {
+  const load = () => {
+    vi.stubGlobal(
+      "DOMMatrixReadOnly",
+      class {
+        m22 = 1
+      }
+    )
+    const file = join(
+      import.meta.dirname,
+      "../../../standalone/webapp/tests/fixtures/class-diagram.json"
+    )
+    return importDiagram(JSON.parse(readFileSync(file, "utf8")))
+  }
+  const paths = async (model: UMLModel) => {
+    const { svg } = await ApollonEditor.exportModelAsSvg(model, {
+      headless: true,
+    })
+    const doc = new DOMParser().parseFromString(svg, "image/svg+xml")
+    return Array.from(doc.querySelectorAll(".react-flow__edge-path"), (p) =>
+      p.getAttribute("d")
+    )
+  }
+
+  it.each(["", null, undefined])(
+    "uses the default sides when a handle is %j",
+    async (handle) => {
+      const model = load()
+      const named = await paths({
+        ...model,
+        edges: model.edges.map((edge) => ({
+          ...edge,
+          sourceHandle: "right",
+          targetHandle: "left",
+        })),
+      })
+      const unnamed = await paths({
+        ...model,
+        edges: model.edges.map((edge) => ({
+          ...edge,
+          sourceHandle: handle,
+          targetHandle: handle,
+        })) as UMLModel["edges"],
+      })
+      expect(named).toHaveLength(model.edges.length)
+      expect(unnamed).toEqual(named)
+    }
+  )
+
+  // The editor cannot draw these either. Its own export omits them.
+  it("exports the rest of a diagram with a connector to a deleted node", async () => {
+    const model = load()
+    const all = model.edges.length
+    model.edges[0].target = "deleted"
+    model.edges[1].source = "deleted"
+    expect(await paths(model)).toHaveLength(all - 2)
+  })
+
+  it("exports the nodes if no connector can be drawn", async () => {
+    const model = load()
+    for (const edge of model.edges) edge.target = "deleted"
+    expect(await paths(model)).toEqual([])
+  })
+
+  it("leaves out a hidden connector", async () => {
+    const model = load()
+    const all = model.edges.length
+    Object.assign(model.edges[0], { hidden: true })
+    expect(await paths(model)).toHaveLength(all - 1)
+  })
+
+  it("accepts a connector of an unknown type that was drawn", async () => {
+    const model = load()
+    const all = model.edges.length
+    Object.assign(model.edges[0], { type: "SfcTransition" })
+    expect(await paths(model)).toHaveLength(all)
+  })
+
+  it("rejects an unknown handle with a stable error code", async () => {
+    const model = load()
+    model.edges[0].targetHandle = "unknown-side"
+    await expect(paths(model)).rejects.toMatchObject({
+      code: "UNRESOLVED_CONNECTOR",
+      message: `Could not render connector "${model.edges[0].id}"`,
+    })
+  })
+})

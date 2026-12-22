@@ -1,5 +1,5 @@
 import type { NodeHandle } from "@xyflow/system"
-import { Position } from "@xyflow/react"
+import { Position, type Edge } from "@xyflow/react"
 import type { UMLModel } from "@/typings"
 import { HandleId } from "@/nodes/wrappers/DefaultNodeWrapper"
 import {
@@ -15,7 +15,22 @@ const slots = new Map<string, number>(
   Object.values(HandleId).map((id, i) => [id, i % 9])
 )
 
-export function withHeadlessHandles({ nodes, edges }: UMLModel) {
+export function withHeadlessHandles(model: UMLModel) {
+  const nodeIds = new Set(model.nodes.map((node) => node.id))
+  // The editor draws neither hidden connectors nor those to a deleted node.
+  // Leave them out here, so any other connector that is missing is an error.
+  const edges = model.edges
+    .filter(
+      (edge) =>
+        nodeIds.has(edge.source) &&
+        nodeIds.has(edge.target) &&
+        !(edge as Edge).hidden
+    )
+    .map((edge) => ({
+      ...edge,
+      sourceHandle: edge.sourceHandle || HandleId.Right,
+      targetHandle: edge.targetHandle || HandleId.Left,
+    }))
   const required = new Map<string, Set<string>>()
   function add(node: string, id: string) {
     const ids = required.get(node) ?? new Set<string>()
@@ -23,10 +38,10 @@ export function withHeadlessHandles({ nodes, edges }: UMLModel) {
     required.set(node, ids)
   }
   for (const edge of edges) {
-    add(edge.source, edge.sourceHandle ?? "right")
-    add(edge.target, edge.targetHandle ?? "left")
+    add(edge.source, edge.sourceHandle)
+    add(edge.target, edge.targetHandle)
   }
-  return nodes.map((node) => {
+  const nodes = model.nodes.map((node) => {
     const ids = required.get(node.id)
     const supplied = (node as typeof node & { handles?: NodeHandle[] }).handles
     const handles = [...(supplied ?? [])]
@@ -84,4 +99,5 @@ export function withHeadlessHandles({ nodes, edges }: UMLModel) {
     }
     return { ...node, handles }
   })
+  return { nodes, edges }
 }

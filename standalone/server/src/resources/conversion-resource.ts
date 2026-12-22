@@ -26,6 +26,12 @@ type WorkerMessage =
 
 export class QueueFullError extends Error {}
 
+/** Worker error codes that describe the client's model, not a server fault. */
+const INVALID_MODEL_CODES: ReadonlySet<string> = new Set([
+  "INVALID_MODEL_GEOMETRY",
+  "UNRESOLVED_CONNECTOR",
+])
+
 /**
  * The renderer needs nothing from the server's environment (no database URL, no
  * signing key), so hand it only what it reads: the runtime mode and the render
@@ -104,7 +110,7 @@ type PooledWorker = {
  * JSDOM leak.
  *
  * The public surface — `render(format, model, scale)`, `QueueFullError`, and the
- * INVALID_MODEL_GEOMETRY → 422 mapping — is unchanged.
+ * invalid model → 422 mapping — is unchanged.
  */
 export class ConversionResource {
   private readonly workerMaxOldGenerationMb = Number(
@@ -215,7 +221,7 @@ export class ConversionResource {
             ? message.data
             : Buffer.from(message.data),
       })
-    } else if (message.code === "INVALID_MODEL_GEOMETRY") {
+    } else if (message.code && INVALID_MODEL_CODES.has(message.code)) {
       // Corrupt client model, not a server fault — 422, not 500.
       job.reject(
         Errors.invalidParams(message.error.split("\n")[0] || message.error)
