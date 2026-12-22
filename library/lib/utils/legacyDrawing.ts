@@ -4,40 +4,41 @@ import { importTransitionLabel } from "../edges/labelTypes/sfcCondition"
 
 // Old imports can contain these lowercased v3 types even in files marked v4.
 // Keep them out of the public v4 schema and repair them at the import boundary.
+// A repair must never reject a file that opens today, or drop an element that
+// feedback and connectors refer to.
 const laneType = "bpmnswimlane"
 const rowType = "sfcactiontablerow"
+// Both editors draw rows at this height. Importing the editor constants would
+// pull its React components into the DOM-free model entry point.
+const rowHeight = 30
 
-function flattenPoolLanes(model: UMLModel) {
-  const lanes = new Map(
-    model.nodes
-      .filter((n) => (n.type as string) === laneType)
-      .map((n) => [n.id, n])
-  )
-  if (!lanes.size) return
-  const pools = new Set(
-    model.nodes.filter((n) => n.type === "bpmnPool").map((n) => n.id)
-  )
-  for (const lane of lanes.values()) {
-    if (!lane.parentId || !pools.has(lane.parentId)) {
-      throw new Error("BPMN swimlane must belong to a pool")
+// Point connectors at the shape that replaced a legacy element. Its placeholder
+// had unnamed ports, and React Flow resolved those to the one at the bottom.
+function reconnect(model: UMLModel, replacements: Map<string, string>) {
+  for (const edge of model.edges) {
+    const source = replacements.get(edge.source)
+    if (source !== undefined) {
+      edge.source = source
+      edge.sourceHandle ||= "bottom"
+    }
+    const target = replacements.get(edge.target)
+    if (target !== undefined) {
+      edge.target = target
+      edge.targetHandle ||= "bottom"
     }
   }
-  // The v3 editor disallowed connectors to lanes. Never leave a dangling link.
-  if (model.edges.some((e) => lanes.has(e.source) || lanes.has(e.target))) {
-    throw new Error("BPMN swimlane cannot be a connector endpoint")
-  }
+}
+
+// v3 drew a lane as a rectangle with its name rotated along the left side and
+// saved its tasks as children. A pool within the pool is the same shape in v4.
+function repairLanes(model: UMLModel) {
+  const lanes = new Map<string, string>()
   for (const node of model.nodes) {
-    const lane = node.parentId && lanes.get(node.parentId)
-    if (!lane) continue
-    // v3 absolute bounds have already become parent-relative coordinates.
-    // Compose both offsets exactly once, including on previously saved imports.
-    node.position = {
-      x: lane.position.x + node.position.x,
-      y: lane.position.y + node.position.y,
-    }
-    node.parentId = lane.parentId
+    if ((node.type as string) !== laneType) continue
+    node.type = "bpmnPool"
+    lanes.set(node.id, node.id)
   }
-  model.nodes = model.nodes.filter((node) => !lanes.has(node.id))
+  if (lanes.size) reconnect(model, lanes)
 }
 
 function actionRow({ id, data }: ApollonNode): SfcActionRow {
@@ -71,30 +72,45 @@ function foldActionRows(model: UMLModel) {
     model.nodes.filter((n) => n.type === "sfcActionTable").map((n) => [n.id, n])
   )
   const occupied = new Map<string, Set<string>>()
-  // Only fold rows into their own table. If a v4 row was already edited, keep it.
+  const replacements = new Map<string, string>()
+  const folded = new Set<ApollonNode>()
   for (const node of rows.sort((a, b) => a.position.y - b.position.y)) {
     const table = node.parentId && tables.get(node.parentId)
-    if (!table) throw new Error("SFC row must belong to an action table")
-    const existing = (table.data.actionRows ??= [])
-    if (!Array.isArray(existing)) throw new Error("Invalid SFC action rows")
+    if (!table) {
+      // Dragging a row out of its table detached it. Keep it where it was
+      // dropped, under its own ID, as a table with a single row.
+      const row = { ...actionRow(node), id: `${node.id}-row` }
+      node.type = "sfcActionTable"
+      node.data = { name: "", actionRows: [row] }
+      node.height = rowHeight
+      if (node.measured) node.measured.height = node.height
+      replacements.set(node.id, node.id)
+      continue
+    }
+    if (!Array.isArray(table.data.actionRows)) table.data.actionRows = []
+    const existing = table.data.actionRows as SfcActionRow[]
     let ids = occupied.get(table.id)
     if (!ids) {
       ids = new Set(existing.map((row) => row.id))
       occupied.set(table.id, ids)
     }
+    // If a v4 row was already edited, keep it.
     if (!ids.has(node.id)) {
       existing.push(actionRow(node))
       ids.add(node.id)
     }
+    folded.add(node)
+    replacements.set(node.id, table.id)
   }
-  model.nodes = model.nodes.filter((node) => (node.type as string) !== rowType)
+  model.nodes = model.nodes.filter((node) => !folded.has(node))
+  reconnect(model, replacements)
 }
 
 export function normalizeLegacyDrawing(model: UMLModel): UMLModel {
   for (const node of model.nodes) {
     if ((node.type as string) === "colorlegend") node.type = "colorDescription"
   }
-  if (model.type === "BPMN") flattenPoolLanes(model)
+  if (model.type === "BPMN") repairLanes(model)
   if (model.type === "Sfc") {
     foldActionRows(model)
     for (const edge of model.edges) {
