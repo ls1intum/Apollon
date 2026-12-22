@@ -1,5 +1,17 @@
 # @tumaet/apollon
 
+## 5.7.1
+
+### Patch Changes
+
+- [#939](https://github.com/ls1intum/Apollon/pull/939) [`ef79c68`](https://github.com/ls1intum/Apollon/commit/ef79c68ff0174772824afa8bb646486cbab580f3) Thanks [@krusche](https://github.com/krusche)! - Keep connectors attached to intermediate points on a node when exporting diagrams to SVG, PNG or PDF on a server. If a connector refers to a connection point that does not exist, the export now reports an error instead of leaving the connector out.
+
+- [#938](https://github.com/ls1intum/Apollon/pull/938) [`3d51dcf`](https://github.com/ls1intum/Apollon/commit/3d51dcf5675a8986d885a176d9ea7ab45c9a4103) Thanks [@krusche](https://github.com/krusche)! - Export SVGs with nonbreaking spaces in labels. Sequential function charts keep transition bars visible and preserve literal conditions such as `true`, `0` and `null` when you edit or export them.
+
+- [#936](https://github.com/ls1intum/Apollon/pull/936) [`bf486c9`](https://github.com/ls1intum/Apollon/commit/bf486c993992b2d08cadc8f185a62e99eb85c27a) Thanks [@krusche](https://github.com/krusche)! - Export diagrams faster with the conversion API or with `headless: true` in `ApollonEditor.exportModelAsSvg()` under jsdom. Request smaller SVGs with `?embedFonts=false` when your app already supplies Inter.
+
+- [#944](https://github.com/ls1intum/Apollon/pull/944) [`f5bc7fe`](https://github.com/ls1intum/Apollon/commit/f5bc7fe0531f4a0b5f65335915d595e6e655a0d9) Thanks [@krusche](https://github.com/krusche)! - Older communication diagrams keep their message labels and arrow directions on import. BPMN imports preserve data associations and keep each lane as a named pool around its tasks. Older sequential function charts retain transitions and action rows, and color legends and subsystem headers remain visible. Tutors can assess each action row of a sequential function chart, and feedback saved for a row can be read again.
+
 ## 5.7.0
 
 ## 5.6.0

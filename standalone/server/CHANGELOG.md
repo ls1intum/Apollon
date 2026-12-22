@@ -1,5 +1,16 @@
 # @tumaet/server
 
+## 5.7.1
+
+### Patch Changes
+
+- [#939](https://github.com/ls1intum/Apollon/pull/939) [`ef79c68`](https://github.com/ls1intum/Apollon/commit/ef79c68ff0174772824afa8bb646486cbab580f3) Thanks [@krusche](https://github.com/krusche)! - Keep connectors attached to intermediate points on a node when exporting diagrams to SVG, PNG or PDF on a server. If a connector refers to a connection point that does not exist, the export now reports an error instead of leaving the connector out.
+
+- [#936](https://github.com/ls1intum/Apollon/pull/936) [`bf486c9`](https://github.com/ls1intum/Apollon/commit/bf486c993992b2d08cadc8f185a62e99eb85c27a) Thanks [@krusche](https://github.com/krusche)! - Export diagrams faster with the conversion API or with `headless: true` in `ApollonEditor.exportModelAsSvg()` under jsdom. Request smaller SVGs with `?embedFonts=false` when your app already supplies Inter.
+
+- Updated dependencies [[`ef79c68`](https://github.com/ls1intum/Apollon/commit/ef79c68ff0174772824afa8bb646486cbab580f3), [`3d51dcf`](https://github.com/ls1intum/Apollon/commit/3d51dcf5675a8986d885a176d9ea7ab45c9a4103), [`bf486c9`](https://github.com/ls1intum/Apollon/commit/bf486c993992b2d08cadc8f185a62e99eb85c27a), [`f5bc7fe`](https://github.com/ls1intum/Apollon/commit/f5bc7fe0531f4a0b5f65335915d595e6e655a0d9)]:
+  - @tumaet/apollon@5.7.1
+
 ## 5.7.0
 
 ### Minor Changes
