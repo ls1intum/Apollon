@@ -53,7 +53,7 @@ func TestHistoricalDetachedChildren(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e := d.Edges[0]; d.Nodes[0].Type != nodeBpmnPool || e.SourceHandle != "left" || e.TargetHandle != "bottom" {
+	if e := d.Edges[0]; d.Nodes[0].Type != nodeBpmnPool || e.SourceHandle != "left" || e.TargetHandle != "top" {
 		t.Errorf("detached lane %+v with connector %+v", d.Nodes[0], e)
 	}
 	const chart = `{"type":"Sfc","version":"4.2.0","nodes":[
@@ -61,7 +61,7 @@ func TestHistoricalDetachedChildren(t *testing.T) {
  {"id":"table","type":"sfcActionTable","position":{"x":300},"width":200,"height":30},
  {"id":"first","type":"sfcactiontablerow","parentId":"table","width":200,"height":30,"data":{"name":"[\"N\",\"Start\"]"}},
  {"id":"second","type":"sfcactiontablerow","position":{"x":300,"y":200},"width":200,"height":35,"data":{"name":"[\"R\",\"Release\"]","textColor":"#abcdef"}}],
- "edges":[{"id":"e1","type":"SfcDiagramEdge","source":"a","target":"first"},
+ "edges":[{"id":"e1","type":"SfcDiagramEdge","source":"a","target":"first"},{"id":"e3","type":"SfcDiagramEdge","source":"first","target":"a"},
  {"id":"e2","type":"SfcDiagramEdge","source":"second","target":"a","sourceHandle":"left","targetHandle":"right"}]}`
 	d, err = parse([]byte(chart))
 	if err != nil {
@@ -75,10 +75,13 @@ func TestHistoricalDetachedChildren(t *testing.T) {
 		len(n.Data.ActionRows) != 1 || n.Data.ActionRows[0].Name != "Release" || n.Data.ActionRows[0].TextColor != "#abcdef" {
 		t.Errorf("detached row %+v", n)
 	}
-	if e := d.Edges[0]; e.Target != "table" || e.TargetHandle != "bottom" {
+	if e := d.Edges[0]; e.Target != "table" || e.TargetHandle != "top" {
 		t.Errorf("connector to folded row %+v", e)
 	}
-	if e := d.Edges[1]; e.Source != "second" || e.SourceHandle != "left" {
+	if e := d.Edges[1]; e.Source != "table" || e.SourceHandle != "bottom" {
+		t.Errorf("connector from folded row %+v", e)
+	}
+	if e := d.Edges[2]; e.Source != "second" || e.SourceHandle != "left" {
 		t.Errorf("connector from detached row %+v", e)
 	}
 }

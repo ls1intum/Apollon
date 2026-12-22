@@ -111,7 +111,8 @@ func (d *diagram) repairLanes() {
 }
 
 // Point connectors at the shape that replaced a legacy child. The editor's
-// placeholder had unnamed ports, which resolved to the one at the bottom.
+// placeholder had two unnamed ports, for targets at the top and for sources at
+// the bottom.
 func (d *diagram) reconnect(replacements map[string]string) {
 	for i := range d.Edges {
 		e := &d.Edges[i]
@@ -119,7 +120,7 @@ func (d *diagram) reconnect(replacements map[string]string) {
 			e.Source, e.SourceHandle = id, orDefault(e.SourceHandle, "bottom")
 		}
 		if id, ok := replacements[e.Target]; ok {
-			e.Target, e.TargetHandle = id, orDefault(e.TargetHandle, "bottom")
+			e.Target, e.TargetHandle = id, orDefault(e.TargetHandle, "top")
 		}
 	}
 }
