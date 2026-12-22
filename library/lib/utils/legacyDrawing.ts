@@ -13,7 +13,7 @@ const rowType = "sfcactiontablerow"
 const rowHeight = 30
 
 // Point connectors at the shape that replaced a legacy element. Its placeholder
-// had unnamed ports, and React Flow resolved those to the one at the bottom.
+// had two unnamed ports, for targets at the top and for sources at the bottom.
 function reconnect(model: UMLModel, replacements: Map<string, string>) {
   for (const edge of model.edges) {
     const source = replacements.get(edge.source)
@@ -24,7 +24,7 @@ function reconnect(model: UMLModel, replacements: Map<string, string>) {
     const target = replacements.get(edge.target)
     if (target !== undefined) {
       edge.target = target
-      edge.targetHandle ||= "bottom"
+      edge.targetHandle ||= "top"
     }
   }
 }
@@ -41,7 +41,9 @@ function repairLanes(model: UMLModel) {
   if (lanes.size) reconnect(model, lanes)
 }
 
-function actionRow({ id, data }: ApollonNode): SfcActionRow {
+function actionRow(node: ApollonNode): SfcActionRow {
+  const { id } = node
+  const data = node.data ?? {}
   let identifier = ""
   let name = typeof data.name === "string" ? data.name : ""
   try {
@@ -87,6 +89,7 @@ function foldActionRows(model: UMLModel) {
       replacements.set(node.id, node.id)
       continue
     }
+    table.data ??= {}
     if (!Array.isArray(table.data.actionRows)) table.data.actionRows = []
     const existing = table.data.actionRows as SfcActionRow[]
     let ids = occupied.get(table.id)
