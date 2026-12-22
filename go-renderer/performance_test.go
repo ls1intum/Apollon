@@ -17,6 +17,8 @@ func TestPerformanceBudgets(t *testing.T) {
 		model, format            string
 		millis, kib, allocations int64
 	}{
+		// Include the four font files, but never shape their base64 as label text.
+		{"single-class", "embedded-strict", 40, 14000, 2500},
 		{"50", "svg", 8, 760, 5900},
 		{"50", "pdf", 15, 1150, 12500},
 		{"activity-50", "svg", 8, 620, 4500},
@@ -28,7 +30,10 @@ func TestPerformanceBudgets(t *testing.T) {
 		t.Run(tc.model+"/"+tc.format, func(t *testing.T) {
 			raw := fixture(t, tc.model)
 			render := Render
-			if tc.format == "pdf" {
+			switch tc.format {
+			case "embedded-strict":
+				render = (Options{EmbedInter: true, StrictGlyphs: true}).Render
+			case "pdf":
 				render = RenderPDF
 			}
 			sample := func() testing.BenchmarkResult {

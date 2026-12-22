@@ -11,7 +11,7 @@ import (
 	"sync"
 )
 
-// RenderPDF exports a v4 model to a searchable vector PDF with embedded Inter.
+// RenderPDF exports an Apollon model to a searchable vector PDF with embedded Inter.
 func RenderPDF(raw []byte) ([]byte, error) { return Options{}.RenderPDF(raw) }
 
 // RenderPDF uses the four Inter styles from the TypeScript converter. Additional
@@ -28,6 +28,7 @@ func (options Options) RenderPDF(raw []byte) ([]byte, error) {
 		fonts = &Fonts{sources: options.Fonts.sources}
 	}
 	options.Fonts = fonts
+	options.EmbedInter = false
 	svg, err := options.Render(raw)
 	if err != nil {
 		return nil, err

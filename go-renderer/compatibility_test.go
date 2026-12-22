@@ -53,7 +53,7 @@ func TestSFCConditionWireFormat(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.Name, func(t *testing.T) {
-			if got := parseCondition(tc.Label); got != tc.Expected {
+			if got := parseCondition(tc.Label, false); got != tc.Expected {
 				t.Errorf("parseCondition(%q) = %+v, want %+v", tc.Label, got, tc.Expected)
 			}
 		})

@@ -87,18 +87,19 @@ func TestTouchingSFC(t *testing.T) {
 func TestMigratedPoolMetadata(t *testing.T) {
 	raw := []byte(`{"version":"4.2.0","type":"BPMN","nodes":[
 		{"id":"pool","type":"bpmnPool","width":340,"height":100,"data":{"name":"Orders"}},
-		{"id":"lane","type":"bpmnswimlane","parentId":"pool","position":{"x":40,"y":0},"width":300,"height":100,"data":{"name":"Sales"}}
+		{"id":"lane","type":"bpmnswimlane","parentId":"pool","position":{"x":40,"y":0},"width":300,"height":100,"data":{"name":"Sales"}},
+		{"id":"task","type":"bpmnTask","position":{"x":500,"y":20},"width":120,"height":60}
 	],"edges":[]}`)
-	if svg, err := Render(raw); err != nil || !bytes.Contains(svg, []byte(">Orders<")) {
-		t.Errorf("missing pool: %v", err)
-	}
-	for _, bad := range [][]byte{
-		bytes.Replace(raw, []byte("bpmnPool"), []byte("bpmnTask"), 1),
+	for _, input := range [][]byte{
+		raw,
 		bytes.Replace(raw, []byte(`"parentId":"pool",`), nil, 1),
-		bytes.Replace(raw, []byte(`"edges":[]`), []byte(`"edges":[{"type":"BPMNSequenceFlow","id":"e","source":"pool","target":"lane","data":{}}]`), 1),
+		bytes.Replace(raw, []byte(`"edges":[]`), []byte(`"edges":[{"type":"BPMNSequenceFlow","id":"e","source":"task","target":"lane","sourceHandle":"left","data":{}}]`), 1),
 	} {
-		if _, err := Render(bad); err == nil {
-			t.Error("accepted unowned or connected lane metadata")
+		if svg, err := Render(input); err != nil || !bytes.Contains(svg, []byte(">Orders<")) || !bytes.Contains(svg, []byte(">Sales<")) {
+			t.Errorf("missing pool or lane: %v", err)
 		}
+	}
+	if _, err := Render(bytes.Replace(raw, []byte("bpmnPool"), []byte("bpmnGateway"), 1)); err == nil {
+		t.Error("accepted a lane inside a gateway")
 	}
 }

@@ -11,6 +11,8 @@ import {
 } from "node:fs"
 import { join, resolve, basename } from "node:path"
 import { labelCases, migratedLabels, unicodeVariants } from "./label-cases.mjs"
+import { artemisHelpers, artemisInputs, legacyCases } from "./legacy-cases.mjs"
+import { validator } from "./model-schema.mjs"
 import { layoutCases } from "./layout-cases.mjs"
 import { routeCases } from "./route-cases.mjs"
 import { reviewCases } from "./review-cases.mjs"
@@ -332,33 +334,22 @@ function variants(original, fonts) {
   return inputs
 }
 
-async function artemisCases(page, base) {
-  // Feed the native renderer only v4. The editor owns migration of v2/v3.
+async function importLegacyCase(page, inputs, name, raw) {
+  const model = await page.evaluate((m) => window.Editor.importDiagram(m), raw)
+  assert.match(model.version, /^4\./)
+  inputs.set(name, raw)
+  return model
+}
+
+async function artemisCases(page, base, legacyInputs) {
+  // Only the browser reference goes through TypeScript. Feed the original
+  // v2/v3 JSON independently to Go and compare both native output formats.
   const cases = new Map()
-  const compass =
-    "src/test/resources/de/tum/cit/aet/artemis/modeling/compass/umlmodel"
-  const helpers = "src/test/javascript/spec/helpers/sample/modeling/test-models"
-  const paths = readdirSync(join(base, compass), { recursive: true })
-    .filter((n) => n.endsWith(".json"))
-    .sort()
-    .map((n) => join(compass, n))
-  paths.push(join(helpers, "class-diagram.json"))
-  assert.equal(
-    paths.length,
-    56,
-    "Use the Artemis revision pinned in go-renderer.yml"
-  )
-  for (const path of paths) {
-    const raw = JSON.parse(readFileSync(join(base, path), "utf8"))
-    const model = await page.evaluate(
-      (m) => window.Editor.importDiagram(m),
-      raw
-    )
-    assert.match(model.version, /^4\./)
-    cases.set(path, model)
+  for (const [path, raw] of artemisInputs(base)) {
+    cases.set(path, await importLegacyCase(page, legacyInputs, path, raw))
   }
   for (const path of [
-    join(helpers, "class-diagram-v4.json"),
+    join(artemisHelpers, "class-diagram-v4.json"),
     ...["complete", "without-cart", "without-order-items"].map(
       (name) => "src/main/resources/demo/modeling/online-shop-" + name + ".json"
     ),
@@ -380,16 +371,6 @@ function regressionCases(original) {
   ])
     cases.set(path, JSON.parse(readFileSync(resolve(root, "..", path), "utf8")))
   return cases
-}
-
-function validator() {
-  const req = createRequire(join(lib, "package.json"))
-  const Ajv = req("ajv")
-  const schema = req("./schema/uml-model-4.schema.json")
-  return {
-    types: schema.definitions.UMLDiagramType.enum,
-    validate: new Ajv({ strict: false }).compile(schema),
-  }
 }
 
 // Exercise both the explicit missing-glyph error and the actual PDF.
@@ -617,16 +598,14 @@ try {
   )
   if (suite === "artemis")
     assert(artemis, "--suite artemis requires --artemis <checkout>")
+  const legacyInputs = new Map()
   const groups = new Map()
   const { types, validate } = validator()
   const fallbacks = new Map()
   if (["all", "regression", "labels"].includes(suite)) {
     groups.set("labels", labelCases(fixtures(), validate, fallbacks))
     if (artemis) {
-      const fixture = join(
-        artemis,
-        "src/test/javascript/spec/helpers/sample/modeling/test-models/class-diagram.json"
-      )
+      const fixture = join(artemis, artemisHelpers, "class-diagram.json")
       groups.set(
         "migrated-labels",
         await migratedLabels(
@@ -648,8 +627,15 @@ try {
       groups.set("regression", regressionCases(original))
     }
   }
+  if (["regression", "all", "review"].includes(suite)) {
+    const imported = new Map()
+    for (const [name, raw] of legacyCases()) {
+      imported.set(name, await importLegacyCase(page, legacyInputs, name, raw))
+    }
+    groups.set("legacy", imported)
+  }
   if (artemis && ["regression", "artemis", "all"].includes(suite))
-    groups.set("artemis", await artemisCases(page, artemis))
+    groups.set("artemis", await artemisCases(page, artemis, legacyInputs))
   if (suite === "all" || suite === "layout")
     groups.set("layout", layoutCases(fixtures(), validate))
   if (["all", "layout", "routes"].includes(suite))
@@ -666,7 +652,9 @@ try {
       expectedErrors = 0
     assert(cases.size > 0)
     for (const [name, model] of cases) {
-      writeFileSync(input, JSON.stringify(model))
+      const legacy =
+        (group === "artemis" || group === "legacy") && legacyInputs.get(name)
+      writeFileSync(input, JSON.stringify(legacy || model))
       try {
         const family = fallbacks.get(name)
         const fallback = family && join(root, "testdata/fonts", family + ".ttf")
@@ -677,6 +665,26 @@ try {
           encoding: "utf8",
           timeout: 20000,
         })
+        if (legacy) {
+          const reference = join(dir, "imported.json")
+          writeFileSync(reference, JSON.stringify(model))
+          assert.equal(
+            actual,
+            execFileSync(binary, [...args, reference], { encoding: "utf8" }),
+            "native legacy SVG differs from editor-imported v4"
+          )
+          if (pdf) {
+            const renderPDF = (path) =>
+              execFileSync(binary, [...args, "-format", "pdf", path], {
+                timeout: 20000,
+                maxBuffer: 16000000,
+              })
+            assert(
+              renderPDF(input).equals(renderPDF(reference)),
+              "native legacy PDF differs from editor-imported v4"
+            )
+          }
+        }
         const mismatch = await page.evaluate(compare, {
           model,
           actual,

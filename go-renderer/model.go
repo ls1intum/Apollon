@@ -22,7 +22,23 @@ type lane struct {
 	ID, Name string
 	Size     float64
 }
-type actionRow struct{ Identifier, Name, FillColor, StrokeColor, TextColor string }
+
+// These extension fields are hints for recovering old imports. Other clients
+// can use the same keys for unrelated metadata, including numeric revisions.
+type metadataString string
+
+func (s *metadataString) UnmarshalJSON(raw []byte) error {
+	*s = ""
+	if raw[0] != '"' {
+		return nil
+	}
+	return json.Unmarshal(raw, (*string)(s))
+}
+
+type actionRow struct {
+	ID                                                  metadataString
+	Identifier, Name, FillColor, StrokeColor, TextColor string
+}
 type message struct{ Text, Direction string }
 type node struct {
 	labelSide          string
@@ -55,18 +71,19 @@ type edge struct {
 	reducedSocket                                        bool
 	ID, Type, Source, Target, SourceHandle, TargetHandle string
 	Data                                                 struct {
-		IsManuallyLayouted *bool     `json:"isManuallyLayouted"`
-		Messages           []message `json:"messages"`
-		Points             []point   `json:"points"`
-		Label              string    `json:"label"`
-		StrokeColor        string    `json:"strokeColor"`
-		TextColor          string    `json:"textColor"`
-		SourceAnchor       *anchor   `json:"sourceAnchor"`
-		TargetAnchor       *anchor   `json:"targetAnchor"`
-		SourceRole         string    `json:"sourceRole"`
-		TargetRole         string    `json:"targetRole"`
-		SourceMultiplicity string    `json:"sourceMultiplicity"`
-		TargetMultiplicity string    `json:"targetMultiplicity"`
+		IsManuallyLayouted *bool          `json:"isManuallyLayouted"`
+		FlowType           metadataString `json:"flowType,omitempty"`
+		Messages           messageList    `json:"messages"`
+		Points             []point        `json:"points"`
+		Label              string         `json:"label"`
+		StrokeColor        string         `json:"strokeColor"`
+		TextColor          string         `json:"textColor"`
+		SourceAnchor       *anchor        `json:"sourceAnchor"`
+		TargetAnchor       *anchor        `json:"targetAnchor"`
+		SourceRole         string         `json:"sourceRole"`
+		TargetRole         string         `json:"targetRole"`
+		SourceMultiplicity string         `json:"sourceMultiplicity"`
+		TargetMultiplicity string         `json:"targetMultiplicity"`
 	} `json:"data"`
 }
 type diagram struct {
@@ -86,38 +103,58 @@ func (e *edge) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
-func parse(raw []byte) (diagram, error) {
+// A request may wrap a saved editor model in an additional string or object.
+func decodeModel(raw []byte) (diagram, error) {
 	var d diagram
 	if len(raw) > 4<<20 {
 		return d, errors.New("input exceeds 4 MiB")
 	}
-	var outer struct{ Model json.RawMessage }
-	if err := json.Unmarshal(raw, &outer); err != nil {
-		return d, err
-	}
-	if body := outer.Model; len(body) > 0 {
-		if body[0] == '"' {
+	for depth := 0; depth <= 2; depth++ {
+		var envelope struct {
+			Model   json.RawMessage
+			Version metadataString
+		}
+		if err := json.Unmarshal(raw, &envelope); err != nil {
+			return d, err
+		}
+		if len(envelope.Model) == 0 {
+			// Only the inner version selects an importer. The v4 decoder below
+			// still requires a string for the model's actual version.
+			if version := string(envelope.Version); legacyVersion.MatchString(version) {
+				return importLegacy(raw, version)
+			}
+			if err := json.Unmarshal(raw, &d); err != nil {
+				return d, err
+			}
+			return d, nil
+		}
+		raw = envelope.Model
+		if raw[0] == '"' {
 			var s string
-			if err := json.Unmarshal(body, &s); err != nil {
+			if err := json.Unmarshal(raw, &s); err != nil {
 				return d, err
 			}
 			raw = []byte(s)
-		} else {
-			raw = body
 		}
 	}
-	if err := json.Unmarshal(raw, &d); err != nil {
+	return d, errors.New("too many model wrappers")
+}
+
+func parse(raw []byte) (diagram, error) {
+	d, err := decodeModel(raw)
+	if err != nil {
 		return d, err
 	}
 	spec, ok := notations[d.Type]
 	if !ok || !v4Version.MatchString(d.Version) {
 		return d, errors.New("unsupported Apollon diagram type or version")
 	}
-	if len(d.Nodes) == 0 || len(d.Nodes) > 1000 || len(d.Edges) > 2000 {
-		return d, errors.New("unsupported node or edge count")
-	}
 	if err := d.normalize(spec); err != nil {
 		return d, err
+	}
+	// Count after normalization, which folds legacy action rows into tables.
+	if len(d.Nodes) == 0 || len(d.Nodes) > 1000 || len(d.Edges) > 2000 {
+		return d, errors.New("unsupported node or edge count")
 	}
 	nodes := make(map[string]bool, len(d.Nodes))
 	for _, n := range d.Nodes {
