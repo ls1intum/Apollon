@@ -1,5 +1,12 @@
 # @tumaet/webapp
 
+## 5.7.1
+
+### Patch Changes
+
+- Updated dependencies [[`ef79c68`](https://github.com/ls1intum/Apollon/commit/ef79c68ff0174772824afa8bb646486cbab580f3), [`3d51dcf`](https://github.com/ls1intum/Apollon/commit/3d51dcf5675a8986d885a176d9ea7ab45c9a4103), [`bf486c9`](https://github.com/ls1intum/Apollon/commit/bf486c993992b2d08cadc8f185a62e99eb85c27a), [`f5bc7fe`](https://github.com/ls1intum/Apollon/commit/f5bc7fe0531f4a0b5f65335915d595e6e655a0d9)]:
+  - @tumaet/apollon@5.7.1
+
 ## 5.7.0
 
 ### Patch Changes
