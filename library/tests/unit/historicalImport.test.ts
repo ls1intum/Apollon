@@ -84,12 +84,11 @@ describe("historical editor output", () => {
     })
     expect(nodes[1].parentId).toBeUndefined()
     expect(nodes[2].parentId).toBe("lane")
-    // React Flow resolved the placeholder's unnamed port to its bottom side.
     expect(edges[0]).toMatchObject({
       source: "b",
       target: "lane",
       sourceHandle: "left",
-      targetHandle: "bottom",
+      targetHandle: "top",
     })
   })
 
@@ -162,7 +161,7 @@ describe("historical editor output", () => {
     expect(nodes[1].data.actionRows).toEqual([
       { id: "first", identifier: "N", name: "Start pump" },
     ])
-    expect(edges[0]).toMatchObject({ target: "table", targetHandle: "bottom" })
+    expect(edges[0]).toMatchObject({ target: "table", targetHandle: "top" })
   })
 
   it("opens a saved action row that was dragged out of its table", () => {
@@ -181,6 +180,32 @@ describe("historical editor output", () => {
       actionRows: [{ id: "second-row", identifier: "R", name: "Release" }],
     })
     expect(edges[1]).toMatchObject({ target: "second", targetHandle: "left" })
+  })
+
+  it("leaves a connector from a lane or row without a port at the bottom", () => {
+    const { detachedLane, detachedRow } = historicalModels()
+    for (const [model, from] of [
+      [detachedLane, "lane"],
+      [detachedRow, "second"],
+    ] as const) {
+      model.edges = [
+        { ...model.edges[0], source: from, target: "a", sourceHandle: "" },
+      ] as object[]
+      expect(importDiagram(model).edges[0]).toMatchObject({
+        source: from,
+        sourceHandle: "bottom",
+      })
+    }
+  })
+
+  it("opens a damaged row or table without data", () => {
+    const { savedChart } = historicalModels()
+    for (const node of savedChart.nodes) delete (node as { data?: object }).data
+    const { nodes } = importDiagram(savedChart)
+    expect(nodes.find((n) => n.id === "table")?.data.actionRows).toEqual([
+      { id: "first", identifier: "", name: "" },
+      { id: "second", identifier: "", name: "" },
+    ])
   })
 
   // v3.4.6 CommunicationLinkMessage uses `values?.direction || "target"`.

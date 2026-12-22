@@ -166,11 +166,19 @@ export function historicalModels() {
           ...v4Node("a", "bpmnTask", "Pack", 50, 20, 120, 60),
           parentId: "lane",
         },
-        v4Node("b", "bpmnTask", "Ship", 800, 430, 120, 60),
+        v4Node("b", "bpmnTask", "Ship", 800, 335, 120, 60),
       ],
       [
         {
-          ...edge("BPMNSequenceFlow", { flowType: "sequence" }),
+          ...edge("BPMNSequenceFlow", {
+            flowType: "sequence",
+            // A stored bend shows on which side the connector arrives.
+            points: [
+              { x: 800, y: 365 },
+              { x: 370, y: 365 },
+              { x: 370, y: 400 },
+            ],
+          }),
           source: "b",
           target: "lane",
           sourceHandle: "left",
