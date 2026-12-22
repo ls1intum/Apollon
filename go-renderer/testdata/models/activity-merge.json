@@ -1,0 +1,112 @@
+{
+  "id": "example-activity-merge",
+  "version": "4.2.0",
+  "title": "Activity Merge",
+  "type": "ActivityDiagram",
+  "nodes": [
+    {
+      "id": "n0",
+      "type": "activityActionNode",
+      "width": 140,
+      "height": 60,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "measured": {
+        "width": 140,
+        "height": 60
+      },
+      "data": {
+        "name": "Left"
+      }
+    },
+    {
+      "id": "n1",
+      "type": "activityActionNode",
+      "width": 140,
+      "height": 60,
+      "position": {
+        "x": 0,
+        "y": 320
+      },
+      "measured": {
+        "width": 140,
+        "height": 60
+      },
+      "data": {
+        "name": "Right"
+      }
+    },
+    {
+      "id": "n2",
+      "type": "activityMergeNode",
+      "width": 150,
+      "height": 100,
+      "position": {
+        "x": 320,
+        "y": 140
+      },
+      "measured": {
+        "width": 150,
+        "height": 100
+      },
+      "data": {
+        "name": "Valid?"
+      }
+    },
+    {
+      "id": "n3",
+      "type": "activityFinalNode",
+      "width": 50,
+      "height": 50,
+      "position": {
+        "x": 610,
+        "y": 165
+      },
+      "measured": {
+        "width": 50,
+        "height": 50
+      },
+      "data": {
+        "name": "End"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "r0",
+      "type": "ActivityControlFlow",
+      "source": "n0",
+      "target": "n2",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r1",
+      "type": "ActivityControlFlow",
+      "source": "n1",
+      "target": "n2",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r2",
+      "type": "ActivityControlFlow",
+      "source": "n2",
+      "target": "n3",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    }
+  ],
+  "assessments": {}
+}

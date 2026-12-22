@@ -1,0 +1,261 @@
+{
+  "id": "conversion-10-10",
+  "version": "4.1.0",
+  "title": "10 classes and 10 relationships",
+  "type": "ClassDiagram",
+  "nodes": [
+    {
+      "id": "class-0",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": { "x": 0, "y": 0 },
+      "data": {
+        "name": "Customer",
+        "attributes": [
+          { "name": "- id: UUID", "id": "a-0-0" },
+          { "name": "- name: String", "id": "a-0-1" }
+        ],
+        "methods": [{ "name": "+ validate(): bool", "id": "m-0" }]
+      },
+      "measured": { "width": 215, "height": 132 }
+    },
+    {
+      "id": "class-1",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": { "x": 310, "y": 0 },
+      "data": {
+        "name": "Address",
+        "attributes": [
+          { "name": "- id: UUID", "id": "a-1-0" },
+          { "name": "- name: String", "id": "a-1-1" }
+        ],
+        "methods": [{ "name": "+ validate(): bool", "id": "m-1" }]
+      },
+      "measured": { "width": 215, "height": 132 }
+    },
+    {
+      "id": "class-2",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": { "x": 620, "y": 0 },
+      "data": {
+        "name": "Account",
+        "attributes": [
+          { "name": "- id: UUID", "id": "a-2-0" },
+          { "name": "- name: String", "id": "a-2-1" }
+        ],
+        "methods": [{ "name": "+ validate(): bool", "id": "m-2" }]
+      },
+      "measured": { "width": 215, "height": 132 }
+    },
+    {
+      "id": "class-3",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": { "x": 930, "y": 0 },
+      "data": {
+        "name": "Profile",
+        "attributes": [
+          { "name": "- id: UUID", "id": "a-3-0" },
+          { "name": "- name: String", "id": "a-3-1" }
+        ],
+        "methods": [{ "name": "+ validate(): bool", "id": "m-3" }]
+      },
+      "measured": { "width": 215, "height": 132 }
+    },
+    {
+      "id": "class-4",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": { "x": 0, "y": 225 },
+      "data": {
+        "name": "Session",
+        "attributes": [
+          { "name": "- id: UUID", "id": "a-4-0" },
+          { "name": "- name: String", "id": "a-4-1" }
+        ],
+        "methods": [{ "name": "+ validate(): bool", "id": "m-4" }]
+      },
+      "measured": { "width": 215, "height": 132 }
+    },
+    {
+      "id": "class-5",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": { "x": 310, "y": 225 },
+      "data": {
+        "name": "Order",
+        "attributes": [
+          { "name": "- id: UUID", "id": "a-5-0" },
+          { "name": "- name: String", "id": "a-5-1" }
+        ],
+        "methods": [{ "name": "+ validate(): bool", "id": "m-5" }]
+      },
+      "measured": { "width": 215, "height": 132 }
+    },
+    {
+      "id": "class-6",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": { "x": 620, "y": 225 },
+      "data": {
+        "name": "LineItem",
+        "attributes": [
+          { "name": "- id: UUID", "id": "a-6-0" },
+          { "name": "- name: String", "id": "a-6-1" }
+        ],
+        "methods": [{ "name": "+ validate(): bool", "id": "m-6" }]
+      },
+      "measured": { "width": 215, "height": 132 }
+    },
+    {
+      "id": "class-7",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": { "x": 930, "y": 225 },
+      "data": {
+        "name": "Product",
+        "attributes": [
+          { "name": "- id: UUID", "id": "a-7-0" },
+          { "name": "- name: String", "id": "a-7-1" }
+        ],
+        "methods": [{ "name": "+ validate(): bool", "id": "m-7" }]
+      },
+      "measured": { "width": 215, "height": 132 }
+    },
+    {
+      "id": "class-8",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": { "x": 0, "y": 450 },
+      "data": {
+        "name": "Stock",
+        "attributes": [
+          { "name": "- id: UUID", "id": "a-8-0" },
+          { "name": "- name: String", "id": "a-8-1" }
+        ],
+        "methods": [{ "name": "+ validate(): bool", "id": "m-8" }]
+      },
+      "measured": { "width": 215, "height": 132 }
+    },
+    {
+      "id": "class-9",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": { "x": 310, "y": 450 },
+      "data": {
+        "name": "Warehouse",
+        "attributes": [
+          { "name": "- id: UUID", "id": "a-9-0" },
+          { "name": "- name: String", "id": "a-9-1" }
+        ],
+        "methods": [{ "name": "+ validate(): bool", "id": "m-9" }]
+      },
+      "measured": { "width": 215, "height": 132 }
+    }
+  ],
+  "edges": [
+    {
+      "id": "connection-0-1",
+      "source": "class-0",
+      "target": "class-1",
+      "type": "ClassBidirectional",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": { "points": [] }
+    },
+    {
+      "id": "connection-1-2",
+      "source": "class-1",
+      "target": "class-2",
+      "type": "ClassAggregation",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": { "points": [] }
+    },
+    {
+      "id": "connection-2-3",
+      "source": "class-2",
+      "target": "class-3",
+      "type": "ClassUnidirectional",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": { "points": [] }
+    },
+    {
+      "id": "connection-0-4",
+      "source": "class-0",
+      "target": "class-4",
+      "type": "ClassComposition",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "data": { "points": [] }
+    },
+    {
+      "id": "connection-4-5",
+      "source": "class-4",
+      "target": "class-5",
+      "type": "ClassBidirectional",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": { "points": [] }
+    },
+    {
+      "id": "connection-5-6",
+      "source": "class-5",
+      "target": "class-6",
+      "type": "ClassAggregation",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": { "points": [] }
+    },
+    {
+      "id": "connection-6-7",
+      "source": "class-6",
+      "target": "class-7",
+      "type": "ClassUnidirectional",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": { "points": [] }
+    },
+    {
+      "id": "connection-4-8",
+      "source": "class-4",
+      "target": "class-8",
+      "type": "ClassComposition",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "data": { "points": [] }
+    },
+    {
+      "id": "connection-8-9",
+      "source": "class-8",
+      "target": "class-9",
+      "type": "ClassBidirectional",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": { "points": [] }
+    },
+    {
+      "id": "connection-3-7",
+      "source": "class-3",
+      "target": "class-7",
+      "type": "ClassAggregation",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "data": { "points": [] }
+    }
+  ],
+  "assessments": {}
+}

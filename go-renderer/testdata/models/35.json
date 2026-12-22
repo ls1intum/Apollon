@@ -1,0 +1,445 @@
+{
+  "id": "conversion-17-18",
+  "version": "4.1.0",
+  "title": "17 classes and 18 relationships",
+  "type": "ClassDiagram",
+  "nodes": [
+    {
+      "id": "class-0",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": { "x": 0, "y": 0 },
+      "data": {
+        "name": "Customer",
+        "attributes": [
+          { "name": "- id: UUID", "id": "a-0-0" },
+          { "name": "- name: String", "id": "a-0-1" }
+        ],
+        "methods": [{ "name": "+ validate(): bool", "id": "m-0" }]
+      },
+      "measured": { "width": 215, "height": 132 }
+    },
+    {
+      "id": "class-1",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": { "x": 310, "y": 0 },
+      "data": {
+        "name": "Address",
+        "attributes": [
+          { "name": "- id: UUID", "id": "a-1-0" },
+          { "name": "- name: String", "id": "a-1-1" }
+        ],
+        "methods": [{ "name": "+ validate(): bool", "id": "m-1" }]
+      },
+      "measured": { "width": 215, "height": 132 }
+    },
+    {
+      "id": "class-2",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": { "x": 620, "y": 0 },
+      "data": {
+        "name": "Account",
+        "attributes": [
+          { "name": "- id: UUID", "id": "a-2-0" },
+          { "name": "- name: String", "id": "a-2-1" }
+        ],
+        "methods": [{ "name": "+ validate(): bool", "id": "m-2" }]
+      },
+      "measured": { "width": 215, "height": 132 }
+    },
+    {
+      "id": "class-3",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": { "x": 930, "y": 0 },
+      "data": {
+        "name": "Profile",
+        "attributes": [
+          { "name": "- id: UUID", "id": "a-3-0" },
+          { "name": "- name: String", "id": "a-3-1" }
+        ],
+        "methods": [{ "name": "+ validate(): bool", "id": "m-3" }]
+      },
+      "measured": { "width": 215, "height": 132 }
+    },
+    {
+      "id": "class-4",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": { "x": 1240, "y": 0 },
+      "data": {
+        "name": "Session",
+        "attributes": [
+          { "name": "- id: UUID", "id": "a-4-0" },
+          { "name": "- name: String", "id": "a-4-1" }
+        ],
+        "methods": [{ "name": "+ validate(): bool", "id": "m-4" }]
+      },
+      "measured": { "width": 215, "height": 132 }
+    },
+    {
+      "id": "class-5",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": { "x": 0, "y": 225 },
+      "data": {
+        "name": "Order",
+        "attributes": [
+          { "name": "- id: UUID", "id": "a-5-0" },
+          { "name": "- name: String", "id": "a-5-1" }
+        ],
+        "methods": [{ "name": "+ validate(): bool", "id": "m-5" }]
+      },
+      "measured": { "width": 215, "height": 132 }
+    },
+    {
+      "id": "class-6",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": { "x": 310, "y": 225 },
+      "data": {
+        "name": "LineItem",
+        "attributes": [
+          { "name": "- id: UUID", "id": "a-6-0" },
+          { "name": "- name: String", "id": "a-6-1" }
+        ],
+        "methods": [{ "name": "+ validate(): bool", "id": "m-6" }]
+      },
+      "measured": { "width": 215, "height": 132 }
+    },
+    {
+      "id": "class-7",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": { "x": 620, "y": 225 },
+      "data": {
+        "name": "Product",
+        "attributes": [
+          { "name": "- id: UUID", "id": "a-7-0" },
+          { "name": "- name: String", "id": "a-7-1" }
+        ],
+        "methods": [{ "name": "+ validate(): bool", "id": "m-7" }]
+      },
+      "measured": { "width": 215, "height": 132 }
+    },
+    {
+      "id": "class-8",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": { "x": 930, "y": 225 },
+      "data": {
+        "name": "Stock",
+        "attributes": [
+          { "name": "- id: UUID", "id": "a-8-0" },
+          { "name": "- name: String", "id": "a-8-1" }
+        ],
+        "methods": [{ "name": "+ validate(): bool", "id": "m-8" }]
+      },
+      "measured": { "width": 215, "height": 132 }
+    },
+    {
+      "id": "class-9",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": { "x": 1240, "y": 225 },
+      "data": {
+        "name": "Warehouse",
+        "attributes": [
+          { "name": "- id: UUID", "id": "a-9-0" },
+          { "name": "- name: String", "id": "a-9-1" }
+        ],
+        "methods": [{ "name": "+ validate(): bool", "id": "m-9" }]
+      },
+      "measured": { "width": 215, "height": 132 }
+    },
+    {
+      "id": "class-10",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": { "x": 0, "y": 450 },
+      "data": {
+        "name": "Payment",
+        "attributes": [
+          { "name": "- id: UUID", "id": "a-10-0" },
+          { "name": "- name: String", "id": "a-10-1" }
+        ],
+        "methods": [{ "name": "+ validate(): bool", "id": "m-10" }]
+      },
+      "measured": { "width": 215, "height": 132 }
+    },
+    {
+      "id": "class-11",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": { "x": 310, "y": 450 },
+      "data": {
+        "name": "Invoice",
+        "attributes": [
+          { "name": "- id: UUID", "id": "a-11-0" },
+          { "name": "- name: String", "id": "a-11-1" }
+        ],
+        "methods": [{ "name": "+ validate(): bool", "id": "m-11" }]
+      },
+      "measured": { "width": 215, "height": 132 }
+    },
+    {
+      "id": "class-12",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": { "x": 620, "y": 450 },
+      "data": {
+        "name": "Shipment",
+        "attributes": [
+          { "name": "- id: UUID", "id": "a-12-0" },
+          { "name": "- name: String", "id": "a-12-1" }
+        ],
+        "methods": [{ "name": "+ validate(): bool", "id": "m-12" }]
+      },
+      "measured": { "width": 215, "height": 132 }
+    },
+    {
+      "id": "class-13",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": { "x": 930, "y": 450 },
+      "data": {
+        "name": "Carrier",
+        "attributes": [
+          { "name": "- id: UUID", "id": "a-13-0" },
+          { "name": "- name: String", "id": "a-13-1" }
+        ],
+        "methods": [{ "name": "+ validate(): bool", "id": "m-13" }]
+      },
+      "measured": { "width": 215, "height": 132 }
+    },
+    {
+      "id": "class-14",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": { "x": 1240, "y": 450 },
+      "data": {
+        "name": "Delivery",
+        "attributes": [
+          { "name": "- id: UUID", "id": "a-14-0" },
+          { "name": "- name: String", "id": "a-14-1" }
+        ],
+        "methods": [{ "name": "+ validate(): bool", "id": "m-14" }]
+      },
+      "measured": { "width": 215, "height": 132 }
+    },
+    {
+      "id": "class-15",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": { "x": 0, "y": 675 },
+      "data": {
+        "name": "Discount",
+        "attributes": [
+          { "name": "- id: UUID", "id": "a-15-0" },
+          { "name": "- name: String", "id": "a-15-1" }
+        ],
+        "methods": [{ "name": "+ validate(): bool", "id": "m-15" }]
+      },
+      "measured": { "width": 215, "height": 132 }
+    },
+    {
+      "id": "class-16",
+      "width": 215,
+      "height": 132,
+      "type": "class",
+      "position": { "x": 310, "y": 675 },
+      "data": {
+        "name": "Voucher",
+        "attributes": [
+          { "name": "- id: UUID", "id": "a-16-0" },
+          { "name": "- name: String", "id": "a-16-1" }
+        ],
+        "methods": [{ "name": "+ validate(): bool", "id": "m-16" }]
+      },
+      "measured": { "width": 215, "height": 132 }
+    }
+  ],
+  "edges": [
+    {
+      "id": "connection-0-1",
+      "source": "class-0",
+      "target": "class-1",
+      "type": "ClassBidirectional",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": { "points": [] }
+    },
+    {
+      "id": "connection-1-2",
+      "source": "class-1",
+      "target": "class-2",
+      "type": "ClassAggregation",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": { "points": [] }
+    },
+    {
+      "id": "connection-2-3",
+      "source": "class-2",
+      "target": "class-3",
+      "type": "ClassUnidirectional",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": { "points": [] }
+    },
+    {
+      "id": "connection-3-4",
+      "source": "class-3",
+      "target": "class-4",
+      "type": "ClassComposition",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": { "points": [] }
+    },
+    {
+      "id": "connection-0-5",
+      "source": "class-0",
+      "target": "class-5",
+      "type": "ClassBidirectional",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "data": { "points": [] }
+    },
+    {
+      "id": "connection-5-6",
+      "source": "class-5",
+      "target": "class-6",
+      "type": "ClassAggregation",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": { "points": [] }
+    },
+    {
+      "id": "connection-6-7",
+      "source": "class-6",
+      "target": "class-7",
+      "type": "ClassUnidirectional",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": { "points": [] }
+    },
+    {
+      "id": "connection-7-8",
+      "source": "class-7",
+      "target": "class-8",
+      "type": "ClassComposition",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": { "points": [] }
+    },
+    {
+      "id": "connection-8-9",
+      "source": "class-8",
+      "target": "class-9",
+      "type": "ClassBidirectional",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": { "points": [] }
+    },
+    {
+      "id": "connection-5-10",
+      "source": "class-5",
+      "target": "class-10",
+      "type": "ClassAggregation",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "data": { "points": [] }
+    },
+    {
+      "id": "connection-10-11",
+      "source": "class-10",
+      "target": "class-11",
+      "type": "ClassUnidirectional",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": { "points": [] }
+    },
+    {
+      "id": "connection-11-12",
+      "source": "class-11",
+      "target": "class-12",
+      "type": "ClassComposition",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": { "points": [] }
+    },
+    {
+      "id": "connection-12-13",
+      "source": "class-12",
+      "target": "class-13",
+      "type": "ClassBidirectional",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": { "points": [] }
+    },
+    {
+      "id": "connection-13-14",
+      "source": "class-13",
+      "target": "class-14",
+      "type": "ClassAggregation",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": { "points": [] }
+    },
+    {
+      "id": "connection-10-15",
+      "source": "class-10",
+      "target": "class-15",
+      "type": "ClassUnidirectional",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "data": { "points": [] }
+    },
+    {
+      "id": "connection-15-16",
+      "source": "class-15",
+      "target": "class-16",
+      "type": "ClassComposition",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": { "points": [] }
+    },
+    {
+      "id": "connection-4-9",
+      "source": "class-4",
+      "target": "class-9",
+      "type": "ClassBidirectional",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "data": { "points": [] }
+    },
+    {
+      "id": "connection-9-14",
+      "source": "class-9",
+      "target": "class-14",
+      "type": "ClassAggregation",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "data": { "points": [] }
+    }
+  ],
+  "assessments": {}
+}

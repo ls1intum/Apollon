@@ -1,0 +1,112 @@
+{
+  "id": "example-usecase-market",
+  "version": "4.2.0",
+  "title": "Usecase Market",
+  "type": "UseCaseDiagram",
+  "nodes": [
+    {
+      "id": "n0",
+      "type": "useCaseActor",
+      "width": 120,
+      "height": 150,
+      "position": {
+        "x": 0,
+        "y": 40
+      },
+      "measured": {
+        "width": 120,
+        "height": 150
+      },
+      "data": {
+        "name": "Seller"
+      }
+    },
+    {
+      "id": "n1",
+      "type": "useCaseActor",
+      "width": 120,
+      "height": 150,
+      "position": {
+        "x": 0,
+        "y": 280
+      },
+      "measured": {
+        "width": 120,
+        "height": 150
+      },
+      "data": {
+        "name": "Buyer"
+      }
+    },
+    {
+      "id": "n2",
+      "type": "useCase",
+      "width": 160,
+      "height": 100,
+      "position": {
+        "x": 300,
+        "y": 70
+      },
+      "measured": {
+        "width": 160,
+        "height": 100
+      },
+      "data": {
+        "name": "Offer"
+      }
+    },
+    {
+      "id": "n3",
+      "type": "useCase",
+      "width": 160,
+      "height": 100,
+      "position": {
+        "x": 300,
+        "y": 290
+      },
+      "measured": {
+        "width": 160,
+        "height": 100
+      },
+      "data": {
+        "name": "Bid"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "r0",
+      "type": "UseCaseAssociation",
+      "source": "n0",
+      "target": "n2",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r1",
+      "type": "UseCaseAssociation",
+      "source": "n1",
+      "target": "n3",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r2",
+      "type": "UseCaseInclude",
+      "source": "n3",
+      "target": "n2",
+      "sourceHandle": "top",
+      "targetHandle": "bottom",
+      "data": {
+        "points": []
+      }
+    }
+  ],
+  "assessments": {}
+}

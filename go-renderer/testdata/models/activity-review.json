@@ -1,0 +1,84 @@
+{
+  "id": "example-activity-review",
+  "version": "4.2.0",
+  "title": "Activity Review",
+  "type": "ActivityDiagram",
+  "nodes": [
+    {
+      "id": "n0",
+      "type": "activityActionNode",
+      "width": 140,
+      "height": 60,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "measured": {
+        "width": 140,
+        "height": 60
+      },
+      "data": {
+        "name": "Submit"
+      }
+    },
+    {
+      "id": "n1",
+      "type": "activityObjectNode",
+      "width": 170,
+      "height": 90,
+      "position": {
+        "x": 250,
+        "y": 150
+      },
+      "measured": {
+        "width": 170,
+        "height": 90
+      },
+      "data": {
+        "name": "Draft"
+      }
+    },
+    {
+      "id": "n2",
+      "type": "activityActionNode",
+      "width": 140,
+      "height": 60,
+      "position": {
+        "x": 500,
+        "y": 0
+      },
+      "measured": {
+        "width": 140,
+        "height": 60
+      },
+      "data": {
+        "name": "Review"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "r0",
+      "type": "ActivityControlFlow",
+      "source": "n0",
+      "target": "n1",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r1",
+      "type": "ActivityControlFlow",
+      "source": "n1",
+      "target": "n2",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    }
+  ],
+  "assessments": {}
+}

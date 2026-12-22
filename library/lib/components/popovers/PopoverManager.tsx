@@ -65,7 +65,12 @@ import { DeploymentEdgeEditPopover } from "./edgePopovers/DeploymentDiagramEdgeE
 import { ObjectDiagramEdgeEditPopover } from "./edgePopovers/ObjectDiagramEdgeEditPopover"
 import { FlowChartEdgeEditPopover } from "./edgePopovers/FlowChartEdgeEditPopover"
 import { SyntaxTreeEdgeEditPopover } from "./edgePopovers/SyntaxTreeEdgeEditPopover"
-import { SfcActionTableEditPopover, SfcEdgeEditPopover } from "./sfcDiagram"
+import {
+  SfcActionTableEditPopover,
+  SfcActionTableGiveFeedbackPopover,
+  SfcActionTableSeeFeedbackPopover,
+  SfcEdgeEditPopover,
+} from "./sfcDiagram"
 import { ActivitySwimlaneEditPopover } from "./activityDiagram"
 import { ReachabilityGraphEdgeEditPopover } from "./edgePopovers/ReachabilityGraphEdgeEditPopover"
 import { BPMNDiagramEdgeEditPopover } from "./edgePopovers/BPMNDiagramEdgeEditPopover"
@@ -279,7 +284,7 @@ const giveFeedbackPopovers: Record<PopoverType, React.FC<PopoverProps>> = {
   BPMNGroup: DefaultNodeGiveFeedbackPopover,
   ReachabilityGraphMarking: DefaultNodeGiveFeedbackPopover,
   Sfc: DefaultNodeGiveFeedbackPopover,
-  SfcActionTable: DefaultNodeGiveFeedbackPopover,
+  SfcActionTable: SfcActionTableGiveFeedbackPopover,
   ActivitySwimlane: DefaultNodeGiveFeedbackPopover,
   SfcDiagramEdge: EdgeGiveFeedbackPopover,
 }
@@ -349,7 +354,7 @@ const seeFeedbackPopovers: Record<PopoverType, React.FC<PopoverProps>> = {
   BPMNGroup: DefaultNodeSeeFeedbackPopover,
   ReachabilityGraphMarking: DefaultNodeSeeFeedbackPopover,
   Sfc: DefaultNodeSeeFeedbackPopover,
-  SfcActionTable: DefaultNodeSeeFeedbackPopover,
+  SfcActionTable: SfcActionTableSeeFeedbackPopover,
   ActivitySwimlane: DefaultNodeSeeFeedbackPopover,
   SfcDiagramEdge: EdgeSeeFeedbackPopover,
 }

@@ -1,0 +1,136 @@
+name: Go renderer
+on:
+  pull_request:
+    paths:
+      - "go-renderer/**"
+      - "library/lib/**"
+      - "library/tests/fixtures/historicalModels.ts"
+      - "library/schema/uml-model-4.schema.json"
+      - "docs/src/components/ApollonEmbed/heroModel.json"
+      - "standalone/webapp/app-store-screenshots/fixtures/**"
+      - "standalone/webapp/assets/diagramTemplates/**"
+      - "pnpm-lock.yaml"
+      - "standalone/webapp/tests/fixtures/**"
+      - "standalone/server/assets/fonts/**"
+      - ".github/workflows/go-renderer.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: go-renderer-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go-renderer/go.mod
+          cache-dependency-path: go-renderer/**/go.sum
+      - name: Install font and PDF verification tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libharfbuzz-bin qpdf poppler-utils fonts-noto-core
+      - name: Test native rendering
+        env:
+          APOLLON_CHECK_PDF: "1"
+          APOLLON_DEVANAGARI_FONT: /usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf
+        working-directory: go-renderer
+        run: |
+          test -z "$(gofmt -l .)"
+          go mod verify
+          go vet ./...
+          go -C tools/layoutgen mod verify
+          go -C tools/layoutgen vet ./...
+          go test -race ./...
+          go -C tools/layoutgen test -race ./...
+      - name: Check generated layout data against the editor
+        working-directory: go-renderer
+        run: |
+          go -C tools/layoutgen run . -check
+          go -C tools/layoutgen test -tags=integration -count=1 .
+
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: go-renderer
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go-renderer/go.mod
+          cache-dependency-path: go-renderer/**/go.sum
+      - name: Check static analysis and function complexity
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+          go install github.com/fzipp/gocyclo/cmd/gocyclo@v0.6.0
+          staticcheck ./...
+          (cd tools/layoutgen && staticcheck ./...)
+          gocyclo -over 25 -ignore '(_test|_gen)\.go$' .
+      - name: Fuzz pinned routes and Unicode labels
+        run: |
+          go test -run '^$' -fuzz '^FuzzPinnedRoute$' -fuzztime=15s .
+          go test -run '^$' -fuzz '^FuzzLabel$' -fuzztime=15s .
+          go test -run '^$' -fuzz '^FuzzLegacyImport$' -fuzztime=15s .
+      - name: Check time and allocation budgets
+        env:
+          APOLLON_CHECK_PERFORMANCE: "1"
+        run: go test -count=1 -v -run '^TestPerformanceBudgets$' -benchtime=500ms .
+
+  import-schema:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/setup
+      - name: Fetch pinned Artemis examples
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: &artemis-inputs
+          repository: ls1intum/Artemis
+          ref: 30e4cd1d43ce975de9f140b2e9e5e5d1637fc9cf
+          path: .tmp/artemis
+          persist-credentials: false
+          sparse-checkout: |
+            src/main/resources/demo/modeling
+            src/test/javascript/spec/helpers/sample/modeling/test-models
+            src/test/resources/de/tum/cit/aet/artemis/modeling/compass/umlmodel
+      - name: Validate editor imports against the v4 schema and check references
+        run: |
+          pnpm build:lib
+          node go-renderer/tools/check-imports.mjs --artemis .tmp/artemis
+
+  differential:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [regression, structures, layout]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go-renderer/go.mod
+          cache-dependency-path: go-renderer/go.sum
+      - uses: ./.github/actions/setup
+      - name: Fetch pinned Artemis examples for native and editor import checks
+        if: matrix.suite == 'regression'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: *artemis-inputs
+      - name: Compare paths and pixels with the browser editor
+        run: |
+          pnpm build:lib
+          pnpm --filter @tumaet/webapp exec node node_modules/@playwright/test/cli.js install --with-deps chromium
+          sudo apt-get install -y qpdf
+          args=(--suite "${{ matrix.suite }}" --pdf)
+          if [[ "${{ matrix.suite }}" == regression ]]; then
+            args+=(--artemis .tmp/artemis)
+          fi
+          node go-renderer/tools/check-browser.mjs "${args[@]}"

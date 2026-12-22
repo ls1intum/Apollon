@@ -1,0 +1,75 @@
+{
+  "id": "example-activity-retry",
+  "version": "4.2.0",
+  "title": "Activity Retry",
+  "type": "ActivityDiagram",
+  "nodes": [
+    {
+      "id": "n0",
+      "type": "activityActionNode",
+      "width": 140,
+      "height": 60,
+      "position": {
+        "x": 0,
+        "y": 80
+      },
+      "measured": {
+        "width": 140,
+        "height": 60
+      },
+      "data": {
+        "name": "Send"
+      }
+    },
+    {
+      "id": "n1",
+      "type": "activityMergeNode",
+      "width": 150,
+      "height": 100,
+      "position": {
+        "x": 320,
+        "y": 60
+      },
+      "measured": {
+        "width": 150,
+        "height": 100
+      },
+      "data": {
+        "name": "Valid?"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "r0",
+      "type": "ActivityControlFlow",
+      "source": "n0",
+      "target": "n1",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    },
+    {
+      "id": "r1",
+      "type": "ActivityControlFlow",
+      "source": "n1",
+      "target": "n0",
+      "sourceHandle": "bottom",
+      "targetHandle": "bottom",
+      "data": {
+        "points": [],
+        "sourceAnchor": {
+          "side": "bottom",
+          "ratio": 0.5
+        },
+        "targetAnchor": {
+          "side": "bottom",
+          "ratio": 0.5
+        }
+      }
+    }
+  ],
+  "assessments": {}
+}

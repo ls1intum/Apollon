@@ -3,18 +3,24 @@ import { SVGComponentProps } from "@/types/SVG"
 import { CustomText, StyledRect } from "@/components"
 import { SfcActionTableProps } from "@/types"
 import { getCustomColorsFromData } from "@/utils"
+import { useDiagramStore } from "@/store"
+import { useShallow } from "zustand/shallow"
+import AssessmentIcon from "../../AssessmentIcon"
 
 interface Props extends SVGComponentProps {
   data: SfcActionTableProps
 }
 
 export const SfcActionTableNodeSVG: React.FC<Props> = ({
+  id,
   width,
   height,
   svgAttributes,
   SIDEBAR_PREVIEW_SCALE,
+  showAssessmentResults = false,
   data,
 }) => {
+  const assessments = useDiagramStore(useShallow((state) => state.assessments))
   const actionRows = data.actionRows ?? []
   const scaledWidth = width * (SIDEBAR_PREVIEW_SCALE ?? 1)
   const scaledHeight = height * (SIDEBAR_PREVIEW_SCALE ?? 1)
@@ -113,6 +119,22 @@ export const SfcActionTableNodeSVG: React.FC<Props> = ({
         stroke={strokeColor}
         strokeWidth={LAYOUT.LINE_WIDTH}
       />
+
+      {/* The table has no header, so its own badge goes to the left corner,
+          clear of the badge of the first row. */}
+      {showAssessmentResults && (
+        <>
+          <AssessmentIcon x={-15} y={-15} score={assessments[id]?.score} />
+          {actionRows.map((row, index) => (
+            <AssessmentIcon
+              key={row.id}
+              x={width - 15}
+              y={index * rowHeight + 1}
+              score={assessments[row.id]?.score}
+            />
+          ))}
+        </>
+      )}
     </svg>
   )
 }

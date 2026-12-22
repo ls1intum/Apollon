@@ -1,0 +1,86 @@
+{
+  "id": "example-activity-columns",
+  "version": "4.2.0",
+  "title": "Activity Columns",
+  "type": "ActivityDiagram",
+  "nodes": [
+    {
+      "id": "n0",
+      "type": "activitySwimlane",
+      "width": 620,
+      "height": 400,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "measured": {
+        "width": 620,
+        "height": 400
+      },
+      "data": {
+        "name": "Teams",
+        "orientation": "vertical",
+        "lanes": [
+          {
+            "id": "l",
+            "name": "Client"
+          },
+          {
+            "id": "r",
+            "name": "Server"
+          }
+        ]
+      }
+    },
+    {
+      "id": "n1",
+      "type": "activityActionNode",
+      "width": 140,
+      "height": 60,
+      "position": {
+        "x": 70,
+        "y": 90
+      },
+      "measured": {
+        "width": 140,
+        "height": 60
+      },
+      "data": {
+        "name": "Ask"
+      },
+      "parentId": "n0"
+    },
+    {
+      "id": "n2",
+      "type": "activityActionNode",
+      "width": 140,
+      "height": 60,
+      "position": {
+        "x": 390,
+        "y": 260
+      },
+      "measured": {
+        "width": 140,
+        "height": 60
+      },
+      "data": {
+        "name": "Respond"
+      },
+      "parentId": "n0"
+    }
+  ],
+  "edges": [
+    {
+      "id": "r0",
+      "type": "ActivityControlFlow",
+      "source": "n1",
+      "target": "n2",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "data": {
+        "points": []
+      }
+    }
+  ],
+  "assessments": {}
+}

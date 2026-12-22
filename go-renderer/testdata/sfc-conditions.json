@@ -1,0 +1,148 @@
+[
+  {
+    "name": "plain text",
+    "label": "x > 5",
+    "expected": { "displayName": "x > 5", "showBar": true, "isNegated": false }
+  },
+  {
+    "name": "true",
+    "label": "true",
+    "expected": { "displayName": "true", "showBar": true, "isNegated": false }
+  },
+  {
+    "name": "false",
+    "label": "false",
+    "expected": { "displayName": "false", "showBar": true, "isNegated": false }
+  },
+  {
+    "name": "one",
+    "label": "1",
+    "expected": { "displayName": "1", "showBar": true, "isNegated": false }
+  },
+  {
+    "name": "zero",
+    "label": "0",
+    "expected": { "displayName": "0", "showBar": true, "isNegated": false }
+  },
+  {
+    "name": "null",
+    "label": "null",
+    "expected": { "displayName": "null", "showBar": true, "isNegated": false }
+  },
+  {
+    "name": "quoted text",
+    "label": "\"Ready\"",
+    "expected": {
+      "displayName": "\"Ready\"",
+      "showBar": true,
+      "isNegated": false
+    }
+  },
+  {
+    "name": "empty array",
+    "label": "[]",
+    "expected": { "displayName": "[]", "showBar": true, "isNegated": false }
+  },
+  {
+    "name": "array with a condition",
+    "label": "[{\"displayName\":\"Ready\"}]",
+    "expected": {
+      "displayName": "[{\"displayName\":\"Ready\"}]",
+      "showBar": true,
+      "isNegated": false
+    }
+  },
+  {
+    "name": "empty object",
+    "label": "{}",
+    "expected": { "displayName": "{}", "showBar": true, "isNegated": false }
+  },
+  {
+    "name": "other object",
+    "label": "{\"name\":\"Ready\"}",
+    "expected": {
+      "displayName": "{\"name\":\"Ready\"}",
+      "showBar": true,
+      "isNegated": false
+    }
+  },
+  {
+    "name": "wrong case",
+    "label": "{\"DisplayName\":\"Approve\",\"IsNegated\":true}",
+    "expected": {
+      "displayName": "{\"DisplayName\":\"Approve\",\"IsNegated\":true}",
+      "showBar": true,
+      "isNegated": false
+    }
+  },
+  {
+    "name": "mixed keys",
+    "label": "{\"displayName\":\"Ready\",\"ShowBar\":false}",
+    "expected": {
+      "displayName": "{\"displayName\":\"Ready\",\"ShowBar\":false}",
+      "showBar": true,
+      "isNegated": false
+    }
+  },
+  {
+    "name": "wrong display name type",
+    "label": "{\"displayName\":0}",
+    "expected": {
+      "displayName": "{\"displayName\":0}",
+      "showBar": true,
+      "isNegated": false
+    }
+  },
+  {
+    "name": "wrong bar type",
+    "label": "{\"showBar\":\"false\"}",
+    "expected": {
+      "displayName": "{\"showBar\":\"false\"}",
+      "showBar": true,
+      "isNegated": false
+    }
+  },
+  {
+    "name": "wrong negation type",
+    "label": "{\"isNegated\":null}",
+    "expected": {
+      "displayName": "{\"isNegated\":null}",
+      "showBar": true,
+      "isNegated": false
+    }
+  },
+  {
+    "name": "invalid JSON",
+    "label": " {pending} ",
+    "expected": {
+      "displayName": " {pending} ",
+      "showBar": true,
+      "isNegated": false
+    }
+  },
+  {
+    "name": "default bar",
+    "label": "{\"displayName\":\"Ready\"}",
+    "expected": { "displayName": "Ready", "showBar": true, "isNegated": false }
+  },
+  {
+    "name": "bar only",
+    "label": "{\"showBar\":true}",
+    "expected": { "displayName": "", "showBar": true, "isNegated": false }
+  },
+  {
+    "name": "hidden bar",
+    "label": "{\"showBar\":false}",
+    "expected": { "displayName": "", "showBar": false, "isNegated": false }
+  },
+  {
+    "name": "negated without bar",
+    "label": "{\"displayName\":\"Ready\",\"showBar\":false,\"isNegated\":true}",
+    "expected": { "displayName": "Ready", "showBar": false, "isNegated": true }
+  },
+  {
+    "name": "serialized literal",
+    "label": "{\"displayName\":\"true\",\"showBar\":true,\"isNegated\":false}",
+    "expected": { "displayName": "true", "showBar": true, "isNegated": false }
+  }
+]

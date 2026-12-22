@@ -1,0 +1,56 @@
+{
+  "id": "example-usecase-payment",
+  "version": "4.2.0",
+  "title": "Usecase Payment",
+  "type": "UseCaseDiagram",
+  "nodes": [
+    {
+      "id": "n0",
+      "type": "useCase",
+      "width": 160,
+      "height": 100,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "measured": {
+        "width": 160,
+        "height": 100
+      },
+      "data": {
+        "name": "Pay"
+      }
+    },
+    {
+      "id": "n1",
+      "type": "useCase",
+      "width": 160,
+      "height": 100,
+      "position": {
+        "x": 350,
+        "y": 0
+      },
+      "measured": {
+        "width": 160,
+        "height": 100
+      },
+      "data": {
+        "name": "Pay by card"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "r0",
+      "type": "UseCaseGeneralization",
+      "source": "n1",
+      "target": "n0",
+      "sourceHandle": "left",
+      "targetHandle": "right",
+      "data": {
+        "points": []
+      }
+    }
+  ],
+  "assessments": {}
+}
