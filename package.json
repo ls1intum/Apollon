@@ -75,8 +75,8 @@
     "@types/node": "catalog:",
     "concurrently": "10.1.0",
     "husky": "9.1.7",
-    "knip": "6.46.1",
-    "lint-staged": "17.7.0",
+    "knip": "6.57.0",
+    "lint-staged": "17.7.1",
     "prettier": "3.8.5",
     "semver": "catalog:",
     "yaml": "2.9.1"
