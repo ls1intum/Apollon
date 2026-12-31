@@ -165,7 +165,7 @@ func (e *svgElement) coordinate(key string) *float64 {
 
 func (p *pdfPage) color(hex, op string) {
 	if p.colors != nil {
-		if themed, ok := p.colors[hex]; ok {
+		if themed, ok := p.colors[strings.ToLower(hex)]; ok {
 			hex = themed
 		}
 	}

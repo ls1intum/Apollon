@@ -87,11 +87,16 @@ func TestDarkViewKeepsGeometry(t *testing.T) {
 
 func TestHitTest(t *testing.T) {
 	v := &View{Regions: []Region{
-		{ID: "package", Kind: NodeRegion, Rect: &Rect{0, 0, 400, 400}},
+		{ID: "package", Kind: NodeRegion, Rect: &Rect{0, 0, 400, 400}, container: true},
 		{ID: "class", Kind: NodeRegion, Rect: &Rect{50, 50, 100, 100}},
 		{ID: "attribute", Kind: MemberRegion, Rect: &Rect{50, 90, 100, 30}},
 		{ID: "other", Kind: NodeRegion, Rect: &Rect{250, 50, 100, 100}},
+		{ID: "front", Kind: NodeRegion, Rect: &Rect{120, 90, 20, 30}},
+		{ID: "empty package", Kind: NodeRegion, Rect: &Rect{500, 0, 100, 100}, container: true},
+		{ID: "large class", Kind: NodeRegion, Rect: &Rect{700, 0, 100, 100}},
+		{ID: "small class", Kind: NodeRegion, Rect: &Rect{710, 10, 10, 10}},
 		{ID: "edge", Kind: EdgeRegion, Points: []Point{{150, 100}, {250, 100}}},
+		{ID: "crossing edge", Kind: EdgeRegion, Points: []Point{{450, 50}, {800, 50}}},
 	}}
 	for _, tc := range []struct {
 		name            string
@@ -103,10 +108,35 @@ func TestHitTest(t *testing.T) {
 		{"edge inside a package", 200, 106, 10, "edge"},
 		{"class next to an edge", 148, 80, 30, "class"},
 		{"package background", 200, 300, 10, "package"},
+		{"class in front of a member", 130, 100, 10, "front"},
+		{"edge across an empty package", 550, 52, 10, "crossing edge"},
+		{"class around another class", 750, 52, 10, "large class"},
 		{"outside", 500, 500, 10, ""},
 	} {
 		if got := v.HitTest(tc.x, tc.y, tc.tolerance); got != tc.want {
 			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestRegionsKnowContainers(t *testing.T) {
+	var found recorder
+	for _, kind := range []string{nodePackage, nodeActivitySwimlane, nodeClass} {
+		out := drawing{regions: &found}
+		drawNode(&out, node{ID: kind, Type: kind}, box{0, 0, 100, 100})
+	}
+	if r := found.regions; len(r) != 3 || !r[0].container || !r[1].container || r[2].container {
+		t.Errorf("got %+v", r)
+	}
+}
+
+func TestDarkColorsIgnoreCase(t *testing.T) {
+	for _, hex := range []string{"#ffffff", "#FFFFFF", "#FfFfFf", "#fff", "#FFF"} {
+		got, want := pdfPage{colors: darkColors}, pdfPage{}
+		got.color(hex, "rg")
+		want.color("#13161c", "rg")
+		if got.String() != want.String() {
+			t.Errorf("%s: got %q, want %q", hex, got.String(), want.String())
 		}
 	}
 }

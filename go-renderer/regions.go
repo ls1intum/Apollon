@@ -37,6 +37,8 @@ type Region struct {
 	Label  string     `json:"label,omitempty"`
 	Rect   *Rect      `json:"rect,omitempty"`
 	Points []Point    `json:"points,omitempty"`
+
+	container bool // allows nested nodes, so relationships inside it stay selectable
 }
 
 // View is a rendered PDF page with the regions of its elements in paint order.
@@ -117,25 +119,20 @@ func (r *Region) toPage(area box, scale float64) {
 }
 
 // HitTest returns the ID of the element at a point on the page, or an empty string.
-// Members win over their node. A relationship within the tolerance wins over a
-// container around it, but not over another node at that point.
+// The element painted last wins, so members win over their own node only.
+// A relationship within the tolerance wins over a container around it, but not
+// over another node at that point.
 func (v *View) HitTest(x, y, tolerance float64) string {
 	p := point{x, y}
-	var node *Region
+	var top *Region
 	for i := range slices.Backward(v.Regions) {
-		r := &v.Regions[i]
-		if r.Rect == nil || !r.Rect.contains(p) {
-			continue
-		}
-		if r.Kind == MemberRegion {
-			return r.ID
-		}
-		if node == nil {
-			node = r
+		if r := &v.Regions[i]; r.Rect != nil && r.Rect.contains(p) {
+			top = r
+			break
 		}
 	}
-	if node != nil && !v.isContainer(node) {
-		return node.ID
+	if top != nil && !top.container {
+		return top.ID
 	}
 	id, nearest := "", tolerance
 	for _, r := range v.Regions {
@@ -143,24 +140,14 @@ func (v *View) HitTest(x, y, tolerance float64) string {
 			id, nearest = r.ID, d
 		}
 	}
-	if id == "" && node != nil {
-		id = node.ID
+	if id == "" && top != nil {
+		id = top.ID
 	}
 	return id
 }
 
 func (r Rect) contains(p point) bool {
 	return p.X >= r.X && p.X <= r.X+r.W && p.Y >= r.Y && p.Y <= r.Y+r.H
-}
-
-func (v *View) isContainer(outer *Region) bool {
-	for i := range v.Regions {
-		r := &v.Regions[i]
-		if r != outer && r.Kind == NodeRegion && outer.Rect.contains(point{r.Rect.X, r.Rect.Y}) && outer.Rect.contains(point{r.Rect.X + r.Rect.W, r.Rect.Y + r.Rect.H}) {
-			return true
-		}
-	}
-	return false
 }
 
 // distance is infinite for everything but relationships.

@@ -191,7 +191,7 @@ func cssPosition(x float64) float64 {
 func drawNode(out *drawing, c node, b box) {
 	out.origin = point{b.x, b.y}
 	if out.regions != nil {
-		out.regions.add(Region{ID: c.ID, Kind: NodeRegion, Label: c.label(), Rect: &Rect{b.x, b.y, b.w, b.h}})
+		out.regions.add(Region{ID: c.ID, Kind: NodeRegion, Label: c.label(), Rect: &Rect{b.x, b.y, b.w, b.h}, container: frame(c.Type)})
 	}
 	height := b.h
 	def := nodeDefinitions[c.Type]
