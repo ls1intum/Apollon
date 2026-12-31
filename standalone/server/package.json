@@ -34,7 +34,7 @@
     "react-dom": "catalog:",
     "redis": "6.4.0",
     "ulid": "3.0.2",
-    "ws": "8.23.2",
+    "ws": "8.23.4",
     "y-protocols": "1.0.7",
     "yjs": "catalog:",
     "zod": "4.6.7"
