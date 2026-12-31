@@ -17,4 +17,16 @@ Each library contains the Go runtime, the text shaping code and the four Inter f
 
 ## Release
 
-Run the [Go renderer mobile](../../.github/workflows/go-renderer-mobile.yml) workflow on `main` with a version. It attaches both libraries, their checksums and the third-party notices to the release `go-renderer-mobile-v<version>`. Use the checksum of the ZIP file for the binary target in Swift Package Manager.
+Run the [Go renderer mobile](../../.github/workflows/go-renderer-mobile.yml) workflow on `main` with a version. It attaches both libraries, their checksums and the third-party notices to the release `go-renderer-mobile-v<version>`.
+On iOS, add the ZIP file and its checksum as a binary target in Swift Package Manager. On Android, declare the release as an Ivy repository, which needs no login. The attached `ivy.xml` describes the AAR.
+
+```kotlin
+ivy("https://github.com/ls1intum/Apollon/releases/download") {
+    patternLayout {
+        artifact("go-renderer-mobile-v[revision]/[artifact].[ext]")
+        ivy("go-renderer-mobile-v[revision]/ivy.xml")
+    }
+}
+
+implementation("de.tum.cit.ase:apollon-renderer:<version>")
+```

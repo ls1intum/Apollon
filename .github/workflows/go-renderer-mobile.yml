@@ -36,6 +36,11 @@ jobs:
           go mod tidy -diff
           go vet ./...
           go test -race ./...
+      - name: Test the renderer with 32-bit integers, as on older Android devices
+        working-directory: go-renderer
+        env:
+          GOARCH: "386"
+        run: go test ./...
 
   build:
     name: Build ${{ matrix.platform }}
@@ -89,6 +94,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           pattern: go-renderer-mobile-*
@@ -104,6 +110,7 @@ jobs:
             echo "::error::The version must look like 0.1.0"
             exit 1
           fi
+          sed "s/@VERSION@/$VERSION/" ../go-renderer/mobile/ivy.xml > ivy.xml
           sha256sum ApollonRenderer.xcframework.zip apollon-renderer.aar > SHA256SUMS
           tag="go-renderer-mobile-v$VERSION"
           gh release create "$tag" \
@@ -112,4 +119,4 @@ jobs:
             --target "$GITHUB_SHA" \
             --latest=false \
             --notes "Diagram renderer for the Artemis apps on iOS and Android." \
-            ApollonRenderer.xcframework.zip apollon-renderer.aar SHA256SUMS THIRD-PARTY-NOTICES.txt
+            ApollonRenderer.xcframework.zip apollon-renderer.aar ivy.xml SHA256SUMS THIRD-PARTY-NOTICES.txt

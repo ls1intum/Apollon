@@ -38,3 +38,10 @@ func TestRender(t *testing.T) {
 		t.Error("expected an error for an invalid model")
 	}
 }
+
+func TestPanicBecomesError(t *testing.T) {
+	d, err := guard(func() (*Diagram, error) { panic("broken") })
+	if d != nil || err == nil {
+		t.Errorf("got %v and %v", d, err)
+	}
+}

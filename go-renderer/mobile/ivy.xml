@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Tells Gradle that the release contains an AAR. The workflow fills in the version. -->
+<ivy-module version="2.0">
+  <info organisation="de.tum.cit.ase" module="apollon-renderer" revision="@VERSION@">
+    <license name="MIT" url="https://github.com/ls1intum/Apollon/blob/main/LICENSE"/>
+  </info>
+  <configurations><conf name="default"/></configurations>
+  <publications><artifact name="apollon-renderer" type="aar" ext="aar" conf="default"/></publications>
+</ivy-module>
