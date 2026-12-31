@@ -2,6 +2,8 @@ module github.com/ls1intum/Apollon/go-renderer/mobile
 
 go 1.26.0
 
+toolchain go1.26.12
+
 require (
 	github.com/ls1intum/Apollon/go-renderer v0.0.0
 	golang.org/x/mobile v0.0.0-20261210021432-8278c22f72ca
