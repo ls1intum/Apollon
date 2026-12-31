@@ -28,6 +28,9 @@ func drawEdges(out *drawing, d diagram, paths []route) error {
 	}
 	for i, e := range edges {
 		path := paths[i]
+		if out.regions != nil {
+			out.regions.addEdge(e, path)
+		}
 		stroke := paint(e.Data.StrokeColor, "#000000")
 		def := edgeDefinitions[e.Type]
 		if straight {

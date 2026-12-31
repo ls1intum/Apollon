@@ -12,6 +12,7 @@ import (
 type drawing struct {
 	bytes.Buffer
 	metrics                *typography
+	regions                *recorder // nil unless the caller asked for regions
 	underlines             []underline
 	snapText               bool
 	obstacles              []box

@@ -109,10 +109,11 @@ func joint(s, t []terminal, walls []body, neighbors []route) (route, error) {
 	}
 
 	xs, ys := lanes(true, ends, walls, links), lanes(false, ends, walls, links)
-	size := len(xs) * len(ys)
-	if size > maxRouterCells {
+	// Compare in 64 bits, because the product can overflow on 32-bit devices.
+	if int64(len(xs))*int64(len(ys)) > maxRouterCells {
 		return nil, errors.New("routing grid too large")
 	}
+	size := len(xs) * len(ys)
 	g := jointSearch{
 		sources: s, targets: t, field: f,
 		xs: xs, ys: ys, mask: make([]byte, size),

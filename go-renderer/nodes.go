@@ -190,6 +190,9 @@ func cssPosition(x float64) float64 {
 
 func drawNode(out *drawing, c node, b box) {
 	out.origin = point{b.x, b.y}
+	if out.regions != nil {
+		out.regions.add(Region{ID: c.ID, Kind: NodeRegion, Label: c.label(), Rect: &Rect{b.x, b.y, b.w, b.h}, container: frame(c.Type)})
+	}
 	height := b.h
 	def := nodeDefinitions[c.Type]
 	if def.labelBelow {
@@ -245,6 +248,9 @@ func drawClass(out *drawing, c node, b box, stroke, fill, ink string) {
 		h := []int{attributeHeight, methodHeight}[k]
 		fmt.Fprintf(out, `<line x1="0" x2="%g" y1="%g" y2="%g" stroke="%s" stroke-width="%g"/><g transform="translate(0, %g)">`, b.w, head, head, stroke, nodeStroke, head)
 		for i, m := range rows {
+			if out.regions != nil {
+				out.regions.add(Region{ID: m.ID, Kind: MemberRegion, Label: m.Name, Rect: &Rect{b.x, b.y + head + float64(h*i), b.w, float64(h)}})
+			}
 			out.textBounds(m.Name, padding, head+float64(h*i)+float64(h)/2, fontSize, "start", face(m.IsAbstract), 0)
 			fmt.Fprintf(out, `<g data-apollon-element-id="%s"><rect x="%g" y="%g" width="%g" height="%g" fill="%s"/>`, esc(m.ID), inset, float64(h*i)+inset, b.w-nodeStroke, float64(h)-nodeStroke, paint(m.FillColor, "#ffffff"))
 			fmt.Fprintf(out, `<text x="%d" y="%g" fill="%s" text-anchor="start" font-weight="400" %s font-style="%s" font-size="%dpx">%s</text></g>`, padding, float64(h*i)+float64(h)/2+nameBaselineShift, paint(m.TextColor, "#000000"), font, face(m.IsAbstract), fontSize, esc(m.Name))

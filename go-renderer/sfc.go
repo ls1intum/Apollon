@@ -16,6 +16,9 @@ func drawSFC(out *drawing, c node, b box, stroke, fill, ink string) {
 		fmt.Fprintf(out, `<rect width="%g" height="%g" stroke="%s" stroke-width="%g" fill="none"/>`, w, h, stroke, nodeStroke)
 		for i, row := range d.ActionRows {
 			y := float64(30 * i)
+			if out.regions != nil {
+				out.regions.add(Region{ID: string(row.ID), Kind: MemberRegion, Label: row.Name, Rect: &Rect{b.x, b.y + y, w, 30}})
+			}
 			fmt.Fprintf(out, `<rect y="%g" width="%g" height="30" fill="%s" stroke="%s" stroke-width="%g"/>`, y, w, paint(row.FillColor, "#ffffff"), paint(row.StrokeColor, stroke), nodeStroke)
 			color := paint(row.TextColor, "#000000")
 			out.text(row.Identifier, 15, y+15, 14, "normal", "middle", color)

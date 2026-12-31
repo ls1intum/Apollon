@@ -164,6 +164,11 @@ func (e *svgElement) coordinate(key string) *float64 {
 }
 
 func (p *pdfPage) color(hex, op string) {
+	if p.colors != nil {
+		if themed, ok := p.colors[strings.ToLower(hex)]; ok {
+			hex = themed
+		}
+	}
 	if hex == "#000000" || hex == "#000" {
 		p.WriteString("0 0 0 " + op + "\n")
 		return
@@ -198,6 +203,12 @@ func (p *pdfPage) draw(e svgElement) error {
 			}
 			scale := min(1., 14400/max(w, h))
 			p.width, p.height = w*scale, h*scale
+			if p.colors != nil {
+				// PDF viewers assume white paper, so a theme needs its own background.
+				p.color("#ffffff", "rg")
+				p.numbers("re", 0, 0, p.width, p.height)
+				p.WriteString("f\n")
+			}
 			p.numbers("cm", scale, 0, 0, -scale, -left*scale, (top+h)*scale)
 		}
 		return nil

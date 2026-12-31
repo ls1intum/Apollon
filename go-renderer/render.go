@@ -54,6 +54,16 @@ type Options struct {
 
 // Render converts an Apollon model using the selected fonts and measurement options.
 func (options Options) Render(raw []byte) ([]byte, error) {
+	body, err := options.compose(raw, nil)
+	if err != nil {
+		return nil, err
+	}
+	return options.svg(body)
+}
+
+// compose lays out and paints the model. Regions are collected only if the
+// caller passes a recorder.
+func (options Options) compose(raw []byte, regions *recorder) (*drawing, error) {
 	d, err := parse(raw)
 	if err != nil {
 		return nil, err
@@ -77,34 +87,39 @@ func (options Options) Render(raw []byte) ([]byte, error) {
 	for id, b := range boxes {
 		boxes[id] = box{cssPosition(b.x), cssPosition(b.y), rounded(b.w), rounded(b.h)}
 	}
-	body := drawing{metrics: m, minX: math.Inf(1), minY: math.Inf(1), maxX: math.Inf(-1), maxY: math.Inf(-1)}
+	body := &drawing{metrics: m, regions: regions, minX: math.Inf(1), minY: math.Inf(1), maxX: math.Inf(-1), maxY: math.Inf(-1)}
 	body.includeNodes(d.Nodes, boxes)
 	if err := body.includeRoutes(d.Edges, routes); err != nil {
 		return nil, err
 	}
 	for _, i := range paintOrder(d.Nodes) {
 		c := d.Nodes[i]
-		drawNode(&body, c, boxes[c.ID])
+		drawNode(body, c, boxes[c.ID])
 	}
 	body.WriteString("</g><g>")
 	body.origin = point{}
-	if err := drawEdges(&body, d, routes); err != nil {
+	if err := drawEdges(body, d, routes); err != nil {
 		return nil, err
 	}
 	body.WriteString("</g></svg>")
-	return options.svg(&body)
+	return body, nil
+}
+
+// viewport is the exported area in model coordinates.
+func (out *drawing) viewport() box {
+	const margin = 60
+	return box{out.minX - margin, out.minY - margin, out.maxX - out.minX + 2*margin, out.maxY - out.minY + 2*margin}
 }
 
 func (options Options) svg(body *drawing) ([]byte, error) {
-	minX, minY, maxX, maxY := body.minX, body.minY, body.maxX, body.maxY
-	const margin = 60
-	w, h := maxX-minX+2*margin, maxY-minY+2*margin
+	view := body.viewport()
+	w, h := view.w, view.h
 	if w*h > 40e6 || w > 50000 || h > 50000 {
 		return nil, errors.New("diagram too large")
 	}
 	var out bytes.Buffer
 	out.Grow(body.Len() + 180)
-	fmt.Fprintf(&out, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="%g %g %g %g" width="%g" height="%g" shape-rendering="geometricPrecision"><g>`, minX-margin, minY-margin, w, h, w, h)
+	fmt.Fprintf(&out, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="%g %g %g %g" width="%g" height="%g" shape-rendering="geometricPrecision"><g>`, view.x, view.y, w, h, w, h)
 	// The body already contains all labels and closing tags. Check it before
 	// embedding font CSS or inserting geometry-only underlines.
 	if options.StrictGlyphs {

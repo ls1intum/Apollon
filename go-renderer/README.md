@@ -33,6 +33,10 @@ Use `diagram.Render(raw)` for SVG and `diagram.RenderPDF(raw)` for PDF. Both met
 
 For local benchmarks, run `go run ./cmd/render -listen 127.0.0.1:8080` and POST JSON to `/api/converter/svg?embedFonts=false` or `/api/converter/pdf`. The benchmark endpoint has no authentication. Keep it on loopback and use trusted inputs.
 
+## Native viewers
+
+`Options.RenderView(raw, dark)` returns the PDF page of `RenderPDF` with the position of each element, for viewers that highlight and select elements. `View.HitTest` finds the element at a point. The dark variant replaces black and white with the editor's dark theme. `Render` and `RenderPDF` do not collect regions. The [mobile module](mobile/README.md) builds this API as a library for iOS and Android.
+
 ## Vector PDF
 
 `RenderPDF` uses the SVG geometry produced by the same layout pass as `Render`. A streaming lexer reads only this internal SVG vocabulary. There is no public endpoint for arbitrary SVG input. The writer emits vector paths, selectable text and Unicode mappings. One diagram unit maps to one PDF point, with proportional scaling for pages exceeding 14,400 points on either axis.
