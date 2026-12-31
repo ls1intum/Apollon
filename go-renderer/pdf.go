@@ -18,14 +18,9 @@ func RenderPDF(raw []byte) ([]byte, error) { return Options{}.RenderPDF(raw) }
 // fonts supplied in Options are used as fallbacks for missing glyphs. These must
 // have embeddable TrueType outlines. Unsupported characters return an error.
 func (options Options) RenderPDF(raw []byte) ([]byte, error) {
-	fonts, err := interFonts()
+	fonts, err := options.pdfFonts()
 	if err != nil {
 		return nil, err
-	}
-	if options.Fonts != nil && len(options.Fonts.sources) > 0 {
-		// Render the internal SVG with the same faces, omitting family names
-		// that only the external SVG viewer needs.
-		fonts = &Fonts{sources: options.Fonts.sources}
 	}
 	options.Fonts = fonts
 	options.EmbedInter = false
@@ -33,15 +28,33 @@ func (options Options) RenderPDF(raw []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	doc := pdfPage{typography: typography{fonts: fonts}, fonts: make([]*pdfFont, len(fonts.sources))}
-	doc.Grow(len(svg) / 2)
-	if err := doc.convert(svg); err != nil {
+	doc, err := convertPDF(svg, fonts, nil)
+	if err != nil {
 		return nil, err
 	}
 	return doc.finish()
 }
 
+func convertPDF(svg []byte, fonts *Fonts, colors map[string]string) (*pdfPage, error) {
+	doc := &pdfPage{colors: colors, typography: typography{fonts: fonts}, fonts: make([]*pdfFont, len(fonts.sources))}
+	doc.Grow(len(svg) / 2)
+	if err := doc.convert(svg); err != nil {
+		return nil, err
+	}
+	return doc, nil
+}
+
+// pdfFonts selects the faces for the internal SVG, omitting family names that
+// only an external SVG viewer needs.
+func (options Options) pdfFonts() (*Fonts, error) {
+	if options.Fonts != nil && len(options.Fonts.sources) > 0 {
+		return &Fonts{sources: options.Fonts.sources}, nil
+	}
+	return interFonts()
+}
+
 type pdfPage struct {
+	colors     map[string]string // replacements for a theme, nil for the original colors
 	actualText bool
 	line       []pdfGlyph
 	bytes.Buffer

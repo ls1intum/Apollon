@@ -90,7 +90,7 @@ func TestComposedCharacterNeedsCompleteInter(t *testing.T) {
 
 func TestCompressedInterMatchesEditor(t *testing.T) {
 	for i, face := range interFaces {
-		embedded, err := fontFiles.ReadFile("fonts/" + face.compressed)
+		embedded, err := webFonts.ReadFile("fonts/" + face.compressed)
 		if err != nil {
 			t.Fatal(err)
 		}

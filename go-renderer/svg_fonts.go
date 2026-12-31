@@ -51,11 +51,11 @@ func writeInterCSS(out *bytes.Buffer, body []byte) error {
 		if !faces[i].used {
 			continue
 		}
-		file, mime, format := face.compressed, "woff2", "woff2"
+		files, file, mime, format := webFonts, face.compressed, "woff2", "woff2"
 		if faces[i].complete {
-			file, mime, format = face.complete, "ttf", "truetype"
+			files, file, mime, format = fontFiles, face.complete, "ttf", "truetype"
 		}
-		data, err := fontFiles.ReadFile("fonts/" + file)
+		data, err := files.ReadFile("fonts/" + file)
 		if err != nil {
 			return err
 		}

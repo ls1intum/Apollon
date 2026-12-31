@@ -1,0 +1,115 @@
+name: Go renderer mobile
+on:
+  pull_request:
+    paths:
+      - "go-renderer/**"
+      - ".github/workflows/go-renderer-mobile.yml"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release from main, e.g. 0.1.0. Leave empty to build only."
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: go-renderer-mobile-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: go-renderer/mobile
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go-renderer/mobile/go.mod
+          cache-dependency-path: go-renderer/mobile/go.sum
+      - name: Test the binding
+        run: |
+          go mod tidy -diff
+          go vet ./...
+          go test -race ./...
+
+  build:
+    name: Build ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ios
+            runner: macos-26
+          - platform: android
+            runner: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go-renderer/mobile/go.mod
+          cache-dependency-path: go-renderer/mobile/go.sum
+      - name: Install the Android NDK
+        if: matrix.platform == 'android'
+        env:
+          NDK_VERSION: 29.0.14206865
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - name: Build the library
+        run: go-renderer/mobile/build.sh ${{ matrix.platform }}
+      - name: Pack the XCFramework
+        if: matrix.platform == 'ios'
+        working-directory: go-renderer/mobile/dist
+        run: |
+          ditto -c -k --keepParent ApollonRenderer.xcframework ApollonRenderer.xcframework.zip
+          rm -r ApollonRenderer.xcframework
+      - name: Report the size
+        working-directory: go-renderer/mobile/dist
+        run: |
+          rm -rf bin
+          du -h -- * | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-renderer-mobile-${{ matrix.platform }}
+          path: go-renderer/mobile/dist/
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.version != '' && github.ref == 'refs/heads/main'
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: go-renderer-mobile-*
+          merge-multiple: true
+          path: dist
+      - name: Publish the libraries
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The version must look like 0.1.0"
+            exit 1
+          fi
+          sha256sum ApollonRenderer.xcframework.zip apollon-renderer.aar > SHA256SUMS
+          tag="go-renderer-mobile-v$VERSION"
+          gh release create "$tag" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$tag" \
+            --target "$GITHUB_SHA" \
+            --latest=false \
+            --notes "Diagram renderer for the Artemis apps on iOS and Android." \
+            ApollonRenderer.xcframework.zip apollon-renderer.aar SHA256SUMS THIRD-PARTY-NOTICES.txt

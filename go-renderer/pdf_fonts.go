@@ -15,7 +15,7 @@ import (
 	tt "github.com/tdewolff/font"
 )
 
-//go:embed fonts/Inter-*.ttf fonts/inter-*.woff2
+//go:embed fonts/Inter-*.ttf
 var fontFiles embed.FS
 
 var interFonts = sync.OnceValues(func() (*Fonts, error) {
