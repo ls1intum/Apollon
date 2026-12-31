@@ -11,7 +11,7 @@ case "$platform" in
     ;;
   android)
     out=apollon-renderer.aar
-    args=(-target=android/arm64,android/amd64 -androidapi 30 -javapkg=de.tum.cit.ase)
+    args=(-target=android/arm64,android/arm,android/amd64 -androidapi 30 -javapkg=de.tum.cit.ase)
     ;;
   *)
     echo "usage: $0 ios|android" >&2
