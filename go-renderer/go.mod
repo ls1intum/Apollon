@@ -2,6 +2,8 @@ module github.com/ls1intum/Apollon/go-renderer
 
 go 1.26.0
 
+toolchain go1.27.5
+
 require (
 	github.com/go-text/typesetting v0.3.6-0.20261216161946-8e486eb17925
 	github.com/tdewolff/font v0.0.0-20261010204837-88a7f6b56918
