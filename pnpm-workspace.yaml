@@ -38,8 +38,8 @@ catalog:
   # set. Keep both in sync with CI's Playwright image for visual baselines.
   # Both packages ship a `playwright` CLI bin, so CI invokes the relevant
   # package's CLI directly.
-  "@playwright/test": "1.65.1"
-  playwright: "1.65.1"
+  "@playwright/test": "1.66.1"
+  playwright: "1.66.1"
   "@tailwindcss/vite": "4.3.5"
   "@testing-library/jest-dom": "7.0.1"
   "@testing-library/react": "16.3.3"
